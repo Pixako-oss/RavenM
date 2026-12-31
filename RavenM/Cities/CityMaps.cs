@@ -1,0 +1,170 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using HarmonyLib;
+using MapEditor;
+using RavenM.Cities.Layouts;
+using UnityEngine;
+
+namespace RavenM.Cities
+{
+    /// <summary>
+    /// Adds the cities to the maps that come with the game. They are built while they load, so nobody has to download them.
+    /// </summary>
+    public static class CityMaps
+    {
+        /// <summary>
+        /// In front of the id of the city. Never change it, as saved games and other players use it.
+        /// </summary>
+        public const string SCENE_PREFIX = "ravenm-city-";
+
+        private class City
+        {
+            public string Id;
+            public string Name;
+            public Func<CityMap> Build;
+            public bool HasBoats;
+            public bool HasAircraft;
+            public MapMetaData.MapBiome Biome;
+            public MapEntryData Entry;
+        }
+
+        private static readonly City[] CITIES =
+        {
+            Add("paris", "Paris", Paris.Build, true, false),
+        };
+
+        private static City Add(string id, string name, Func<CityMap> build, bool boats, bool aircraft, MapMetaData.MapBiome biome = MapMetaData.MapBiome.Grass)
+        {
+            return new City { Id = id, Name = name, Build = build, HasBoats = boats, HasAircraft = aircraft, Biome = biome };
+        }
+
+        /// <param name="id">The id from `EarthBoard`</param>
+        /// <returns>null if there is no map for this city</returns>
+        public static MapEntryData Find(string id) => CITIES.FirstOrDefault(x => x.Id == id)?.Entry;
+
+        /// <summary>
+        /// Makes the maps show up everywhere that the maps of the game do.
+        /// </summary>
+        public static void Register(ModManager manager)
+        {
+            foreach (var city in CITIES)
+            {
+                if (city.Entry != null)
+                    continue;
+
+                var entry = new MapEntryData
+                {
+                    sceneName = SCENE_PREFIX + city.Id,
+                    // Makes the loading screen use the scene of the map editor.
+                    isCustomMap = true,
+                    hasLoadedMetaData = true,
+                    sourceMod = ModInformation.OfficialContent,
+                    image = LoadPreview(city.Id),
+                };
+                var data = MapMetaData.Default;
+                data.displayName = city.Name;
+                data.visibleInInstantAction = true;
+                data.hasGroundVehicles = true;
+                data.hasNavalVehicles = city.HasBoats;
+                data.hasAirVehicles = city.HasAircraft;
+                data.mapBiome = city.Biome;
+                data.mapDecorator = MapMetaData.MapDecorator.City;
+                entry.metaData = data;
+
+                GameManager.instance.builtInMaps[entry.sceneName.ToLowerInvariant()] = entry;
+                manager.builtInMapEntries = manager.builtInMapEntries.Concat(new[] { entry }).ToArray();
+                city.Entry = entry;
+            }
+        }
+
+        private static Sprite LoadPreview(string id)
+        {
+            try
+            {
+                using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream($"RavenM.assets.cities.{id}.jpg");
+                if (resource == null)
+                    return null;
+                using var memory = new MemoryStream();
+                resource.CopyTo(memory);
+                var texture = new Texture2D(2, 2, TextureFormat.RGB24, false) { name = id };
+                texture.LoadImage(memory.ToArray(), true);
+                return Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), Vector2.zero, 100f);
+            }
+            catch (Exception exception)
+            {
+                Plugin.logger.LogError($"Couldn't load the picture of {id}: {exception}");
+                return null;
+            }
+        }
+
+        /// <returns>null if the file is not one of the cities</returns>
+        public static ISceneConstructor GetConstructor(string filePath)
+        {
+            string scene = Path.GetFileNameWithoutExtension(filePath);
+            if (scene == null || !scene.StartsWith(SCENE_PREFIX, StringComparison.OrdinalIgnoreCase))
+                return null;
+            string id = scene.Substring(SCENE_PREFIX.Length);
+            var city = CITIES.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+            return city == null ? null : new CitySceneConstructor(city.Build);
+        }
+    }
+
+    /// <summary>
+    /// The first moment when the list of maps is there, but nothing has used it yet.
+    /// </summary>
+    [HarmonyPatch(typeof(ModManager), nameof(ModManager.OnGameManagerStart))]
+    public class RegisterCityMapsPatch
+    {
+        static void Prefix(ModManager __instance)
+        {
+            try
+            {
+                CityMaps.Register(__instance);
+            }
+            catch (Exception exception)
+            {
+                Plugin.logger.LogError($"Couldn't add the city maps: {exception}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The game reads a map of its editor from a file here. The cities have none.
+    /// </summary>
+    [HarmonyPatch(typeof(MapDescriptor), nameof(MapDescriptor.LoadFile))]
+    public class LoadCityMapPatch
+    {
+        static bool Prefix(string filePath, ref MapDescriptor.ParseResult __result)
+        {
+            var constructor = CityMaps.GetConstructor(filePath);
+            if (constructor == null)
+                return true;
+            __result = new MapDescriptor.ParseResult(constructor, constructor);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Players tell each other the number of a point, so they all need the same order.
+    /// </summary>
+    [HarmonyPatch(typeof(ActorManager), "SetupAllSpawnPointInformation")]
+    public class CityPointOrderPatch
+    {
+        static void Postfix(ActorManager __instance)
+        {
+            __instance.spawnPoints = CitySceneConstructor.Sort(__instance.spawnPoints);
+        }
+    }
+
+    /// <summary>
+    /// The game gives a vehicle to any point in reach. In a city it belongs to the closest one.
+    /// </summary>
+    [HarmonyPatch(typeof(SpawnPoint), nameof(SpawnPoint.FindNearbyStuff))]
+    public class CitySpawnersPatch
+    {
+        static bool Prefix(SpawnPoint __instance) => !CitySceneConstructor.GiveSpawners(__instance);
+    }
+}

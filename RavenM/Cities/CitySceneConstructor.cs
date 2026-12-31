@@ -1,0 +1,516 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using HarmonyLib;
+using MapEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace RavenM.Cities
+{
+    /// <summary>
+    /// Turns a `CityMap` into objects of the game. Takes the place of a file from the map editor, and uses its scene.
+    /// </summary>
+    public class CitySceneConstructor : ISceneConstructor
+    {
+        // What the game's own maps have on their ground and houses.
+        private const int GROUND_LAYER = 0;
+
+        private static readonly List<SpawnPoint> points = new List<SpawnPoint>();
+        private static readonly Dictionary<SpawnPoint, List<VehicleSpawner>> vehicles = new Dictionary<SpawnPoint, List<VehicleSpawner>>();
+        private static readonly Dictionary<SpawnPoint, List<TurretSpawner>> turrets = new Dictionary<SpawnPoint, List<TurretSpawner>>();
+
+        private readonly Func<CityMap> build;
+        private CityMap map;
+        private List<byte[]> pictures;
+
+        private MapEditorGameAssistant assistant;
+        private Transform root;
+        private float water;
+        private Shader shader;
+
+        public CitySceneConstructor(Func<CityMap> build)
+        {
+            this.build = build;
+        }
+
+        #region For the patches
+
+        private static bool IsCityLoaded => points.Count > 0 && points[0] != null;
+
+        /// <summary>
+        /// Puts the points in the order of the map. Does nothing on other maps.
+        /// </summary>
+        public static SpawnPoint[] Sort(SpawnPoint[] found)
+        {
+            if (!IsCityLoaded || found == null)
+                return found;
+            return found.OrderBy(x => points.Contains(x) ? points.IndexOf(x) : int.MaxValue).ToArray();
+        }
+
+        /// <returns>false if this isn't a point of a city</returns>
+        public static bool GiveSpawners(SpawnPoint point)
+        {
+            if (!IsCityLoaded || !points.Contains(point))
+                return false;
+
+            foreach (var spawner in vehicles[point])
+            {
+                spawner.spawnPoint = point;
+                point.vehicleSpawners.Add(spawner);
+                point.hasAircraft |= spawner.VehiclePrefabIsAircraft();
+                point.hasWatercraft |= spawner.VehiclePrefabIsWatercraft();
+            }
+            foreach (var spawner in turrets[point])
+            {
+                spawner.spawnPoint = point;
+                point.turretSpawners.Add(spawner);
+            }
+            return true;
+        }
+
+        #endregion
+
+        public void StartSceneConstruction()
+        {
+            assistant = Object.FindObjectOfType<MapEditorGameAssistant>();
+            assistant.lateAwake.gameObject.SetActive(false);
+            points.Clear();
+            vehicles.Clear();
+            turrets.Clear();
+        }
+
+        public IEnumerable<SceneConstructionProgress> ConstructSceneAsync()
+        {
+            var work = Task.Run(() =>
+            {
+                map = build();
+                pictures = map.Materials.Select(x => CityTextures.Draw(map, x)).ToList();
+            });
+            while (!work.IsCompleted)
+                yield return new SceneConstructionProgress("Building the city", 0f);
+            if (work.IsFaulted)
+                throw work.Exception;
+            // Has to be the same for everyone in the lobby.
+            Plugin.logger.LogInfo($"Built {map.Name}: {map.Meshes.Count} meshes, {map.Boxes.Count} boxes, checksum {map.Checksum():X8}");
+
+            foreach (string status in Steps(Ground(), "Leveling the ground"))
+                yield return new SceneConstructionProgress(status, 0.1f);
+            foreach (string status in Steps(Houses(), "Raising the houses"))
+                yield return new SceneConstructionProgress(status, 0.2f);
+
+            yield return new SceneConstructionProgress("Placing flags", 0.35f);
+            Points();
+            Spawners();
+            Cameras();
+
+            yield return new SceneConstructionProgress("Finding paths", 0.4f);
+            PathfindingBoxes();
+            Physics.SyncTransforms();
+            foreach (var progress in PathfindingManager.instance.FindAndScanAsync())
+                yield return new SceneConstructionProgress("Finding paths", 0.4f + 0.55f * progress.progress);
+            yield return new SceneConstructionProgress("Done", 1f);
+        }
+
+        private static IEnumerable<string> Steps(IEnumerator work, string status)
+        {
+            while (work.MoveNext())
+                yield return status;
+        }
+
+        public void EndSceneConstruction()
+        {
+            Sky();
+            assistant.lateAwake.gameObject.SetActive(true);
+            PostProcessingManager.FindAndApplyLevelColorGrading(GameManager.GameParameters().nightMode);
+        }
+
+        private static Color ToColor(int color)
+        {
+            return new Color(((color >> 16) & 255) / 255f, ((color >> 8) & 255) / 255f, (color & 255) / 255f);
+        }
+
+        private static Vector3 ToVector(V3 v) => new Vector3(v.X, v.Y, v.Z);
+
+        #region Ground
+
+        private IEnumerator Ground()
+        {
+            var container = assistant.biomeContainer;
+            // The paths are found before the rest of the scene wakes up, and need the ground and the water.
+            if (!container.gameObject.activeInHierarchy)
+            {
+                container.transform.SetParent(null, true);
+                container.gameObject.SetActive(true);
+            }
+
+            var biomes = AssetTable.GetAllBiomes().Where(x => x.biome != null).ToList();
+            var biome = biomes.FirstOrDefault(x => x.biome.allowNewMaps);
+            if (biome.biome == null)
+                biome = biomes.First();
+            container.Populate(biome, new BiomeTerrainSettings(CityMap.SIZE, CityMap.HEIGHT_POINTS - 1, CityMap.GROUND_POINTS, false));
+            if (container.GetBackdrop() != null)
+                container.GetBackdrop().SetActive(false);
+
+            // The water already knows its height, so the map goes to the water.
+            water = container.GetWaterLevel().transform.position.y;
+            root = new GameObject("City").transform;
+            root.position = new Vector3(0f, water, 0f);
+            yield return null;
+
+            var terrain = container.GetTerrain();
+            var data = terrain.terrainData;
+            const float RANGE = CityMap.HIGHEST - CityMap.LOWEST;
+            data.size = new Vector3(CityMap.SIZE, RANGE, CityMap.SIZE);
+            var heights = new float[CityMap.HEIGHT_POINTS, CityMap.HEIGHT_POINTS];
+            for (int row = 0; row < CityMap.HEIGHT_POINTS; row++)
+            {
+                for (int column = 0; column < CityMap.HEIGHT_POINTS; column++)
+                    heights[row, column] = (map.Heights[row, column] - CityMap.LOWEST) / RANGE;
+            }
+            data.SetHeights(0, 0, heights);
+            terrain.transform.position = new Vector3(-CityMap.SIZE / 2f, water + CityMap.LOWEST, -CityMap.SIZE / 2f);
+            terrain.gameObject.layer = GROUND_LAYER;
+            yield return null;
+
+            data.terrainLayers = map.GroundMaterials.Select(x => new TerrainLayer
+            {
+                diffuseTexture = Picture(x),
+                tileSize = new Vector2(map.Materials[x].Width, map.Materials[x].Height),
+                specular = Color.black,
+                metallic = 0f,
+                smoothness = 0f,
+            }).ToArray();
+
+            const int PART = 256;
+            for (int south = 0; south < CityMap.GROUND_POINTS; south += PART)
+            {
+                var part = new float[PART, CityMap.GROUND_POINTS, map.GroundMaterials.Count];
+                for (int row = 0; row < PART; row++)
+                {
+                    for (int column = 0; column < CityMap.GROUND_POINTS; column++)
+                        part[row, column, map.Ground[south + row, column]] = 1f;
+                }
+                data.SetAlphamaps(0, south, part);
+                yield return null;
+            }
+
+            terrain.basemapDistance = 600f;
+            terrain.heightmapPixelError = 4f;
+            FixBundleShaders.ApplyTerrainFallbackMaterial(terrain);
+            terrain.Flush();
+        }
+
+        #endregion
+
+        #region Houses
+
+        private readonly Dictionary<int, Texture2D> textures = new Dictionary<int, Texture2D>();
+
+        private Texture2D Picture(int material)
+        {
+            if (textures.TryGetValue(material, out var texture))
+                return texture;
+            bool isPalette = map.Materials[material].Texture == CityTexture.Palette;
+            int size = CityTextures.SizeOf(map.Materials[material]);
+            var bytes = pictures[material];
+            var pixels = new Color32[size * size];
+            for (int i = 0; i < pixels.Length; i++)
+                pixels[i] = new Color32(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], 255);
+            // Smaller versions of the palette would mix its colors.
+            texture = new Texture2D(size, size, TextureFormat.RGBA32, !isPalette)
+            {
+                name = $"{map.Name} {map.Materials[material].Texture} {material}",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = isPalette ? FilterMode.Point : FilterMode.Trilinear,
+                anisoLevel = isPalette ? 0 : 4,
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(!isPalette, true);
+            textures[material] = texture;
+            return texture;
+        }
+
+        private Material CreateMaterial(int index)
+        {
+            if (shader == null)
+            {
+                shader = Shader.Find("Standard");
+                if (shader == null)
+                {
+                    shader = AssetTable.GetAllMaterials().Select(x => x.material).Where(x => x != null && x.shader != null)
+                        .Select(x => x.shader).First(x => x.name.StartsWith("Standard") || x.name.Contains("Diffuse"));
+                }
+            }
+            var material = new Material(shader)
+            {
+                name = $"{map.Name} {map.Materials[index].Texture} {index}",
+                mainTexture = Picture(index),
+                color = Color.white,
+            };
+            if (material.HasProperty("_Glossiness"))
+                material.SetFloat("_Glossiness", map.Materials[index].Gloss);
+            if (material.HasProperty("_Metallic"))
+                material.SetFloat("_Metallic", 0f);
+            return material;
+        }
+
+        private IEnumerator Houses()
+        {
+            var materials = new Material[map.Materials.Count];
+            for (int i = 0; i < map.Meshes.Count; i++)
+            {
+                var source = map.Meshes[i];
+                if (materials[source.Material] == null)
+                    materials[source.Material] = CreateMaterial(source.Material);
+
+                var uv = new List<Vector2>(source.Vertices.Count);
+                for (int j = 0; j < source.UV.Count; j += 2)
+                    uv.Add(new Vector2(source.UV[j], source.UV[j + 1]));
+                var mesh = CreateMesh(source);
+                mesh.SetNormals(source.Normals.Select(ToVector).ToList());
+                mesh.SetUVs(0, uv);
+
+                var part = Create("Houses", root);
+                part.AddComponent<MeshFilter>().sharedMesh = mesh;
+                part.AddComponent<MeshRenderer>().sharedMaterial = materials[source.Material];
+                if (i % 24 == 23)
+                    yield return null;
+            }
+
+            foreach (var solid in map.Solids)
+                Create("Solid", root).AddComponent<MeshCollider>().sharedMesh = CreateMesh(solid);
+            yield return null;
+
+            // Boxes with the same turn share an object.
+            var holders = new Dictionary<Vector2Int, GameObject>();
+            for (int i = 0; i < map.Boxes.Count; i++)
+            {
+                var box = map.Boxes[i];
+                var turn = new Vector2Int(Mathf.RoundToInt(box.Yaw * 1000f), Mathf.RoundToInt(box.Pitch * 1000f));
+                if (!holders.TryGetValue(turn, out var holder))
+                {
+                    holder = Create("Boxes", root);
+                    holder.transform.localRotation = Quaternion.Euler(box.Pitch, box.Yaw, 0f);
+                    holders[turn] = holder;
+                }
+                var collider = holder.AddComponent<BoxCollider>();
+                collider.center = Quaternion.Inverse(holder.transform.localRotation) * ToVector(box.Center);
+                collider.size = ToVector(box.Size);
+                if (i % 500 == 499)
+                    yield return null;
+            }
+        }
+
+        private static Mesh CreateMesh(CityMesh source)
+        {
+            var mesh = new Mesh();
+            if (source.Vertices.Count > 65000)
+                mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(source.Vertices.Select(ToVector).ToList());
+            mesh.SetTriangles(source.Triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static GameObject Create(string name, Transform parent)
+        {
+            var created = new GameObject(name) { layer = GROUND_LAYER };
+            created.transform.SetParent(parent, false);
+            return created;
+        }
+
+        #endregion
+
+        #region Battle
+
+        private Vector3 InGame(V3 position) => ToVector(position) + Vector3.up * water;
+
+        private void Points()
+        {
+            var parent = assistant.lateAwake.transform;
+            foreach (var source in map.Points)
+            {
+                var point = Object.Instantiate(assistant.capturePointPrefab, parent).GetComponent<CapturePoint>();
+                // Destroying takes a while, so the point must not know them any more.
+                if (point.spawnpointContainer != null)
+                    Object.Destroy(point.spawnpointContainer.gameObject);
+                if (point.contestedSpawnpointContainer != null)
+                    Object.Destroy(point.contestedSpawnpointContainer.gameObject);
+                point.contestedSpawnpointContainer = null;
+
+                point.name = source.Name;
+                point.shortName = source.Name;
+                point.transform.SetPositionAndRotation(InGame(source.Position), Quaternion.identity);
+                point.defaultOwner = (SpawnPoint.Team)source.Owner;
+                point.protectRange = source.ProtectRange;
+                point.captureRange = source.CaptureRange;
+                point.captureFloor = 6f;
+                point.captureCeiling = 20f;
+                point.captureRate = 1f;
+
+                var container = Create("Spawn Container", point.transform).transform;
+                foreach (var position in source.Spawns)
+                {
+                    var spawn = Create("Spawn", container).transform;
+                    spawn.position = InGame(position);
+                    spawn.rotation = Quaternion.LookRotation(new Vector3(-position.X, 0f, -position.Z) + Vector3.forward * 0.01f);
+                }
+                point.spawnpointContainer = container;
+
+                points.Add(point);
+                vehicles[point] = new List<VehicleSpawner>();
+                turrets[point] = new List<TurretSpawner>();
+                RelevantPoint(source.Position, PathfindingRelevantPoint.Type.Ground);
+            }
+
+            var links = new Dictionary<Vector2Int, SpawnPointNeighborManager.SpawnPointNeighbor>();
+            for (int i = 0; i < map.Points.Count; i++)
+            {
+                foreach (int other in map.Points[i].Links)
+                    Link(i, other).landConnection = true;
+                foreach (int other in map.Points[i].WaterLinks)
+                    Link(i, other).waterConnection = true;
+            }
+            assistant.neighbourManager.neighbors = links.Values.ToArray();
+
+            SpawnPointNeighborManager.SpawnPointNeighbor Link(int a, int b)
+            {
+                var key = new Vector2Int(Math.Min(a, b), Math.Max(a, b));
+                if (!links.TryGetValue(key, out var link))
+                {
+                    link = new SpawnPointNeighborManager.SpawnPointNeighbor
+                    {
+                        a = points[key.x],
+                        b = points[key.y],
+                        landConnection = false,
+                        waterConnection = false,
+                        oneWay = false,
+                    };
+                    links[key] = link;
+                }
+                return link;
+            }
+        }
+
+        private void RelevantPoint(V3 position, PathfindingRelevantPoint.Type type)
+        {
+            var point = Create("Relevant Point", root);
+            point.transform.position = InGame(position);
+            point.AddComponent<PathfindingRelevantPoint>().type = type;
+        }
+
+        private SpawnPoint Closest(V3 position)
+        {
+            return points[map.ClosestPoint(position)];
+        }
+
+        private void Spawners()
+        {
+            var parent = assistant.lateAwake.transform;
+            foreach (var source in map.Vehicles)
+            {
+                var spawner = Object.Instantiate(assistant.vehicleSpawnerPrefab, parent).GetComponent<VehicleSpawner>();
+                spawner.transform.SetPositionAndRotation(InGame(source.Position), Quaternion.Euler(0f, source.Yaw, 0f));
+                spawner.typeToSpawn = (VehicleSpawner.VehicleSpawnType)source.Type;
+                spawner.respawnType = VehicleSpawner.RespawnType.AfterDestroyed;
+                spawner.spawnTime = source.RespawnTime;
+                vehicles[Closest(source.Position)].Add(spawner);
+                if (source.Type == CityVehicleType.Dinghy || source.Type == CityVehicleType.AttackBoat)
+                    RelevantPoint(new V3(source.Position.X, 0f, source.Position.Z), PathfindingRelevantPoint.Type.Water);
+            }
+
+            foreach (var source in map.Turrets)
+            {
+                var spawner = Object.Instantiate(assistant.turretSpawnerPrefab, parent).GetComponent<TurretSpawner>();
+                spawner.transform.SetPositionAndRotation(InGame(source.Position), Quaternion.Euler(0f, source.Yaw, 0f));
+                spawner.typeToSpawn = (TurretSpawner.TurretSpawnType)source.Type;
+                turrets[Closest(source.Position)].Add(spawner);
+            }
+        }
+
+        private void PathfindingBoxes()
+        {
+            WaterLevelObject().layer = LayerMask.NameToLayer("Water");
+
+            const float WIDTH = CityMap.SIZE + 20f, HEIGHT = CityMap.HIGHEST - CityMap.LOWEST + 20f;
+            var middle = new Vector3(0f, water + (CityMap.HIGHEST + CityMap.LOWEST) / 2f, 0f);
+            Box(PathfindingBox.Type.Infantry, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.5f, 0.5f, 0.55f, 45f);
+            Box(PathfindingBox.Type.Car, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.75f, 1.9f, 0.6f, 32f);
+            if (map.HasBoats)
+                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(WIDTH, 5f, WIDTH), 1f, 2.5f, 0.01f, 1f);
+
+            var manager = PathfindingManager.instance;
+            if (manager.waterRecastMeshPrefab == null)
+            {
+                var prefab = GameManager.instance.pathfindingPrefab;
+                if (prefab != null)
+                    manager.waterRecastMeshPrefab = prefab.GetComponentInChildren<PathfindingManager>(true)?.waterRecastMeshPrefab;
+            }
+
+            void Box(PathfindingBox.Type type, Vector3 position, Vector3 size, float cell, float radius, float climb, float slope)
+            {
+                var box = new GameObject($"{map.Name} {type}").AddComponent<PathfindingBox>();
+                box.transform.position = position;
+                box.transform.localScale = size;
+                box.type = type;
+                box.tiled = true;
+                box.cellSize = cell;
+                box.characterRadius = radius;
+                box.climbHeight = climb;
+                box.maxSlope = slope;
+                box.blockers = new PathfindingBox[0];
+            }
+        }
+
+        private GameObject WaterLevelObject() => assistant.biomeContainer.GetWaterLevel().gameObject;
+
+        #endregion
+
+        #region Look
+
+        private void Cameras()
+        {
+            var minimap = assistant.minimapCamera;
+            var camera = minimap.GetComponentInChildren<Camera>(true);
+            const float ABOVE = 399f;
+            minimap.transform.position = new Vector3(0f, water + ABOVE, 0f);
+            camera.transform.position = minimap.transform.position;
+            camera.farClipPlane = ABOVE + 20f;
+            camera.nearClipPlane = ABOVE - CityMap.HIGHEST;
+            camera.fieldOfView = 2f * Mathf.Atan(map.Radius / ABOVE) * Mathf.Rad2Deg;
+
+            var scenery = assistant.sceneryCamera.transform;
+            scenery.position = InGame(map.Eye);
+            scenery.LookAt(InGame(map.Target));
+        }
+
+        private void Sky()
+        {
+            var time = assistant.timeOfDay;
+            var sky = map.Sky;
+            var sun = time.GetSunlight();
+            sun.color = ToColor(sky.Sun);
+            sun.transform.eulerAngles = new Vector3(sky.SunPitch, sky.SunYaw, 0f);
+
+            time.InstantiateSkyboxes();
+            var day = time.editorDayAtmosphere;
+            day.sky = ToColor(sky.Sky);
+            day.equator = ToColor(sky.Equator);
+            day.ground = ToColor(sky.Ground);
+            day.fog = ToColor(sky.Fog);
+            day.fogDensity = sky.FogDensity;
+            var skybox = day.skyboxMaterial;
+            if (skybox != null && skybox.HasProperty("_SkyTint"))
+                skybox.SetColor("_SkyTint", ToColor(sky.Tint));
+            if (skybox != null && skybox.HasProperty("_AtmosphereThickness"))
+                skybox.SetFloat("_AtmosphereThickness", sky.Thickness);
+
+            assistant.colorGrading.preset = (LevelColorGrading.Preset)sky.Grading;
+        }
+
+        #endregion
+    }
+}
