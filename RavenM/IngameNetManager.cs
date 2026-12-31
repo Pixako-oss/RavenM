@@ -25,16 +25,7 @@ namespace RavenM
     {
         static void Postfix()
         {
-            if (!IngameNetManager.instance.IsClient)
-                return;
-
-            Plugin.logger.LogInfo($"Close connection as ReturnToMenu()");
-            SteamNetworkingSockets.CloseConnection(IngameNetManager.instance.C2SConnection, 0, string.Empty, false);
-
-            if (IngameNetManager.instance.IsHost)
-                SteamNetworkingSockets.CloseListenSocket(IngameNetManager.instance.ServerSocket);
-
-            IngameNetManager.instance.ResetState();
+            IngameNetManager.instance.CloseMatch("ReturnToMenu()");
         }
     }
 
@@ -601,6 +592,17 @@ namespace RavenM
 
         public List<WeaponManager.WeaponEntry> MapWeapons = new List<WeaponManager.WeaponEntry>();
 
+        /// <summary>
+        /// Close reason that tells clients the match is over, instead of a connection problem.
+        /// Steam reserves 1000 to 1999 for apps, and 1000 is used for kicked members.
+        /// </summary>
+        public const int END_REASON_MATCH_OVER = 1001;
+
+        /// <summary>
+        /// Did the host end the match we are leaving?
+        /// </summary>
+        public bool hostClosedMatch = false;
+
         public bool isConnectedToServer = false;
         public int whenStartConnecting;
 
@@ -679,7 +681,8 @@ namespace RavenM
             if (Input.GetKeyDown(KeyCode.F7))
                 _showSpecificOutbound = !_showSpecificOutbound;
 
-            if (GameManager.instance != null && GameManager.IsIngame(out _) && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > 23)
+            // The campaign board counts as ingame, but there is nothing to connect to.
+            if (IsClient && GameManager.instance != null && GameManager.IsIngame(out _) && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > 23)
             {
                 StartCoroutine(RepeatTryConnect());
                 Plugin.logger.LogInfo("Re-connecting for timeout in Update()");
@@ -688,6 +691,7 @@ namespace RavenM
             // AKA Tilde Key.
                 if (Input.GetKeyDown(PlaceMarkerKeybind)
                     && GameManager.instance != null && GameManager.IsIngame(out _)
+                    && ActorManager.instance.player != null
                     && !ActorManager.instance.player.dead
                     && ActorManager.instance.player.activeWeapon != null)
                 {
@@ -893,6 +897,34 @@ namespace RavenM
                 GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), MicTexture);
         }
 
+        /// <summary>
+        /// Disconnect from the current match, and take the server down if we are the host.
+        /// </summary>
+        public void CloseMatch(string reason)
+        {
+            if (!IsClient)
+                return;
+
+            Plugin.logger.LogInfo($"Close connection as {reason}");
+
+            // Stop connecting if we are leaving before that succeeded.
+            StopAllCoroutines();
+
+            SteamNetworkingSockets.CloseConnection(C2SConnection, 0, string.Empty, false);
+
+            if (IsHost)
+            {
+                foreach (var connection in ServerConnections)
+                    SteamNetworkingSockets.CloseConnection(connection, END_REASON_MATCH_OVER, string.Empty, false);
+                ServerConnections.Clear();
+
+                SteamNetworkingSockets.CloseListenSocket(ServerSocket);
+                SteamNetworkingSockets.DestroyPollGroup(PollGroup);
+            }
+
+            ResetState();
+        }
+
         public void ResetState()
         {
             _ticker2 = 0f;
@@ -966,6 +998,9 @@ namespace RavenM
 
             IsClient = true;
 
+            isConnectedToServer = false;
+            whenStartConnecting = (int)Time.time;
+
             foreach (var actor in FindObjectsOfType<Actor>())
             {
                 int id = actor.aiControlled ? BotIdGen++ : RandomGen.Next(13337, int.MaxValue);
@@ -991,6 +1026,7 @@ namespace RavenM
             Plugin.logger.LogInfo("Starting client.");
 
             IsClient = true;
+            hostClosedMatch = false;
 
             var player = ActorManager.instance.player;
             {
@@ -1270,7 +1306,16 @@ namespace RavenM
                         break;
 
                     case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
+                        // Closing our own server also closes our connection to it. Don't let a late callback from the
+                        // last match throw the host out of the campaign, or anyone out of the next match.
+                        if (!IsClient || pCallback.m_hConn != C2SConnection)
+                        {
+                            Plugin.logger.LogInfo("Connection of a finished match was closed by peer.");
+                            break;
+                        }
+
                         Plugin.logger.LogInfo($"Connection closed by peer for vaild hSock, return to mainmenu.");
+                        hostClosedMatch = info.m_eEndReason == END_REASON_MATCH_OVER;
                         GameManager.ReturnToMenu();
                         break;
                     case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:

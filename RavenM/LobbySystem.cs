@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Linq;
 using RavenM.RSPatch.Wrapper;
 using System.Text.RegularExpressions;
+using Ravenfield.Campaign;
 using Ravenfield.Mutator.Configuration;
 using SimpleJSON;
 using System.Globalization;
@@ -34,7 +35,7 @@ namespace RavenM
     [HarmonyPatch(typeof(GameManager), nameof(GameManager.StartLevel))]
     public class OnStartPatch
     {
-        static bool Prefix()
+        static bool Prefix(MapEntryData entry, ref GameModeParameters parameters)
         {
             if (LobbySystem.instance.InLobby && !LobbySystem.instance.IsLobbyOwner && !LobbySystem.instance.ReadyToPlay)
             {
@@ -44,19 +45,25 @@ namespace RavenM
             LobbySystem.instance.NotificationText = "";
             //OptionsPatch.SetConfigValues(false);
 
+            // The campaign board is a level too, but not a match.
+            if (CampaignBattle.IsNonBattleLevel(entry))
+            {
+                if (LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner)
+                    CampaignBattle.OnEnterBoard();
+                return true;
+            }
+
+            bool isCampaignBattle = LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner && CampaignState.HasActiveCampaign();
+
             // Only start if all members are ready.
             if (LobbySystem.instance.LobbyDataReady && LobbySystem.instance.IsLobbyOwner)
             {
-                foreach (var memberId in LobbySystem.instance.GetLobbyMembers())
+                if (!LobbySystem.instance.HasCommittedToStart && !LobbySystem.instance.AreAllMembersLoaded())
                 {
-                    if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "loaded") != "yes")
-                    {
-                        if (!LobbySystem.instance.HasCommittedToStart)
-                        {
-                            LobbySystem.instance.IntentionToStart = true;
-                            return false;
-                        }
-                    }
+                    LobbySystem.instance.IntentionToStart = true;
+                    if (isCampaignBattle)
+                        CampaignBattle.WaitForMembers(entry, parameters);
+                    return false;
                 }
                 LobbySystem.instance.HasCommittedToStart = false;
             }
@@ -65,6 +72,16 @@ namespace RavenM
             {
                 IngameNetManager.instance.OpenRelay();
 
+                string matchId = Guid.NewGuid().ToString("N");
+                if (isCampaignBattle)
+                {
+                    parameters ??= GameManager.instance.gameModeParameters;
+                    CampaignBattle.Publish(entry, parameters, matchId);
+                }
+                else
+                    LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE, CampaignBattle.LOBBYDATA_STATE_NONE);
+
+                LobbySystem.instance.SetLobbyDataDedup(LobbySystem.HASH_LOBBYDATA_MATCHID, matchId);
                 LobbySystem.instance.SetLobbyDataDedup("started", "yes");
             }
 
@@ -95,6 +112,10 @@ namespace RavenM
                     {
                         // Ignore players that just joined and are loading mods.
                         if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "loaded") != "yes")
+                            continue;
+
+                        // Guests stay in the lobby.
+                        if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "team") == LobbySystem.HASH_LOBBYDATAM_TEAM_GUEST)
                             continue;
 
                         return false;
@@ -377,7 +398,14 @@ namespace RavenM
 
             if (LobbySystem.instance.IsLobbyOwner)
             {
+                CampaignBattle.ClearPendingStart();
                 LobbySystem.instance.SetLobbyDataDedup("started", "false");
+                LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE, CampaignBattle.LOBBYDATA_STATE_NONE);
+            }
+            else if (GameManager.gameOver || IngameNetManager.instance.hostClosedMatch)
+            {
+                // The host may take a bit longer to leave. Don't join the match we just finished again.
+                LobbySystem.instance.finishedMatchId = LobbySystem.instance.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
             }
 
             SteamMatchmaking.SetLobbyMemberData(LobbySystem.instance.ActualLobbyID, "ready", "no");
@@ -545,6 +573,11 @@ namespace RavenM
 
         public bool isChatOnlyLobby = false;
 
+        /// <summary>
+        /// Last match that ended normally for this client
+        /// </summary>
+        public string finishedMatchId = string.Empty;
+
         public static string HASH_LOBBYDATAM_TEAM_E = "E";
         public static string HASH_LOBBYDATAM_TEAM_R = "R";
         public static string HASH_LOBBYDATAM_TEAM_I = "I";
@@ -553,6 +586,7 @@ namespace RavenM
         public static string HASH_LOBBYDATA_BUILDID = "build_id";
         public static string HASH_LOBBYDATA_STARTED = "started";
         public static string HASH_LOBBYDATA_STARTED_YES = "yes";
+        public static string HASH_LOBBYDATA_MATCHID = "matchId";
         public static string HASH_LOBBYDATA_HOTJOIN = "hotjoin";
         public static string HASH_LOBBYDATA_MUTATORCOUNT = "mutatorCount";
         public static string HASH_LOBBYDATAH_MUTATOR = "mutatorConfig";
@@ -740,6 +774,16 @@ namespace RavenM
             return ret;
         }
 
+        public bool AreAllMembersLoaded()
+        {
+            return GetLobbyMembers().All(memberId => GetLobbyMemberData(memberId, "loaded") == "yes");
+        }
+
+        public bool HasFinishedMatch(string matchId)
+        {
+            return !string.IsNullOrEmpty(matchId) && matchId == finishedMatchId;
+        }
+
         public void SetLobbyDataDedup(string key, string value)
         {
             if (!InLobby || !LobbyDataReady || !IsLobbyOwner)
@@ -784,6 +828,8 @@ namespace RavenM
             Plugin.logger.LogInfo("Joined lobby!");
             CurrentBannedMembers.Clear();
             LobbySetCache.Clear();
+            LobbySetMemberCache.Clear();
+            finishedMatchId = string.Empty;
             CleanModConfigList();
             isListChanged = true;
             isChatOnlyLobby = false;
@@ -1033,7 +1079,7 @@ namespace RavenM
             Plugin.logger.LogInfo("Check game parameters");
             // TO DO: further check for some modded game mode
             // can you fxxkin believe when you restart and back to here from ingame, the game mode is wrong one, the default value??? so the non-host client will stick into wrong mode. of course this is also because the game mode is set only when its changed
-            instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(currentGameMode)).GetValue();
+            instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(currentGameMode), !IsLobbyOwner).GetValue();
 
             instantActionConfigMenu.Method("StartGame").GetValue();
         }
@@ -1053,6 +1099,9 @@ namespace RavenM
 
         private void Update()
         {
+            if (GameManager.instance != null && !GameManager.IsInLoadingScreen())
+                CampaignBattle.UpdatePendingStart();
+
             if (GameManager.instance == null || GameManager.IsIngame(out _) || GameManager.IsInLoadingScreen())
                 return;
 
@@ -1077,6 +1126,9 @@ namespace RavenM
             }
 
             if (!LobbyDataReady)
+                return;
+
+            if (InLobby && !IsLobbyOwner && !isChatOnlyLobby && CampaignBattle.UpdateClient())
                 return;
 
             // TODO: Ok. This is really bad. We should either:
@@ -1234,7 +1286,7 @@ namespace RavenM
             {
                 var modeType = GetGameMode(SteamMatchmaking.GetLobbyData(ActualLobbyID, "gameMode"));
                 if (modeType != currentGameMode)  // FIXME: the game mode should be chosen after the map is selected?
-                    instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(modeType)).GetValue();
+                    instantActionConfigMenu.Method("SetGameMode", GetGameModeInfo(modeType), true).GetValue();
                 var isNightEnable = bool.Parse(SteamMatchmaking.GetLobbyData(ActualLobbyID, "nightMode"));
                 InstantActionConfigMenu.instance.ToggleNight(isNightEnable);
                 nightToggle.isOn = isNightEnable;
@@ -1430,6 +1482,8 @@ namespace RavenM
                 {
                     for (int i = 0; i < mutatorCount; i++)
                     {
+                        while (currentMutatorList.Count <= i)
+                            currentMutatorList.Add(null);
                         string configStr = SteamMatchmaking.GetLobbyData(LobbySystem.instance.ActualLobbyID, i + HASH_LOBBYDATAH_MUTATOR);
                         if (configStr != currentMutatorList[i])
                             JsonUtility.FromJson<SerializedMutatorInfo>(configStr)
@@ -1444,7 +1498,8 @@ namespace RavenM
 
                 // manually check by player to start game is better I think
                 // no 
-                if (SteamMatchmaking.GetLobbyData(ActualLobbyID, "started") == "yes")
+                if (SteamMatchmaking.GetLobbyData(ActualLobbyID, "started") == "yes"
+                    && !HasFinishedMatch(GetLobbyData(HASH_LOBBYDATA_MATCHID)))
                 {
                     StartAsClient();
                 }
@@ -1503,6 +1558,19 @@ namespace RavenM
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
 
+                GUILayout.EndVertical();
+                GUILayout.EndArea();
+            }
+
+            // Cancelling is not possible here, as the campaign has already moved on to the battle.
+            if (CampaignBattle.HasPendingStart)
+            {
+                GUILayout.BeginArea(new Rect((Screen.width - 250f) / 2f, (Screen.height - 200f) / 2f, 250f, 540f), string.Empty);
+                GUILayout.BeginVertical(lobbyStyle);
+                GUILayout.Label("RavenM: waiting for all members to load. The battle will start when everyone is ready.");
+                GUILayout.Space(15f);
+                if (GUILayout.Button("START NOW"))
+                    HasCommittedToStart = true;
                 GUILayout.EndVertical();
                 GUILayout.EndArea();
             }
@@ -1933,6 +2001,19 @@ namespace RavenM
                     ChatManager.instance.ResetChat();
 
                     GUILayout.Space(3f);
+                }
+
+                if (IsLobbyOwner)
+                {
+                    if (GameManager.IsInMainMenu() && GUILayout.Button("CAMPAIGN"))
+                        MainMenu.instance.OpenPageIndex(MainMenu.PAGE_CAMPAIGN);
+                }
+                else if (CampaignBattle.IsLobbyInCampaign)
+                {
+                    GUILayout.Label(GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD
+                        ? "Host is on the campaign board" : "Campaign battle is running");
+                    if (GameManager.IsInMainMenu() && GUILayout.Button(CampaignBattle.fightAgainstHost ? "SIDE: ENEMY" : "SIDE: WITH HOST"))
+                        CampaignBattle.fightAgainstHost = !CampaignBattle.fightAgainstHost;
                 }
 
                 GUILayout.BeginHorizontal();
