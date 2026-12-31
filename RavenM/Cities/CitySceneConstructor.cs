@@ -28,6 +28,8 @@ namespace RavenM.Cities
 
         private MapEditorGameAssistant assistant;
         private Transform root;
+        /// <summary>Everything that can be seen but not touched</summary>
+        private Transform look;
         private float water;
         private Shader shader;
 
@@ -122,6 +124,7 @@ namespace RavenM.Cities
 
         public void EndSceneConstruction()
         {
+            look.gameObject.SetActive(true);
             Sky();
             assistant.lateAwake.gameObject.SetActive(true);
             PostProcessingManager.FindAndApplyLevelColorGrading(GameManager.GameParameters().nightMode);
@@ -158,6 +161,9 @@ namespace RavenM.Cities
             water = container.GetWaterLevel().transform.position.y;
             root = new GameObject("City").transform;
             root.position = new Vector3(0f, water, 0f);
+            // The paths of boats would go around these too, which takes long. The boxes are enough.
+            look = Create("Look", root).transform;
+            look.gameObject.SetActive(false);
             yield return null;
 
             var terrain = container.GetTerrain();
@@ -218,7 +224,7 @@ namespace RavenM.Cities
             var bytes = pictures[material];
             var pixels = new Color32[size * size];
             for (int i = 0; i < pixels.Length; i++)
-                pixels[i] = new Color32(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], 255);
+                pixels[i] = new Color32(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
             // Smaller versions of the palette would mix its colors.
             texture = new Texture2D(size, size, TextureFormat.RGBA32, !isPalette)
             {
@@ -254,12 +260,21 @@ namespace RavenM.Cities
                 material.SetFloat("_Glossiness", map.Materials[index].Gloss);
             if (material.HasProperty("_Metallic"))
                 material.SetFloat("_Metallic", 0f);
+            if (map.Materials[index].Gloss < 0.3f)
+            {
+                // Streets and walls must not mirror the sky.
+                material.SetFloat("_SpecularHighlights", 0f);
+                material.SetFloat("_GlossyReflections", 0f);
+                material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                material.EnableKeyword("_GLOSSYREFLECTIONS_OFF");
+            }
             return material;
         }
 
         private IEnumerator Houses()
         {
             var materials = new Material[map.Materials.Count];
+            var changing = new Dictionary<int, List<Renderer>[]>();
             for (int i = 0; i < map.Meshes.Count; i++)
             {
                 var source = map.Meshes[i];
@@ -273,12 +288,29 @@ namespace RavenM.Cities
                 mesh.SetNormals(source.Normals.Select(ToVector).ToList());
                 mesh.SetUVs(0, uv);
 
-                var part = Create("Houses", root);
+                var part = Create("Houses", look);
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
-                part.AddComponent<MeshRenderer>().sharedMaterial = materials[source.Material];
+                var renderer = part.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = materials[source.Material];
+                // The game never reads these again, so they don't have to stay in the memory.
+                mesh.UploadMeshData(true);
+                if (source.Detail != CityDetail.Always)
+                {
+                    if (!changing.TryGetValue(source.Part, out var parts))
+                    {
+                        parts = Enumerable.Range(0, 4).Select(x => new List<Renderer>()).ToArray();
+                        changing[source.Part] = parts;
+                    }
+                    parts[(int)source.Detail].Add(renderer);
+                    if (source.Detail == CityDetail.Close)
+                        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
                 if (i % 24 == 23)
                     yield return null;
             }
+
+            foreach (var parts in changing.Values)
+                AddDetails(parts);
 
             foreach (var solid in map.Solids)
                 Create("Solid", root).AddComponent<MeshCollider>().sharedMesh = CreateMesh(solid);
@@ -302,6 +334,41 @@ namespace RavenM.Cities
                 if (i % 500 == 499)
                     yield return null;
             }
+        }
+
+        /// <summary>
+        /// Shows small things only from close up, and houses with rooms only where someone could see into them.
+        /// </summary>
+        private void AddDetails(List<Renderer>[] parts)
+        {
+            const float CLOSE = 75f, NEAR = 170f;
+            var all = parts.SelectMany(x => x).ToList();
+            var bounds = BoundsOf(all[0]);
+            foreach (var renderer in all)
+                bounds.Encapsulate(BoundsOf(renderer));
+
+            var holder = Create("Details", look);
+            holder.transform.localPosition = bounds.center;
+            foreach (var renderer in all)
+                renderer.transform.SetParent(holder.transform, true);
+
+            var group = holder.AddComponent<LODGroup>();
+            var near = parts[(int)CityDetail.Near];
+            // How much of the screen's height a sphere of this size takes up from there, with a normal view of 60 degrees
+            float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+            float At(float distance) => Mathf.Min(0.95f, size / (2f * (distance + size / 2f) * Mathf.Tan(30f * Mathf.Deg2Rad)));
+            group.SetLODs(new[]
+            {
+                new LOD(At(CLOSE), near.Concat(parts[(int)CityDetail.Close]).ToArray()),
+                new LOD(At(NEAR), near.ToArray()),
+                new LOD(0.0005f, parts[(int)CityDetail.Far].ToArray()),
+            });
+            group.localReferencePoint = Vector3.zero;
+            group.size = size;
+            group.fadeMode = LODFadeMode.None;
+
+            // Renderers don't know their bounds while they are switched off.
+            Bounds BoundsOf(Renderer renderer) => renderer.GetComponent<MeshFilter>().sharedMesh.bounds;
         }
 
         private static Mesh CreateMesh(CityMesh source)
@@ -437,7 +504,7 @@ namespace RavenM.Cities
 
             const float WIDTH = CityMap.SIZE + 20f, HEIGHT = CityMap.HIGHEST - CityMap.LOWEST + 20f;
             var middle = new Vector3(0f, water + (CityMap.HIGHEST + CityMap.LOWEST) / 2f, 0f);
-            Box(PathfindingBox.Type.Infantry, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.5f, 0.5f, 0.55f, 45f);
+            Box(PathfindingBox.Type.Infantry, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.4f, 0.4f, 0.55f, 45f);
             Box(PathfindingBox.Type.Car, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.75f, 1.9f, 0.6f, 32f);
             if (map.HasBoats)
                 Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(WIDTH, 5f, WIDTH), 1f, 2.5f, 0.01f, 1f);
