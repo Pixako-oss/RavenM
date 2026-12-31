@@ -186,12 +186,14 @@ namespace RavenM
                 }
             }
 
+            var registeredRoots = new HashSet<GameObject>(IngameNetManager.instance.ClientDestructibles.Values);
+
             foreach (var destructible in UnityEngine.Object.FindObjectsOfType<Destructible>())
             {
                 // One shot created destructibles -- not cool!
                 var root = DestructiblePacket.Root(destructible);
 
-                if (IngameNetManager.instance.ClientDestructibles.ContainsValue(root))
+                if (!registeredRoots.Add(root))
                     continue;
 
                 // FIXME: Shitty hack. The assumption is map destructibles are consistent
@@ -205,6 +207,7 @@ namespace RavenM
                     root.AddComponent<GuidComponent>().guid = id;
 
                 IngameNetManager.instance.ClientDestructibles[id] = root;
+                DestructibleParts.Of(root);
 
                 Plugin.logger.LogDebug($"Registered new destructible root with name: {root.name} and id: {id}");
             }
@@ -338,7 +341,8 @@ namespace RavenM
 
             // Sort vehicles
             var moddedVehicles = ModManager.AllVehiclePrefabs().ToList();
-            moddedVehicles.Sort((x, y) => x.name.CompareTo(y.name));
+            // Not `CompareTo()`, as its order depends on the language of the system.
+            moddedVehicles.Sort((x, y) => string.CompareOrdinal(x.name, y.name));
             LobbySystem.instance.sortedModdedVehicles = moddedVehicles;
 
             // Sort mutators
@@ -524,6 +528,23 @@ namespace RavenM
         public bool isChangingList = false;
         // for host itself and only used at host side
         public bool isListChanged = true;
+
+        private float nextListUpdateTime = 0f;
+
+        /// <summary>
+        /// We refer to these by index, so everyone needs them in the same order.
+        /// </summary>
+        private static List<GameObject> GetSortedModdedTurrets()
+        {
+            var turrets = ModManager.AllTurretPrefabs().ToList();
+            turrets.Sort((x, y) => string.CompareOrdinal(x.name, y.name));
+            return turrets;
+        }
+
+        /// <summary>
+        /// How often the download of a mod has failed.
+        /// </summary>
+        private readonly Dictionary<PublishedFileId_t, int> failedDownloads = new Dictionary<PublishedFileId_t, int>();
 
         public Texture2D LobbyBackground = new Texture2D(1, 1);
 
@@ -961,6 +982,7 @@ namespace RavenM
 
                 ServerMods.Clear();
                 ModsToDownload.Clear();
+                failedDownloads.Clear();
                 string[] mods = SteamMatchmaking.GetLobbyData(ActualLobbyID, "mods").Split(',');
                 foreach (string mod_str in mods)
                 {
@@ -1026,9 +1048,21 @@ namespace RavenM
 
         private void OnItemDownload(DownloadItemResult_t pCallback)
         {
-            Plugin.logger.LogInfo($"Downloaded mod! {pCallback.m_nPublishedFileId}");
+            Plugin.logger.LogInfo($"Downloaded mod! {pCallback.m_nPublishedFileId} {pCallback.m_eResult}");
             if (ModsToDownload.Contains(pCallback.m_nPublishedFileId))
             {
+                if (pCallback.m_eResult != EResult.k_EResultOK)
+                {
+                    failedDownloads.TryGetValue(pCallback.m_nPublishedFileId, out int failures);
+                    failedDownloads[pCallback.m_nPublishedFileId] = ++failures;
+
+                    if (failures < 3)
+                        TriggerModRefresh();
+                    else
+                        NotificationText = $"Steam could not download a mod of this lobby ({pCallback.m_nPublishedFileId}: {pCallback.m_eResult}). Subscribe to it in the workshop, or join again to retry.";
+                    return;
+                }
+
                 var mod = (ModInformation)typeof(ModManager).GetMethod("AddWorkshopItemAsMod", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(ModManager.instance, new object[] { pCallback.m_nPublishedFileId });
                 mod.hideInModList = true;
                 mod.enabled = false;
@@ -1254,6 +1288,13 @@ namespace RavenM
 
         private void Update()
         {
+            Profiler.Begin(Profiler.Section.LobbyUpdate);
+            UpdateLobby();
+            Profiler.End(Profiler.Section.LobbyUpdate);
+        }
+
+        private void UpdateLobby()
+        {
             if (GameManager.instance != null && !GameManager.IsInLoadingScreen())
             {
                 CampaignBattle.UpdatePendingStart();
@@ -1337,14 +1378,23 @@ namespace RavenM
                     SetLobbyDataDedup("team", playerTeamDD.value.ToString());
                 }
 
-                for (int i = 0; i < 2 && isListChanged; i++)  // the `i` is team index
+                // Putting these together is expensive. Not every change goes through `isListChanged` though, so look at
+                // them again now and then.
+                bool updateLists = isListChanged || Time.unscaledTime >= nextListUpdateTime;
+                if (updateLists)
+                {
+                    isListChanged = false;
+                    nextListUpdateTime = Time.unscaledTime + 0.5f;
+                }
+
+                for (int i = 0; i < 2 && updateLists; i++)  // the `i` is team index
                 {
                     var teamInfo = GameManager.instance.gameInfo.team[i];
 
                     var weaponList = new List<string>();
                     foreach (var tierdWeapon in teamInfo.availableWeapons.AllAsTieredWeaponEntries())
                     {
-                        if (!weaponList.Contains(tierdWeapon.ToString())) weaponList.Add($"{(int)tierdWeapon.tier}#{tierdWeapon.entry.nameHash}");
+                        weaponList.Add($"{(int)tierdWeapon.tier}#{tierdWeapon.entry.nameHash}");
                     }
                     string weaponString = string.Join(",", weaponList.ToArray());
                     SetLobbyDataDedup(i + "weapons", weaponString);
@@ -1358,13 +1408,17 @@ namespace RavenM
                         foreach (var vehicleInfo in slotInfo.All())
                         {
                             bool isDefault = true; // Default vehicle.
-                            int idx = Array.IndexOf(ActorManager.instance.defaultVehiclePrefabs, vehicleInfo);
+                            int idx = Array.IndexOf(ActorManager.instance.defaultVehiclePrefabs, vehicleInfo.prefab);
 
                             if (idx == -1)
                             {
                                 isDefault = false;
                                 idx = sortedModdedVehicles.IndexOf(vehicleInfo.prefab);
                             }
+
+                            // The others would not know what this is.
+                            if (idx == -1)
+                                continue;
 
                             if (slotInfo.IsAvailable(vehicleInfo, out var tier))
                                 vehicles.Add($"{isDefault}#{(int)tier}#{idx}");
@@ -1373,6 +1427,7 @@ namespace RavenM
                         SetLobbyDataDedup(i + "vehicle_" + type, vehicles.Count == 0 ? "NULL" : string.Join(",", vehicles.ToArray()));
                     }
 
+                    List<GameObject> moddedTurrets = null;
                     foreach (var turretPrefab in teamInfo.turretSlot)
                     {
                         var turrets = new List<string>();
@@ -1382,15 +1437,17 @@ namespace RavenM
                         foreach (var vInfo in slotInfo.All())
                         {
                             bool isDefault = true; // Default turret.
-                            int idx = Array.IndexOf(ActorManager.instance.defaultTurretPrefabs, vInfo);
+                            int idx = Array.IndexOf(ActorManager.instance.defaultTurretPrefabs, vInfo.prefab);
 
                             if (idx == -1)
                             {
                                 isDefault = false;
-                                var moddedTurrets = ModManager.AllTurretPrefabs().ToList();
-                                moddedTurrets.Sort((x, y) => x.name.CompareTo(y.name));
+                                moddedTurrets ??= GetSortedModdedTurrets();
                                 idx = moddedTurrets.IndexOf(vInfo.prefab);
                             }
+
+                            if (idx == -1)
+                                continue;
 
                             if (slotInfo.IsAvailable(vInfo, out var tier))
                                 turrets.Add($"{isDefault}#{(int)tier}#{idx}");
@@ -1407,26 +1464,8 @@ namespace RavenM
                     var teamInfo = GameManager.instance.gameInfo.team[i];
 
                     SetLobbyDataDedup(i + "skin", teamInfo.skin == null ? "Default" : teamInfo.skin.name);
-                    SetLobbyDataDedup(i + "color", teamInfo.teamColor == null ? ColorUtility.ToHtmlStringRGB(teamInfo.teamColor) : (i == 0 ? "0000FF" : "FF0000"));
+                    SetLobbyDataDedup(i + "color", ColorUtility.ToHtmlStringRGB(teamInfo.teamColor));
                     SetLobbyDataDedup(i + "name", teamInfo.teamName == null ? (i == 0 ? "EAGLE" : "RAVEN") : teamInfo.teamName);
-                }
-
-
-                for (int i = 0; i < ModManager.instance.loadedMutators.Count; i++)
-                {
-                    var mutator = ModManager.instance.loadedMutators.ElementAt(i);
-
-                    if (!GameManager.instance.gameInfo.activeMutators.Contains(mutator))
-                        continue;
-
-                    var serializedMutators = new JSONArray();
-                    foreach (var item in GameManager.instance.gameInfo.activeMutators)
-                    {
-                        var serializedMutator = new SerializedMutatorInfo(item);
-                        serializedMutators.Add(new JSONString(JsonUtility.ToJson(serializedMutator)));
-                    }
-
-                    SetLobbyDataDedup(i + "mutatorConfig", serializedMutators.ToString());
                 }
 
                 for (int i = 0; i < GameManager.instance.gameInfo.activeMutators.Count; i++)
@@ -1556,15 +1595,13 @@ namespace RavenM
                             }
 
                             int idx = int.Parse(vehicleInfo[2]);
-                            GameObject prefab;
-                            if (bool.Parse(vehicleInfo[0]))
+                            IList<GameObject> prefabs = bool.Parse(vehicleInfo[0]) ? (IList<GameObject>)ActorManager.instance.defaultVehiclePrefabs : sortedModdedVehicles;
+                            if (idx < 0 || idx >= prefabs.Count)
                             {
-                                prefab = ActorManager.instance.defaultVehiclePrefabs[idx];
+                                Plugin.logger.LogError($"Unknown vehicle: {vehicle_str}");
+                                continue;
                             }
-                            else
-                            {
-                                prefab = sortedModdedVehicles[idx];
-                            }
+                            GameObject prefab = prefabs[idx];
                             teamInfo.AddVehicle(type, (RarityTier)int.Parse(vehicleInfo[1]), VehicleInfo.GetFromPrefab(prefab));
 
                         }
@@ -1597,15 +1634,13 @@ namespace RavenM
                                 continue;
                             }
                             int idx = int.Parse(turretInfo[2]);
-                            GameObject prefab;
-                            if (bool.Parse(turretInfo[0]))
+                            IList<GameObject> prefabs = bool.Parse(turretInfo[0]) ? (IList<GameObject>)ActorManager.instance.defaultTurretPrefabs : GetSortedModdedTurrets();
+                            if (idx < 0 || idx >= prefabs.Count)
                             {
-                                prefab = ActorManager.instance.defaultTurretPrefabs[idx];
+                                Plugin.logger.LogError($"Unknown turret: {turret_str}");
+                                continue;
                             }
-                            else
-                            {
-                                prefab = ModManager.AllTurretPrefabs().ToList()[idx];
-                            }
+                            GameObject prefab = prefabs[idx];
                             teamInfo.AddTurret(type, (RarityTier)int.Parse(turretInfo[1]), VehicleInfo.GetFromPrefab(prefab));
                         }
                         currentTurretList[i][type] = turretList;
@@ -1634,8 +1669,8 @@ namespace RavenM
                     currentSkinList[i] = skin;
                     isChangingList = false;
                 TeamConfigSetup:
-                    ColorUtility.TryParseHtmlString("#" + SteamMatchmaking.GetLobbyData(ActualLobbyID, i + "color"), out var color);
-                    teamInfo.teamColor = color;
+                    if (ColorUtility.TryParseHtmlString("#" + SteamMatchmaking.GetLobbyData(ActualLobbyID, i + "color"), out var color))
+                        teamInfo.teamColor = color;
                     teamInfo.teamName = SteamMatchmaking.GetLobbyData(ActualLobbyID, i + "name");
                 }
                 isListChanged = false;
@@ -1709,6 +1744,13 @@ namespace RavenM
         }
 
         private void OnGUI()
+        {
+            Profiler.Begin(Profiler.Section.LobbyGui);
+            DrawLobbyUI();
+            Profiler.End(Profiler.Section.LobbyGui);
+        }
+
+        private void DrawLobbyUI()
         {
             if (GameManager.instance == null || GameManager.IsInLoadingScreen())
                 return;
@@ -1812,15 +1854,18 @@ namespace RavenM
                     string totalMods = SteamMatchmaking.GetLobbyData(ActualLobbyID, "mods").Split(',').Length.ToString();
 
                     string readyColor = "";
-                    if (GameManager.IsIngame(out _))
-                        if (ActorManager.instance.actors != null)
-                            foreach (Actor actor in ActorManager.instance.actors)
-                            {
-                                if (actor.name.ToLower() == name.ToLower())
-                                    readyColor = actor.dead ? "#fbff00" : "00FF00";
-                            }
-                        else
-                            readyColor = (GameManager.IsInMainMenu() ? SteamMatchmaking.GetLobbyMemberData(ActualLobbyID, memberId, "loaded") == "yes"
+                    if (GameManager.IsIngame(out _) && ActorManager.instance.actors != null)
+                    {
+                        foreach (Actor actor in ActorManager.instance.actors)
+                        {
+                            if (actor != null && string.Equals(actor.name, name, StringComparison.OrdinalIgnoreCase))
+                                readyColor = actor.dead ? "#fbff00" : "#00FF00";
+                        }
+                    }
+
+                    // Not in the match, or not yet.
+                    if (readyColor == "")
+                        readyColor = (GameManager.IsInMainMenu() ? SteamMatchmaking.GetLobbyMemberData(ActualLobbyID, memberId, "loaded") == "yes"
                                                                         : SteamMatchmaking.GetLobbyMemberData(ActualLobbyID, memberId, "ready") == "yes")
                                                                         ? "#00FF00" : "red";
 

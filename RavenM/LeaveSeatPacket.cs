@@ -89,11 +89,10 @@ namespace RavenM
 
             if (!IngameNetManager.instance.OwnedActors.Contains(actorId))
             {
-                (__instance.controller as NetActorController).SeatResolverCooldown.Start();
+                if (__instance.controller is NetActorController controller)
+                    controller.SeatResolverCooldown.Start();
                 return;
             }
-
-            Plugin.logger.LogInfo($"Leaving vehicle from: {__instance.name}");
 
             using MemoryStream memoryStream = new MemoryStream();
             var leavePacket = new LeaveSeatPacket

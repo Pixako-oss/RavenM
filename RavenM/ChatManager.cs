@@ -103,6 +103,8 @@ namespace RavenM
         public int chatFontSize = 10;
         public int chatFieldHiddenDelay = 0;
 
+        private const int MAX_CHAT_LENGTH = 8000;
+
         public const ulong HASH_USER_NULL = 0;
         public const string HASH_COLOR_RED = "red";
         public const string HASH_CHAT_TEAM = "team:";
@@ -131,7 +133,11 @@ namespace RavenM
         {
             // The multiplayer screen has its own chat.
             if (LobbySystem.instance.InLobby && !MultiplayerScreen.instance.IsShown)
+            {
+                Profiler.Begin(Profiler.Section.ChatGui);
                 CreateChatArea();
+                Profiler.End(Profiler.Section.ChatGui);
+            }
         }
 
         private void OnPersonaStateChange(PersonaStateChange_t pCallback)
@@ -235,8 +241,17 @@ namespace RavenM
 
         private void FinalAppendToChatLink(string nameHeadProcessed, string message, string colorString = "white")
         {
-            LastChatMessage = (nameHeadProcessed == "" ? "" : $"<b>{nameHeadProcessed}]</b> ") + $"<color={colorString}>" + message.Replace("\n", "") + "</color>\n";
+            LastChatMessage = (nameHeadProcessed == "" ? "" : $"<b>{nameHeadProcessed}:</b> ") + $"<color={colorString}>" + message.Replace("\n", "") + "</color>\n";
             FullChatLink += LastChatMessage;
+
+            // Drop the oldest messages. The whole text is laid out again each frame, and Unity
+            // can't show more than a certain amount of it anyway.
+            if (FullChatLink.Length > MAX_CHAT_LENGTH)
+            {
+                int start = FullChatLink.IndexOf('\n', FullChatLink.Length - MAX_CHAT_LENGTH / 2);
+                if (start != -1 && start + 1 < FullChatLink.Length)
+                    FullChatLink = FullChatLink.Substring(start + 1);
+            }
 
             ChatScrollPosition.y = Mathf.Infinity;
             if (chatFieldHiddenDelay != 0) ChatFieldHiddenUntilTime = Time.time + chatFieldHiddenDelay;
@@ -506,6 +521,16 @@ namespace RavenM
             }
         }
 
+        private GUIStyle chatStyle;
+        private GUIStyle textStyle;
+
+        // What `shownChat` consists of.
+        private string shownChat = string.Empty;
+        private string shownChatLink;
+        private string shownInternal;
+        private string shownInternal2;
+        private int shownFontSize;
+
         /// <summary>
         /// Draws the chat area
         /// </summary>
@@ -520,14 +545,15 @@ namespace RavenM
         {
             InitializeChatArea();
 
-            var chatStyle = new GUIStyle();
-            chatStyle.normal.background = GreyBackground;
+            if (chatStyle == null)
+            {
+                chatStyle = new GUIStyle();
+                chatStyle.normal.background = GreyBackground;
 
-            var textStyle = new GUIStyle();
+                textStyle = new GUIStyle();
+                textStyle.normal.textColor = Color.white;
+            }
             textStyle.wordWrap = wordWrap;
-            textStyle.normal.textColor = Color.white;
-            if (!wordWrap)
-                textStyle.wordWrap = false;
 
             GUILayout.BeginArea(new Rect(chatXOffset, Screen.height - chatYOffset, chatWidth, chatHeight), string.Empty, chatStyle);
             GUILayout.BeginVertical();
@@ -537,10 +563,19 @@ namespace RavenM
             // idk if rich text is important, but `\n` is
             if (chatFieldHiddenDelay == 0 | TypeIntention | Time.time < ChatFieldHiddenUntilTime)
             {
-                if (chatFontSize != 0)
-                    GUILayout.Label($"<size={chatFontSize}>{FullChatLink}\n{InteralMessageToAppend2}\n{InteralMessageToAppend}</size>", textStyle, GUILayout.Width(chatWidth - 30f));
-                else
-                    GUILayout.Label($"{FullChatLink}\n{InteralMessageToAppend2}\n{InteralMessageToAppend}", textStyle, GUILayout.Width(chatWidth - 30f));
+                // This runs several times each frame, so only put the text together when it is a different one.
+                if (shownChatLink != FullChatLink || shownInternal != InteralMessageToAppend || shownInternal2 != InteralMessageToAppend2 || shownFontSize != chatFontSize)
+                {
+                    shownChatLink = FullChatLink;
+                    shownInternal = InteralMessageToAppend;
+                    shownInternal2 = InteralMessageToAppend2;
+                    shownFontSize = chatFontSize;
+
+                    shownChat = $"{FullChatLink}\n{InteralMessageToAppend2}\n{InteralMessageToAppend}";
+                    if (chatFontSize != 0)
+                        shownChat = $"<size={chatFontSize}>{shownChat}</size>";
+                }
+                GUILayout.Label(shownChat, textStyle, GUILayout.Width(chatWidth - 30f));
             }
             GUILayout.EndScrollView();
             GUILayout.Space(10);

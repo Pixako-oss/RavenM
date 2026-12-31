@@ -176,7 +176,7 @@ namespace RavenM.RSPatch
 
                         networkTransform.SourceID = customGO_packet.SourceID;
                         networkTransform.GameObjectID = customGO_packet.GameObjectID;
-                        ClientObjects.Add(customGO_packet.GameObjectID, networkTransform);
+                        ClientObjects[customGO_packet.GameObjectID] = networkTransform;
                         Plugin.logger.LogDebug("InstantiatedPrefab at " + networkTransform.transform.position);
                         Plugin.logger.LogDebug($"Created custom game object {networkPrefab.name} with PrefabHash {customGO_packet.PrefabHash} SourceID {customGO_packet.SourceID} GameObjectID {customGO_packet.GameObjectID}");
                     }
@@ -199,26 +199,22 @@ namespace RavenM.RSPatch
                         break;
                     if (!ClientObjects.ContainsKey(networkGameObjectPacket.GameObjectID))
                     {
-                        Plugin.logger.LogInfo($"Could not update gameobject with id {networkGameObjectPacket.GameObjectID} SourceID: {networkGameObjectPacket.SourceID} because it was not registered");
+                        Plugin.logger.LogDebug($"Could not update gameobject with id {networkGameObjectPacket.GameObjectID} SourceID: {networkGameObjectPacket.SourceID} because it was not registered");
                         break;
                     }
                     NetworkTransform networkTransformFromPacket = ClientObjects[networkGameObjectPacket.GameObjectID];
-                    if (networkTransformFromPacket.gameObject == null)
-                    {
-                        Plugin.logger.LogInfo($"Could not update gameobject with id {networkGameObjectPacket.GameObjectID} SourceID: {networkGameObjectPacket.SourceID} because gameobject is null");
+                    // Destroyed, for example by a script.
+                    if (networkTransformFromPacket == null)
                         break;
-                    }
                     
                     TargetGameObjectState[networkGameObjectPacket.GameObjectID] = networkGameObjectPacket;
                     // Only update the game objects that you spawned
-                    Plugin.logger.LogInfo($"Updating pos from {networkTransformFromPacket.transform.position} to {networkGameObjectPacket.Position}");
                     // Temporary Solution
                     //networkTransformFromPacket.transform.position = networkGameObjectPacket.Position;
                     //networkTransformFromPacket.transform.rotation = networkGameObjectPacket.Rotation;
                     //networkTransformFromPacket.transform.position = Vector3.Lerp(networkTransformFromPacket.transform.position, networkGameObjectPacket.Position,Time.deltaTime);
                     //networkTransformFromPacket.transform.rotation = Quaternion.Slerp(networkTransformFromPacket.transform.rotation, networkGameObjectPacket.Rotation, Time.deltaTime);
                     //networkTransformFromPacket.transform.localScale = networkGameObjectPacket.Scale;
-                    Plugin.logger.LogInfo($"Got game object update from {networkGameObjectPacket.SourceID} for {networkGameObjectPacket.GameObjectID}");
                     break;
             }
         }

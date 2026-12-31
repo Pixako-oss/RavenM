@@ -113,22 +113,58 @@ namespace RavenM
         };
         static bool Prefix(TriggerReceiver __instance, TriggerSignal signal)
         {
-            if (!whitelistReceiver.Contains(__instance.GetType()) || (IngameNetManager.instance.IsClient && !IngameNetManager.instance.IsHost))
+            // Only the host tells the others, and this also runs in singleplayer.
+            if (!IngameNetManager.instance.IsClient || !IngameNetManager.instance.IsHost || !whitelistReceiver.Contains(__instance.GetType()))
                 return true;
             TriggerSignal signalInst = signal;
+            // The others would not be able to find it.
+            if (!(signalInst.source is TriggerBaseComponent source) || source == null)
+                return true;
             using MemoryStream memoryStream = new MemoryStream();
             var triggerPacket = new TriggerPacket
             {
                 Id = GetTriggerComponentHash(__instance),
-                SourceId = GetTriggerComponentHash(signalInst.source as TriggerBaseComponent),
-                ActorId = (signalInst.context.actor != null) ? IngameNetManager.instance.ClientActors.FirstOrDefault(a => a.Value == signalInst.context.actor).Key : -1,
-                VehicleId = (signalInst.context.vehicle != null) ? IngameNetManager.instance.ClientVehicles.FirstOrDefault(a => a.Value == signalInst.context.vehicle).Key : -1,
+                SourceId = GetTriggerComponentHash(source),
+                ActorId = GetId(signalInst.context.actor),
+                VehicleId = GetId(signalInst.context.vehicle),
             };
             using (var writer = new ProtocolWriter(memoryStream))
                 writer.Write(triggerPacket);
             byte[] data = memoryStream.ToArray();
             IngameNetManager.instance.SendPacketToServer(data, PacketType.Trigger, Constants.k_nSteamNetworkingSend_Reliable);
             return true;
+        }
+
+        private static int GetId(Component component)
+        {
+            return component != null && component.TryGetComponent(out GuidComponent guid) ? guid.guid : -1;
+        }
+
+        private static readonly Dictionary<int, TriggerBaseComponent> componentsByHash = new Dictionary<int, TriggerBaseComponent>();
+
+        /// <summary>
+        /// Find a trigger component from its hash. Going through all of them is slow on large maps, so that is only
+        /// done for the ones we don't know yet.
+        /// </summary>
+        public static TriggerBaseComponent FindComponent(int hash)
+        {
+            if (componentsByHash.TryGetValue(hash, out var component) && component != null)
+                return component;
+
+            componentsByHash.Clear();
+            foreach (var found in UnityEngine.Object.FindObjectsOfType<TriggerBaseComponent>())
+            {
+                int foundHash = GetTriggerComponentHash(found);
+                if (!componentsByHash.ContainsKey(foundHash))
+                    componentsByHash[foundHash] = found;
+            }
+
+            return componentsByHash.TryGetValue(hash, out component) ? component : null;
+        }
+
+        public static void ClearCache()
+        {
+            componentsByHash.Clear();
         }
 
         public static int GetTriggerComponentHash(TriggerBaseComponent component)
