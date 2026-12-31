@@ -371,6 +371,7 @@ namespace RavenM
             if (LobbySystem.instance.LoadedServerMods)
                 LobbySystem.instance.RequestModReload = true;
             LobbySystem.instance.IsLobbyOwner = false;
+            LobbySystem.instance.returnToPlayPage = false;
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
@@ -1117,10 +1118,15 @@ namespace RavenM
                     GUIStack.Clear();
             }
 
-            if (MainMenu.instance != null
-                && (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance) < MainMenu.PAGE_INSTANT_ACTION
-                && InLobby)
-                MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
+            if (MainMenu.instance != null && InLobby && MenuPage < MainMenu.PAGE_INSTANT_ACTION)
+            {
+                // The host may choose between Instant Action and the campaigns. The settings we share come from the
+                // Instant Action page though, which only exists after it was opened once.
+                if (!IsLobbyOwner || InstantActionConfigMenu.instance == null)
+                    MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
+                else if (MenuPage != MainMenu.PAGE_PLAY)
+                    MainMenu.instance.OpenPageIndex(MainMenu.PAGE_PLAY);
+            }
 
             if (LoadedServerMods && RequestModReload)
             {
@@ -1285,6 +1291,12 @@ namespace RavenM
                 }
                 SetLobbyDataDedup(HASH_LOBBYDATA_MUTATORCOUNT
                     , GameManager.instance.gameInfo.activeMutators.Count.ToString());
+
+                if (returnToPlayPage)
+                {
+                    returnToPlayPage = false;
+                    MainMenu.instance.OpenPageIndex(MainMenu.PAGE_PLAY);
+                }
             }
             else if (SteamMatchmaking.GetLobbyMemberData(ActualLobbyID, SteamUser.GetSteamID(), "loaded") == "yes")
             {
@@ -1511,22 +1523,38 @@ namespace RavenM
             }
         }
 
+        private static int MenuPage => (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance);
+
         /// <summary>
-        /// RavenM's menu only shows up in Instant Action, which is easy to miss. This leads there.
+        /// The host started the lobby from the page with Instant Action and Campaigns, and has yet to choose one.
         /// </summary>
-        private void DrawPlayMenuButton()
+        public bool returnToPlayPage = false;
+
+        /// <summary>
+        /// Below the game's own choice between Instant Action and Campaigns.
+        /// </summary>
+        private void DrawPlayPage()
         {
             float scale = Screen.height / 1080f;
-            var style = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(28f * scale) };
-            var rect = new Rect(Screen.width / 2f - 200f * scale, Screen.height - 115f * scale, 400f * scale, 60f * scale);
+            int fontSize = Mathf.RoundToInt(28f * scale);
+            var rect = new Rect(Screen.width / 2f - 400f * scale, Screen.height - 115f * scale, 800f * scale, 60f * scale);
 
-            // The page does not open until all mods are loaded.
-            GUI.enabled = ModManager.instance.contentHasFinishedLoading;
-            if (GUI.Button(rect, "MULTIPLAYER", style))
+            if (InLobby)
             {
-                MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
-                if (!InLobby && GUIStack.Count == 0)
+                GUI.Label(rect, "Your lobby is open. Choose Instant Action or Campaigns.",
+                    new GUIStyle(GUI.skin.label) { fontSize = fontSize, alignment = TextAnchor.MiddleCenter });
+                return;
+            }
+
+            // Lobbies need all mods to be loaded.
+            GUI.enabled = ModManager.instance.contentHasFinishedLoading;
+            rect = new Rect(Screen.width / 2f - 200f * scale, rect.y, 400f * scale, rect.height);
+            if (GUI.Button(rect, "MULTIPLAYER", new GUIStyle(GUI.skin.button) { fontSize = fontSize }))
+            {
+                if (GUIStack.Count == 0)
                     GUIStack.Push(GUIStackState.Main);
+                else
+                    GUIStack.Clear();
             }
             GUI.enabled = true;
         }
@@ -1538,13 +1566,11 @@ namespace RavenM
 
             if (MainMenu.instance != null)
             {
-                var menu_page = (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance);
-                if (menu_page != MainMenu.PAGE_INSTANT_ACTION)
-                {
-                    if (menu_page == MainMenu.PAGE_PLAY)
-                        DrawPlayMenuButton();
+                int menu_page = MenuPage;
+                if (menu_page == MainMenu.PAGE_PLAY)
+                    DrawPlayPage();
+                else if (menu_page != MainMenu.PAGE_INSTANT_ACTION)
                     return;
-                }
                 else
                 {
                     if (GUI.Button(new Rect(Screen.width / 2 - 75, Screen.height - 25, 150, 30f), "Multiplayer") & !InLobby)
@@ -1736,6 +1762,10 @@ namespace RavenM
                         // Maximum possible allowed by steam.
                         if (int.Parse(LobbyMemberCap) > 250)
                             LobbyMemberCap = "250";
+
+                        returnToPlayPage = MenuPage == MainMenu.PAGE_PLAY;
+                        if (returnToPlayPage)
+                            MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
 
                         SteamMatchmaking.CreateLobby(PrivateLobby ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypePublic, int.Parse(LobbyMemberCap));
                         InLobby = true;
