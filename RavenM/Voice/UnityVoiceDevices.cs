@@ -6,7 +6,7 @@ using UnityEngine;
 namespace RavenM.Voice
 {
     /// <summary>
-    /// For Mac and Linux. Unity only lets us choose the microphone there. Its functions have to be called by the main
+    /// For Mac, and for Linux without a sound server. Unity only lets us choose the microphone there. Its functions have to be called by the main
     /// thread, so this only passes the audio on.
     /// </summary>
     public class UnityVoiceDevices : MonoBehaviour, IVoiceDevices
@@ -36,7 +36,8 @@ namespace RavenM.Voice
         {
             private readonly Queue<short[]> frames = new Queue<short[]>();
             private short[] current;
-            private int position;
+            /// In frames of the 48 kHz audio, with a fraction if Unity uses another rate
+            private double position;
             private bool hasFrame;
             private volatile int underruns;
 
@@ -50,22 +51,27 @@ namespace RavenM.Voice
                     frames.Enqueue((short[])frame.Clone());
             }
 
-            public void Fill(float[] data)
+            public void Fill(float[] data, int channels, double step)
             {
                 lock (frames)
                 {
-                    for (int i = 0; i < data.Length; i++)
+                    for (int i = 0; i + channels <= data.Length; i += channels)
                     {
                         if (current == null && frames.Count > 0)
                             current = frames.Dequeue();
                         if (hasFrame && current == null)
                             underruns++;
                         hasFrame = current != null;
-                        data[i] = current != null ? current[position++] / 32768f : 0f;
-                        if (current != null && position == current.Length)
+
+                        for (int channel = 0; channel < channels; channel++)
                         {
+                            int index = (int)position * 2 + channel;
+                            data[i + channel] = hasFrame && channel < 2 ? current[index] / 32768f : 0f;
+                        }
+                        if (hasFrame && (position += step) >= VoiceEngine.FRAME)
+                        {
+                            position -= VoiceEngine.FRAME;
                             current = null;
-                            position = 0;
                         }
                     }
                 }
@@ -84,6 +90,7 @@ namespace RavenM.Voice
         private string recordingDevice;
         private int readPosition;
         private float nextRefresh;
+        private double step;
 
         public List<VoiceDevice> GetInputs()
         {
@@ -104,21 +111,24 @@ namespace RavenM.Voice
         private void Start()
         {
             source = gameObject.AddComponent<AudioSource>();
-            source.clip = AudioClip.Create("RavenM voice", VoiceEngine.RATE, 2, VoiceEngine.RATE, true, OnAudioRead);
+            source.clip = AudioClip.Create("RavenM voice", VoiceEngine.RATE, 2, VoiceEngine.RATE, false);
             source.loop = true;
             source.spatialBlend = 0f;
             source.ignoreListenerPause = true;
             source.ignoreListenerVolume = true;
+            step = (double)VoiceEngine.RATE / AudioSettings.outputSampleRate;
             source.Play();
         }
 
-        private void OnAudioRead(float[] data)
+        /// <summary>
+        /// Replaces the silence of the clip. Unity reads clips far in advance and in large pieces, so what we want to play
+        /// can't be in the clip itself.
+        /// </summary>
+        private void OnAudioFilterRead(float[] data, int channels)
         {
             var target = output;
-            if (target != null)
-                target.Fill(data);
-            else
-                Array.Clear(data, 0, data.Length);
+            if (target != null && step > 0)
+                target.Fill(data, channels, step);
         }
 
         private void Update()

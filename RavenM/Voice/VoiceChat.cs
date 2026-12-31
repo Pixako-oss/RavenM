@@ -100,7 +100,11 @@ namespace RavenM.Voice
             volumes = VoiceVolumes.Parse(Settings.voicePlayerVolumes.Value);
 
             bool isWindows = Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
-            IVoiceDevices devices = isWindows ? new WindowsVoiceDevices() : gameObject.AddComponent<UnityVoiceDevices>();
+            bool isLinux = Application.platform == RuntimePlatform.LinuxPlayer || Application.platform == RuntimePlatform.LinuxEditor;
+            IVoiceDevices devices = isWindows ? new WindowsVoiceDevices()
+                : isLinux && PulseVoiceDevices.IsAvailable(text => Plugin.logger.LogWarning(text)) ? new PulseVoiceDevices()
+                : gameObject.AddComponent<UnityVoiceDevices>();
+            Plugin.logger.LogInfo($"Voice chat uses {devices.GetType().Name}.");
             engine = new VoiceEngine(devices, text => Plugin.logger.LogWarning(text), ExchangePackets);
 
             using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.mic.png");
