@@ -93,12 +93,17 @@ namespace RavenM.UI
         public string Chat = string.Empty;
         public bool CanShowBoard;
         public bool CanStart;
+        /// <summary>
+        /// The host can drag players to the other side.
+        /// </summary>
+        public bool CanMoveMembers;
 
         public Action Close, Refresh, CreateLobby, LeaveLobby, InviteFriends, SwitchSide, ShowBoard, StartMatch;
         public Action OpenInstantAction, OpenCampaigns, OpenConquest, CopyCode;
         public Action OpenWebpage, OpenDataFolder, SaveErrorLog, SaveLobbyInfo, ResetConnection;
         public Action<ulong> JoinLobby, SelectLobby, KickMember;
         public Action<string> FindLobby, SendChat;
+        public Action<ulong, int> MoveMember;
     }
 
     /// <summary>
@@ -125,6 +130,14 @@ namespace RavenM.UI
         private Vector2 noteScroll;
         private Vector2 chatScroll;
         private readonly Vector2[] teamScroll = new Vector2[2];
+
+        private static readonly int DRAG_HASH = "RavenM.DragMember".GetHashCode();
+        private const float DRAG_THRESHOLD = 8f;
+        private ulong pressedMember;
+        private ulong draggedMember;
+        private bool isDragging;
+        private Vector2 dragStart;
+
         private string shownChat;
         private bool shownVoice;
         private Vector2 inputScroll;
@@ -138,6 +151,8 @@ namespace RavenM.UI
         {
             confirmLeave = false;
             confirmKick = 0;
+            draggedMember = 0;
+            isDragging = false;
         }
 
         public void Draw(MultiplayerModel model)
@@ -433,9 +448,14 @@ namespace RavenM.UI
             }
 
             float x = Left;
+            int dragControl = GUIUtility.GetControlID(DRAG_HASH, FocusType.Passive);
+            var teamRects = new Rect[2];
             float teamHeight = Mathf.Max(200f, (Bottom - TOP) * 0.52f);
             for (int team = 0; team < 2; team++)
-                DrawTeam(model, team, new Rect(x + team * 590f, TOP, 570f, teamHeight));
+            {
+                teamRects[team] = new Rect(x + team * 590f, TOP, 570f, teamHeight);
+                DrawTeam(model, team, teamRects[team]);
+            }
 
             DrawChat(model, new Rect(x, TOP + teamHeight + 20f, 1160f, Bottom - TOP - teamHeight - 20f));
             DrawLobbyInfo(model, new Rect(x + 1200f, TOP, 500f, Bottom - TOP));
@@ -448,6 +468,76 @@ namespace RavenM.UI
             else if (model.IsHost && MainButton("START MATCH", model.CanStart))
             {
                 model.StartMatch();
+            }
+
+            // Last, so that the dragged player is in front of everything.
+            DragMember(model, dragControl, teamRects);
+        }
+
+        private static int TeamIndex(MemberEntry member) => member.Team == "E" ? 0 : member.Team == "R" ? 1 : -1;
+
+        private void DragMember(MultiplayerModel model, int control, Rect[] teamRects)
+        {
+            var current = Event.current;
+            ulong pressed = pressedMember;
+            pressedMember = 0;
+
+            if (pressed != 0 && current.type == EventType.MouseDown)
+            {
+                draggedMember = pressed;
+                isDragging = false;
+                dragStart = current.mousePosition;
+                // Until the button is released, nothing else reacts to the mouse.
+                GUIUtility.hotControl = control;
+                current.Use();
+                return;
+            }
+
+            if (draggedMember == 0)
+                return;
+
+            var member = model.Members.FirstOrDefault(m => m.Id == draggedMember);
+            bool isHeld = GUIUtility.hotControl == control;
+            if (!isHeld || !model.CanMoveMembers || member == null || TeamIndex(member) == -1)
+            {
+                if (isHeld)
+                    GUIUtility.hotControl = 0;
+                draggedMember = 0;
+                isDragging = false;
+                return;
+            }
+
+            int target = 1 - TeamIndex(member);
+            bool isOverTarget = isDragging && MenuGui.IsHovered(teamRects[target]);
+
+            if (current.type == EventType.MouseDrag)
+            {
+                isDragging |= (current.mousePosition - dragStart).magnitude > DRAG_THRESHOLD * MenuGui.Scale;
+                current.Use();
+            }
+            else if (current.type == EventType.MouseUp)
+            {
+                GUIUtility.hotControl = 0;
+                draggedMember = 0;
+                isDragging = false;
+                current.Use();
+                if (isOverTarget)
+                    model.MoveMember(member.Id, target);
+            }
+            else if (current.type == EventType.Repaint && isDragging)
+            {
+                var color = target == 0 ? MenuGui.BLUE : MenuGui.RED;
+                color.a = isOverTarget ? 0.35f : 0.12f;
+                MenuGui.Fill(teamRects[target], color);
+
+                var mouse = current.mousePosition * (1f / MenuGui.Scale);
+                var card = new Rect(mouse.x - 40f, mouse.y - 36f, 380f, 72f);
+                MenuGui.Fill(new Rect(card.x - 2f, card.y - 2f, card.width + 4f, card.height + 4f), MenuGui.DIM);
+                MenuGui.Fill(card, new Color(0.08f, 0.08f, 0.085f, 1f));
+                Avatar(new Rect(card.x + 10f, card.y + 11f, 50f, 50f), member.Avatar);
+                MenuGui.Label(new Rect(card.x + 74f, card.y + 4f, card.width - 84f, 36f), member.Name, 22, MenuGui.TEXT);
+                MenuGui.Label(new Rect(card.x + 74f, card.y + 38f, card.width - 84f, 28f),
+                    isOverTarget ? "Release to move to " + model.TeamNames[target] : "Drag to " + model.TeamNames[target], 18, MenuGui.DIM);
             }
         }
 
@@ -462,13 +552,24 @@ namespace RavenM.UI
             MenuGui.Label(new Rect(rect.x + 16f, rect.y, rect.width - 100f, 52f), model.TeamNames[team], 26, MenuGui.TEXT);
             MenuGui.Label(new Rect(rect.xMax - 96f, rect.y, 80f, 52f), members.Count.ToString(), 26, MenuGui.DIM, TextAnchor.MiddleRight);
 
-            teamScroll[team] = MenuGui.BeginScroll(new Rect(rect.x, rect.y + 60f, rect.width, rect.height - 60f), teamScroll[team], members.Count * MEMBER_ROW);
+            if (model.CanMoveMembers && members.Count > 0)
+                MenuGui.Label(new Rect(rect.xMax - 300f, rect.y, 240f, 52f), "DRAG TO MOVE", 16, MenuGui.DIM, TextAnchor.MiddleRight);
+
+            var area = new Rect(rect.x, rect.y + 60f, rect.width, rect.height - 60f);
+            // Rows that are scrolled out of the area are not visible, but would still be under the mouse.
+            bool canGrab = model.CanMoveMembers && MenuGui.IsHovered(area);
+            teamScroll[team] = MenuGui.BeginScroll(area, teamScroll[team], members.Count * MEMBER_ROW);
             for (int i = 0; i < members.Count; i++)
             {
                 var member = members[i];
                 float y = i * MEMBER_ROW;
                 float width = rect.width - 24f;
-                MenuGui.Fill(new Rect(0f, y, width, MEMBER_ROW - 4f), MemberColor(model.Voice, member));
+                var row = new Rect(0f, y, width, MEMBER_ROW - 4f);
+                MenuGui.Fill(row, MemberColor(model.Voice, member));
+                // The host of a campaign always plays the blue side.
+                bool isGrabbable = canGrab && MenuGui.IsHovered(row) && !(member.IsHost && model.Lobby.IsCampaign);
+                if (isDragging && draggedMember == member.Id || isGrabbable && draggedMember == 0)
+                    MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.07f));
                 DrawVoiceAvatar(model.Voice, member, new Rect(10f, y + 11f, 50f, 50f));
 
                 bool canKick = model.IsHost && !member.IsUs;
@@ -483,6 +584,10 @@ namespace RavenM.UI
                         model.KickMember(member.Id);
                     confirmKick = confirmKick == member.Id ? 0 : member.Id;
                 }
+
+                // The controls above have used up the click if it was for them.
+                if (isGrabbable && Event.current.type == EventType.MouseDown && Event.current.button == 0)
+                    pressedMember = member.Id;
             }
             MenuGui.EndScroll();
         }

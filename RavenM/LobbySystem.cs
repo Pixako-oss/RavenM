@@ -388,6 +388,7 @@ namespace RavenM
                 LobbySystem.instance.RequestModReload = true;
             LobbySystem.instance.IsLobbyOwner = false;
             LobbySystem.instance.returnToPlayPage = false;
+            LobbySystem.instance.requestedSide = -1;
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
@@ -1300,6 +1301,64 @@ namespace RavenM
             ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, $"Kicked {SteamFriends.GetFriendPersonaName(member)}");
         }
 
+        private const string SIDE_MESSAGE = "setSide:";
+
+        // The side to take once the Instant Action page is there, or -1
+        internal int requestedSide = -1;
+
+        /// <summary>
+        /// In Spec Ops, everyone plays on the host's side. A campaign has its own sides.
+        /// </summary>
+        public bool IsSideFixed => GetLobbyData("gameMode") == BuiltInGameModeDict[BuiltInGameMode.SpecOps] && !CampaignBattle.IsLobbyInCampaign;
+
+        /// <summary>
+        /// Change our own side, both for Instant Action and for a campaign.
+        /// </summary>
+        /// <param name="team">0 for Eagle, 1 for Raven</param>
+        public void SetSide(int team)
+        {
+            // The host is always on the blue side of a campaign.
+            if (IsLobbyOwner && CampaignBattle.IsLobbyInCampaign)
+                return;
+
+            requestedSide = team;
+            CampaignBattle.fightAgainstHost = team == 1;
+        }
+
+        /// <summary>
+        /// Host only. Every player reports their own side, so this asks them to change it.
+        /// </summary>
+        public void MoveMember(CSteamID member, int team)
+        {
+            if (!IsLobbyOwner || IsSideFixed)
+                return;
+
+            if (member == SteamUser.GetSteamID())
+                SetSide(team);
+            else
+                ChatManager.instance.SendLobbyChat($"{SIDE_MESSAGE}{member.m_SteamID}:{team}");
+        }
+
+        /// <param name="sender">As reported by Steam, not by the message</param>
+        /// <returns>true if this was a change of sides and not something to show in the chat</returns>
+        public bool OnSideMessage(CSteamID sender, string message)
+        {
+            if (!message.StartsWith(SIDE_MESSAGE, StringComparison.Ordinal))
+                return false;
+
+            // Only the host may do this.
+            if (sender != OwnerID || IsLobbyOwner)
+                return true;
+
+            var parts = message.Substring(SIDE_MESSAGE.Length).Split(':');
+            if (parts.Length != 2 || parts[0] != SteamUser.GetSteamID().m_SteamID.ToString() || parts[1] != "0" && parts[1] != "1")
+                return true;
+
+            SetSide(parts[1] == "1" ? 1 : 0);
+            ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, "The host moved you to the other side.");
+            return true;
+        }
+
         private void Update()
         {
             Profiler.Begin(Profiler.Section.LobbyUpdate);
@@ -1361,8 +1420,16 @@ namespace RavenM
                 SetLobbyMemberDataDedup("team", HASH_LOBBYDATAM_TEAM_GUEST);
                 return;
             }
+
+            // The page sets the side of the last match when it starts, which is also when it gets its map.
+            if (requestedSide != -1 && mapEntryData != null)
+            {
+                playerTeamDD.value = requestedSide;
+                requestedSide = -1;
+            }
+
             // The host always is on the blue side of Conquest.
-            else if (IsLobbyOwner && ConquestGame.Current != null)
+            if (IsLobbyOwner && ConquestGame.Current != null)
             {
                 SetLobbyMemberDataDedup("team", HASH_LOBBYDATAM_TEAM_E);
             }

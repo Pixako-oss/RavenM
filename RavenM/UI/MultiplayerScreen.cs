@@ -33,6 +33,7 @@ namespace RavenM.UI
         private const float UPDATE_INTERVAL = 0.25f;
         private const float SEARCH_TIMEOUT = 8f;
         private const float LOADING_TIMEOUT = 10f;
+        private const float MOVE_TIMEOUT = 5f;
 
         private readonly MultiplayerModel model = new MultiplayerModel();
         private readonly MultiplayerView view = new MultiplayerView();
@@ -88,6 +89,7 @@ namespace RavenM.UI
             model.JoinLobby = id => Lobby.JoinLobby(new CSteamID(id));
             model.SelectLobby = id => SteamMatchmaking.RequestLobbyData(new CSteamID(id));
             model.KickMember = id => Lobby.KickMember(new CSteamID(id));
+            model.MoveMember = MoveMember;
             model.FindLobby = FindLobby;
             model.SendChat = text => ChatManager.instance.SubmitChat(text, true);
         }
@@ -193,20 +195,33 @@ namespace RavenM.UI
             view.Selected = id.m_SteamID;
         }
 
-        private static TMP_Dropdown TeamDropdown => InstantActionConfigMenu.instance == null ? null
-            : Traverse.Create(InstantActionConfigMenu.instance).Field("playerTeamDD").GetValue<TMP_Dropdown>();
-
         private void SwitchSide()
         {
             bool isRaven = Lobby.GetLobbyMemberData(SteamUser.GetSteamID(), "team") == LobbySystem.HASH_LOBBYDATAM_TEAM_R;
-            int team = isRaven ? 0 : 1;
-
-            var dropdown = TeamDropdown;
-            if (dropdown != null)
-                dropdown.value = team;
-            // The host is always on the blue side of a campaign.
-            CampaignBattle.fightAgainstHost = team == 1;
+            Lobby.SetSide(isRaven ? 0 : 1);
             nextUpdate = Time.unscaledTime + 0.1f;
+        }
+
+        /// <summary>
+        /// The side that the host has just given to a player, who still has to confirm it.
+        /// </summary>
+        private class PendingMove
+        {
+            public string Team;
+            public float Until;
+        }
+
+        private readonly Dictionary<ulong, PendingMove> pendingMoves = new Dictionary<ulong, PendingMove>();
+
+        private void MoveMember(ulong id, int team)
+        {
+            pendingMoves[id] = new PendingMove
+            {
+                Team = team == 0 ? LobbySystem.HASH_LOBBYDATAM_TEAM_E : LobbySystem.HASH_LOBBYDATAM_TEAM_R,
+                Until = Time.unscaledTime + MOVE_TIMEOUT,
+            };
+            Lobby.MoveMember(new CSteamID(id), team);
+            nextUpdate = 0f;
         }
 
         private void Update()
@@ -407,6 +422,7 @@ namespace RavenM.UI
 
             bool allLoaded = lobby.AreAllMembersLoaded();
             model.CanStart = lobby.IsLobbyOwner && !lobby.returnToPlayPage && InstantActionConfigMenu.instance != null && model.IsReady;
+            model.CanMoveMembers = lobby.IsLobbyOwner && !lobby.IsSideFixed;
             model.LobbyStatus = lobby.isChatOnlyLobby ? "You can only chat in this lobby."
                 : ConquestScreen.IsAvailable ? "A game of Conquest is running."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BOARD ? "The host is on the campaign board."
@@ -438,6 +454,21 @@ namespace RavenM.UI
                 status = "SPECTATOR";
             else if (isLoaded && isStarted && Lobby.GetLobbyMemberData(id, "ready") == "yes")
                 status = "PLAYING";
+
+            // Show the new side right away. If the player doesn't take it, they go back to the old one.
+            if (pendingMoves.TryGetValue(id.m_SteamID, out var move))
+            {
+                if (team == move.Team || Time.unscaledTime > move.Until || !Lobby.IsLobbyOwner)
+                {
+                    pendingMoves.Remove(id.m_SteamID);
+                }
+                else
+                {
+                    team = move.Team;
+                    status = "MOVING";
+                    isLoaded = false;
+                }
+            }
 
             return new MemberEntry
             {
