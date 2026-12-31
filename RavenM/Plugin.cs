@@ -263,6 +263,7 @@ namespace RavenM
                 coreComponentInstances.Add(lobbyObject);
                 lobbyObject.AddComponent<LobbySystem>();
                 lobbyObject.AddComponent<CampaignBoardUI>();
+                lobbyObject.AddComponent<UI.MultiplayerScreen>();
                 DontDestroyOnLoad(lobbyObject);
 
                 var chatObject = new GameObject();
@@ -339,13 +340,14 @@ namespace RavenM
         public void OnGUI()
         {
             if (maxlifetime < Time.time) Destroy(this);
+            if (UI.MultiplayerScreen.instance != null && UI.MultiplayerScreen.instance.IsShown) return;
             var rect = new Rect(10, Screen.height - 20, Screen.width, 40);
             if (overwrittenStringToShow == null)
             {
                 if (GameManager.instance == null || GameManager.instance.buildNumber == Plugin.EXPECTED_BUILD_NUMBER)
-                    GUI.Label(rect, "RavenM loaded, press `M` to show UI on Instant Actions Menu.");
+                    GUI.Label(rect, "RavenM loaded. Press `M` on the Play page for multiplayer.");
                 else
-                    GUI.Label(rect, $"RavenM suggests using EA{Plugin.EXPECTED_BUILD_NUMBER}. press `M` to show UI on Instant Actions Menu.");
+                    GUI.Label(rect, $"RavenM suggests using EA{Plugin.EXPECTED_BUILD_NUMBER}. Press `M` on the Play page for multiplayer.");
             }
             else
                 GUI.Label(rect, $"{overwrittenStringToShow}");

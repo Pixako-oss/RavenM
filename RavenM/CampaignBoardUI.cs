@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Steamworks;
+using RavenM.UI;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace RavenM
 {
@@ -12,10 +12,10 @@ namespace RavenM
     /// </summary>
     public class CampaignBoardUI : MonoBehaviour
     {
-        private const float NODE_SIZE = 40f;
-        private const float SIDEBAR_WIDTH = 230f;
+        private const float NODE_SIZE = 64f;
+        private const float SIDEBAR_WIDTH = 460f;
 
-        private static readonly Color BACKGROUND = new Color(0.07f, 0.09f, 0.11f, 0.97f);
+        private static readonly Color BACKGROUND = new Color(0.07f, 0.09f, 0.11f, 1f);
         private static readonly Color LINK = new Color(1f, 1f, 1f, 0.25f);
         private static readonly Color HOST_COLOR = new Color(0.25f, 0.5f, 0.95f);
         private static readonly Color ENEMY_COLOR = new Color(0.85f, 0.25f, 0.2f);
@@ -23,7 +23,7 @@ namespace RavenM
         private static readonly Color REACHABLE_COLOR = new Color(1f, 0.85f, 0.3f);
 
         /// <summary>
-        /// Can be toggled in the lobby panel.
+        /// Can be toggled in the lobby.
         /// </summary>
         public static bool isVisible = true;
 
@@ -35,12 +35,6 @@ namespace RavenM
         private readonly List<int> selected = new List<int>();
         private int target;
 
-        private GameObject clickBlocker;
-        private RectTransform clickBlockerRect;
-        private GUIStyle nodeStyle;
-        private GUIStyle nameStyle;
-        private GUIStyle textStyle;
-
         public static bool IsAvailable
         {
             get
@@ -51,6 +45,15 @@ namespace RavenM
                     && GameManager.instance != null && GameManager.IsInMainMenu()
                     && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
             }
+        }
+
+        public static bool IsShown => isVisible && IsAvailable && instance.map != null;
+
+        private static CampaignBoardUI instance;
+
+        private void Awake()
+        {
+            instance = this;
         }
 
         private void Update()
@@ -67,13 +70,6 @@ namespace RavenM
 
             if (!isOurTurn)
                 ClearSelection();
-
-            BlockClicks(available && isVisible && map != null);
-        }
-
-        private void OnDestroy()
-        {
-            Destroy(clickBlocker);
         }
 
         private void Refresh()
@@ -100,64 +96,21 @@ namespace RavenM
             target = 0;
         }
 
-        private static Rect WindowRect()
-        {
-            // Leave the lobby panel on the left free.
-            const float left = 170f;
-            const float margin = 10f;
-            return new Rect(left, margin, Mathf.Max(400f, Screen.width - left - margin), Mathf.Max(300f, Screen.height - 45f));
-        }
-
-        /// <summary>
-        /// The menu behind the board would receive our clicks too.
-        /// </summary>
-        private void BlockClicks(bool block)
-        {
-            if (block && clickBlocker == null)
-            {
-                clickBlocker = new GameObject("RavenM campaign board", typeof(Canvas), typeof(GraphicRaycaster));
-                DontDestroyOnLoad(clickBlocker);
-                var canvas = clickBlocker.GetComponent<Canvas>();
-                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                canvas.sortingOrder = short.MaxValue;
-
-                var image = new GameObject("Blocker", typeof(Image));
-                image.transform.SetParent(clickBlocker.transform, false);
-                image.GetComponent<Image>().color = Color.clear;
-                clickBlockerRect = image.GetComponent<RectTransform>();
-                clickBlockerRect.anchorMin = clickBlockerRect.anchorMax = clickBlockerRect.pivot = new Vector2(0f, 1f);
-            }
-
-            if (clickBlocker == null)
-                return;
-
-            clickBlocker.SetActive(block);
-            if (block)
-            {
-                var rect = WindowRect();
-                clickBlockerRect.anchoredPosition = new Vector2(rect.x, -rect.y);
-                clickBlockerRect.sizeDelta = rect.size;
-            }
-        }
-
         private void OnGUI()
         {
-            if (!isVisible || map == null || !IsAvailable)
+            if (!IsShown)
                 return;
-
-            nodeStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
-            nameStyle ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperCenter, fontSize = 11, wordWrap = false };
-            textStyle ??= new GUIStyle(GUI.skin.label) { wordWrap = true, richText = false };
 
             // Behind the chat and the lobby messages.
             GUI.depth = 10;
 
-            var window = WindowRect();
-            Fill(window, BACKGROUND);
+            MenuGui.Fill(new Rect(0f, 0f, MenuGui.Width, MenuGui.Height), BACKGROUND);
+            MenuGui.Label(new Rect(40f, 20f, 900f, 70f), $"CONQUEST - ROUND {map.Round}", 48, MenuGui.TEXT);
 
             bool isOurTurn = CampaignBoardSync.IsOurTurn && !CampaignBoardSync.IsWaitingForMove;
-            DrawMap(new Rect(window.x + 50f, window.y + 30f, window.width - SIDEBAR_WIDTH - 100f, window.height - 90f), isOurTurn);
-            DrawSidebar(new Rect(window.xMax - SIDEBAR_WIDTH, window.y + 10f, SIDEBAR_WIDTH - 10f, window.height - 20f), isOurTurn);
+            // Leaves some space below for the chat.
+            DrawMap(new Rect(120f, 140f, MenuGui.Width - SIDEBAR_WIDTH - 240f, MenuGui.Height - 330f), isOurTurn);
+            DrawSidebar(new Rect(MenuGui.Width - SIDEBAR_WIDTH, 0f, SIDEBAR_WIDTH, MenuGui.Height), isOurTurn);
         }
 
         private void DrawMap(Rect area, bool isOurTurn)
@@ -182,14 +135,14 @@ namespace RavenM
                 foreach (int link in territory.Links)
                 {
                     if (link > territory.Index && map.Get(link) != null)
-                        DrawLine(Position(territory), Position(map.Get(link)), LINK);
+                        MenuGui.Line(Position(territory), Position(map.Get(link)), 4f, LINK);
                 }
             }
 
             foreach (int index in selected.Distinct())
             {
                 if (target != 0)
-                    DrawLine(Position(map.Get(index)), Position(map.Get(target)), REACHABLE_COLOR);
+                    MenuGui.Line(Position(map.Get(index)), Position(map.Get(target)), 5f, REACHABLE_COLOR);
             }
 
             foreach (var territory in map.Territories)
@@ -200,15 +153,15 @@ namespace RavenM
                 bool canReach = isOurTurn && selectedHere == 0 && map.CanMove(selected, territory.Index);
 
                 if (target == territory.Index || selectedHere > 0)
-                    Fill(Expand(node, 4f), Color.white);
+                    MenuGui.Fill(Expand(node, 4f), Color.white);
                 else if (canReach)
-                    Fill(Expand(node, 3f), REACHABLE_COLOR);
-                Fill(node, TeamColor(territory.Owner));
+                    MenuGui.Fill(Expand(node, 3f), REACHABLE_COLOR);
+                MenuGui.Fill(node, TeamColor(territory.Owner));
 
-                GUI.Label(node, selectedHere > 0 ? $"{selectedHere}/{territory.Units}" : territory.Units.ToString(), nodeStyle);
-                GUI.Label(new Rect(center.x - 80f, node.yMax + 2f, 160f, 32f), territory.Name + Marks(territory), nameStyle);
+                MenuGui.Label(node, selectedHere > 0 ? $"{selectedHere}/{territory.Units}" : territory.Units.ToString(), 28, MenuGui.TEXT, TextAnchor.MiddleCenter);
+                MenuGui.Label(new Rect(center.x - 130f, node.yMax + 6f, 260f, 48f), territory.Name + Marks(territory), 18, MenuGui.TEXT, TextAnchor.UpperCenter);
 
-                if (GUI.Button(node, GUIContent.none, GUIStyle.none))
+                if (MenuGui.Clickable(node))
                     OnClick(territory, isOurTurn, canReach);
             }
         }
@@ -236,61 +189,72 @@ namespace RavenM
 
         private void DrawSidebar(Rect area, bool isOurTurn)
         {
-            GUILayout.BeginArea(area);
+            MenuGui.Fill(area, MenuGui.PANEL);
+            float x = area.x + 30f;
+            float width = area.width - 60f;
+            float y = 30f;
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label($"CONQUEST - ROUND {map.Round}");
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("HIDE"))
-                isVisible = false;
-            GUILayout.EndHorizontal();
-
-            GUILayout.Label(Status(), textStyle);
-            GUILayout.Label($"Victory points: host {CountVictoryPoints(0)}, enemy {CountVictoryPoints(1)}");
-            GUILayout.Space(10f);
+            Text(x, ref y, width, Status(), 28);
+            Text(x, ref y, width, $"Victory points: host {CountVictoryPoints(0)}, enemy {CountVictoryPoints(1)}", 22);
+            y += 10f;
 
             if (CampaignBoardSync.Received.Commander == SteamUser.GetSteamID().m_SteamID)
-                DrawMoves(isOurTurn);
+                DrawMoves(x, ref y, width, isOurTurn);
 
-            GUILayout.FlexibleSpace();
-            GUILayout.Label("Blue: host, red: enemy\nThe number is the number of troops.\n[VP] victory point\n[AIR] troops can fly from here\n[CARDS], [SHOP] rewards for the host", textStyle);
-            GUILayout.EndArea();
+            const string legend = "Blue: host, red: enemy\nThe number is the number of troops.\n[VP] victory point\n[AIR] troops can fly from here\n[CARDS], [SHOP] rewards for the host";
+            float height = MenuGui.TextHeight(legend, 18, width);
+            MenuGui.Label(new Rect(x, area.yMax - 110f - height, width, height + 4f), legend, 18, MenuGui.DIM, TextAnchor.UpperLeft, wrap: true);
+            if (MenuGui.Button(new Rect(x, area.yMax - 84f, width, 60f), "BACK TO THE LOBBY", 24))
+                isVisible = false;
         }
 
-        private void DrawMoves(bool isOurTurn)
+        private static void Text(float x, ref float y, float width, string text, int size)
+        {
+            float height = MenuGui.TextHeight(text, size, width) + 4f;
+            MenuGui.Label(new Rect(x, y, width, height), text, size, MenuGui.TEXT, TextAnchor.UpperLeft, wrap: true);
+            y += height + 10f;
+        }
+
+        private static bool Button(float x, ref float y, float width, string text)
+        {
+            y += 66f;
+            return MenuGui.Button(new Rect(x, y - 66f, width, 56f), text, 24);
+        }
+
+        private void DrawMoves(float x, ref float y, float width, bool isOurTurn)
         {
             var territory = map.Get(target != 0 ? target : selected.LastOrDefault());
 
             if (!isOurTurn)
             {
                 if (CampaignBoardSync.IsWaitingForMove)
-                    GUILayout.Label("Waiting for the host...");
+                    Text(x, ref y, width, "Waiting for the host...", 22);
                 return;
             }
 
-            GUILayout.Label("Click your territory to pick up troops, once for each, then click where they should go. To add troops from a territory that is already marked as the destination, click it again.", textStyle);
-            GUILayout.Label($"Recruits left: {map.Recruits}");
-            GUILayout.Space(10f);
+            Text(x, ref y, width, "Click your territory to pick up troops, once for each, then click where they should go. To add troops from a territory that is already marked as the destination, click it again.", 20);
+            Text(x, ref y, width, $"Recruits left: {map.Recruits}", 22);
+            y += 10f;
 
             if (territory != null)
             {
-                GUILayout.Label(territory.Name, textStyle);
+                Text(x, ref y, width, territory.Name, 26);
 
                 if (target != 0 && map.CanMove(selected, target)
-                    && GUILayout.Button($"{(map.IsAttack(target) ? "ATTACK WITH" : "MOVE")} {selected.Count}", GUILayout.Height(30f)))
+                    && Button(x, ref y, width, $"{(map.IsAttack(target) ? "ATTACK WITH" : "MOVE")} {selected.Count}"))
                 {
                     Send(CampaignBoardMap.MoveUnits(selected, target));
                 }
 
-                if (territory.CanRecruit && map.Recruits > 0 && GUILayout.Button("RECRUIT", GUILayout.Height(30f)))
+                if (territory.CanRecruit && map.Recruits > 0 && Button(x, ref y, width, "RECRUIT"))
                     Send(CampaignBoardMap.Recruit(territory.Index));
             }
 
             if (CampaignBoardSync.MoveError != string.Empty)
-                GUILayout.Label(CampaignBoardSync.MoveError, textStyle);
+                Text(x, ref y, width, CampaignBoardSync.MoveError, 20);
 
-            GUILayout.Space(20f);
-            if (GUILayout.Button("END TURN", GUILayout.Height(30f)))
+            y += 20f;
+            if (Button(x, ref y, width, "END TURN"))
                 Send(CampaignBoardMap.EndTurn());
         }
 
@@ -335,23 +299,6 @@ namespace RavenM
         private static Rect Expand(Rect rect, float amount)
         {
             return new Rect(rect.x - amount, rect.y - amount, rect.width + amount * 2f, rect.height + amount * 2f);
-        }
-
-        private static void Fill(Rect rect, Color color)
-        {
-            var previous = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = previous;
-        }
-
-        private static void DrawLine(Vector2 from, Vector2 to, Color color)
-        {
-            var direction = to - from;
-            var previous = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg, from);
-            Fill(new Rect(from.x, from.y - 1.5f, direction.magnitude, 3f), color);
-            GUI.matrix = previous;
         }
     }
 }

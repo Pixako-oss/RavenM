@@ -9,6 +9,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using RavenM.RSPatch.Wrapper;
+using RavenM.UI;
 using System.Text.RegularExpressions;
 using Ravenfield.Campaign;
 using Ravenfield.Mutator.Configuration;
@@ -469,8 +470,6 @@ namespace RavenM
         public bool EnableWallhack = false;
         public bool AllowClientDifference = true;
 
-        public string JoinLobbyID = string.Empty;
-
         public bool InLobby = false;
 
         // whether the client has already entered the lobby after steam fetching its data
@@ -488,11 +487,6 @@ namespace RavenM
         /// </summary>
         public bool IsLobbyOwner = false;
 
-        // FIXME: A stack is maybe overkill. There are only 3 menu states.
-        public Stack<GUIStackState> GUIStack = new Stack<GUIStackState>();
-
-        public enum GUIStackState { Main, Host, Join, View }
-
         public bool hasRequestLobbyListBefore = false;
 
         /// <summary>
@@ -500,7 +494,7 @@ namespace RavenM
         /// </summary>
         public CSteamID OwnerID = CSteamID.Nil;
 
-        public string LobbyNote;
+        public string LobbyNote = string.Empty;
 
         public bool ReadyToPlay = false;
 
@@ -533,14 +527,23 @@ namespace RavenM
 
         public Texture2D LobbyBackground = new Texture2D(1, 1);
 
-        public Texture2D ProgressTexture = new Texture2D(1, 1);
-
         public List<CSteamID> OpenLobbies = new List<CSteamID>();
 
         /// <summary>
-        /// Current viewing lobby's id
+        /// The lobby that was looked up by its code. It may be hidden from the list.
         /// </summary>
-        public CSteamID LobbyView = CSteamID.Nil;
+        public CSteamID RequestedLobby = CSteamID.Nil;
+
+        public bool IsSearchingLobbies = false;
+
+        public float LobbySearchTime = float.NegativeInfinity;
+
+        /// <summary>
+        /// The lobby of an accepted Steam invite, until the menu is ready to join it.
+        /// </summary>
+        private CSteamID invitedLobby = CSteamID.Nil;
+
+        private Callback<GameLobbyJoinRequested_t> joinRequestedCallback;
 
         public List<CSteamID> CurrentBannedMembers = new List<CSteamID>();
 
@@ -600,9 +603,6 @@ namespace RavenM
 
             LobbyBackground.SetPixel(0, 0, Color.black);
             LobbyBackground.Apply();
-
-            ProgressTexture.SetPixel(0, 0, Color.green);
-            ProgressTexture.Apply();
         }
 
         private void Start()
@@ -611,6 +611,7 @@ namespace RavenM
             Callback<DownloadItemResult_t>.Create(OnItemDownload);
             Callback<LobbyMatchList_t>.Create(OnLobbyList);
             Callback<LobbyDataUpdate_t>.Create(OnLobbyData);
+            joinRequestedCallback = Callback<GameLobbyJoinRequested_t>.Create(OnJoinRequested);
 
             CleanModConfigList();
         }
@@ -816,6 +817,13 @@ namespace RavenM
         {
             var lobby = new CSteamID(pCallback.m_ulSteamIDLobby);
 
+            if (pCallback.m_bSuccess == 0 && lobby == RequestedLobby)
+            {
+                RequestedLobby = CSteamID.Nil;
+                if (!InLobby)
+                    NotificationText = "There is no lobby with this code. It may have been closed.";
+            }
+
             if (pCallback.m_bSuccess == 0 || SteamMatchmaking.GetLobbyDataCount(lobby) == 0 || SteamMatchmaking.GetLobbyData(lobby, "hidden") == "true")
                 OpenLobbies.Remove(lobby);
         }
@@ -827,6 +835,13 @@ namespace RavenM
 
         private void OnLobbyEnter(LobbyEnter_t pCallback)
         {
+            if (!InLobby)
+            {
+                Plugin.logger.LogInfo("Joined a lobby after this was cancelled. Leaving it again.");
+                SteamMatchmaking.LeaveLobby(new CSteamID(pCallback.m_ulSteamIDLobby));
+                return;
+            }
+
             Plugin.logger.LogInfo("Joined lobby!");
             CurrentBannedMembers.Clear();
             LobbySetCache.Clear();
@@ -1090,13 +1105,151 @@ namespace RavenM
         {
             Plugin.logger.LogInfo("Got lobby list.");
 
+            IsSearchingLobbies = false;
+            LobbySearchTime = Time.unscaledTime;
             OpenLobbies.Clear();
             for (int i = 0; i < pCallback.m_nLobbiesMatching; i++)
+                AddOpenLobby(SteamMatchmaking.GetLobbyByIndex(i));
+
+            // Steam leaves out lobbies that are only for friends.
+            int friendCount = SteamFriends.GetFriendCount(EFriendFlags.k_EFriendFlagImmediate);
+            for (int i = 0; i < friendCount; i++)
             {
-                var lobby = SteamMatchmaking.GetLobbyByIndex(i);
-                Plugin.logger.LogInfo($"Requesting lobby data for {lobby} -- {SteamMatchmaking.RequestLobbyData(lobby)}");
-                OpenLobbies.Add(lobby);
+                var friend = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
+                if (SteamFriends.GetFriendGamePlayed(friend, out var game)
+                    && game.m_gameID.AppID() == SteamUtils.GetAppID()
+                    && game.m_steamIDLobby.IsValid())
+                    AddOpenLobby(game.m_steamIDLobby);
             }
+        }
+
+        private void AddOpenLobby(CSteamID lobby)
+        {
+            if (OpenLobbies.Contains(lobby))
+                return;
+            Plugin.logger.LogInfo($"Requesting lobby data for {lobby} -- {SteamMatchmaking.RequestLobbyData(lobby)}");
+            OpenLobbies.Add(lobby);
+        }
+
+        /// <summary>
+        /// A friend's invite was accepted while the game is running. If it isn't, Steam starts it with `+connect_lobby`.
+        /// </summary>
+        private void OnJoinRequested(GameLobbyJoinRequested_t pCallback)
+        {
+            Plugin.logger.LogInfo($"Invited to lobby {pCallback.m_steamIDLobby}");
+            if (!InLobby || pCallback.m_steamIDLobby != ActualLobbyID)
+                invitedLobby = pCallback.m_steamIDLobby;
+        }
+
+        /// <summary>
+        /// Invites are not joined during a match, but once the player is back in the menu.
+        /// </summary>
+        private void UpdateInvite()
+        {
+            if (invitedLobby == CSteamID.Nil || MainMenu.instance == null || !ModManager.instance.contentHasFinishedLoading
+                || InLobby && !LobbyDataReady)
+                return;
+
+            var lobby = invitedLobby;
+            invitedLobby = CSteamID.Nil;
+            if (InLobby)
+                LeaveLobby();
+            JoinLobby(lobby);
+        }
+
+        public void RefreshLobbies()
+        {
+            hasRequestLobbyListBefore = true;
+            IsSearchingLobbies = true;
+            LobbySearchTime = Time.unscaledTime;
+            RequestedLobby = CSteamID.Nil;
+            // Steam only looks nearby by default, but friends may live anywhere.
+            SteamMatchmaking.AddRequestLobbyListDistanceFilter(ELobbyDistanceFilter.k_ELobbyDistanceFilterWorldwide);
+            SteamMatchmaking.RequestLobbyList();
+        }
+
+        /// <summary>
+        /// Show a lobby in the browser that may not be on the list.
+        /// </summary>
+        public void FindLobby(CSteamID lobby)
+        {
+            RequestedLobby = lobby;
+            LobbySearchTime = Time.unscaledTime;
+            SteamMatchmaking.RequestLobbyData(lobby);
+        }
+
+        /// <param name="code">The number that the lobby shows, or a full Steam id</param>
+        public static bool TryParseLobbyId(string code, out CSteamID lobby)
+        {
+            lobby = CSteamID.Nil;
+            if (uint.TryParse(code, out uint id))
+                lobby = new CSteamID(new AccountID_t(id), (uint)EChatSteamIDInstanceFlags.k_EChatInstanceFlagLobby | (uint)EChatSteamIDInstanceFlags.k_EChatInstanceFlagMMSLobby, EUniverse.k_EUniversePublic, EAccountType.k_EAccountTypeChat);
+            else if (ulong.TryParse(code, out ulong fullId))
+                lobby = new CSteamID(fullId);
+            return lobby.IsValid() && lobby.IsLobby();
+        }
+
+        // yeah some compatible ability with ravenm cn build
+        public static bool HasPassword(CSteamID lobby)
+        {
+            return !string.IsNullOrEmpty(SteamMatchmaking.GetLobbyData(lobby, "lobbyPasssword"));
+        }
+
+        /// <summary>
+        /// Open a lobby with the current settings.
+        /// </summary>
+        public void HostLobby()
+        {
+            if (InLobby)
+                return;
+
+            returnToPlayPage = MenuPage == MainMenu.PAGE_PLAY;
+            if (returnToPlayPage)
+                MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
+
+            InLobby = true;
+            IsLobbyOwner = true;
+            LobbyDataReady = false;
+            SteamMatchmaking.CreateLobby(PrivateLobby ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypePublic, int.Parse(LobbyMemberCap));
+
+            ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, "Waiting Steam... If you are stuck in here for a long time, use `/forceback` to cancel");
+        }
+
+        public void JoinLobby(CSteamID lobby)
+        {
+            if (InLobby)
+                return;
+
+            if (HasPassword(lobby))
+            {
+                NotificationText = "This lobby has a password, which RavenM can't use yet.";
+                return;
+            }
+
+            InLobby = true;
+            IsLobbyOwner = false;
+            LobbyDataReady = false;
+            SteamMatchmaking.JoinLobby(lobby);
+        }
+
+        public void LeaveLobby()
+        {
+            // Everything else is reset by `OnLobbyLeavePatch`.
+            SteamMatchmaking.LeaveLobby(ActualLobbyID);
+            ModsToDownload.Clear();
+        }
+
+        /// <summary>
+        /// Host only. Members leave by themselves when they are told to, and can't come back to this lobby.
+        /// </summary>
+        public void KickMember(CSteamID member)
+        {
+            if (!IsLobbyOwner || member == OwnerID)
+                return;
+
+            CurrentBannedMembers.Add(member);
+            ChatManager.instance.SendLobbyChat($"/ban {member}");
+            ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, $"Kicked {SteamFriends.GetFriendPersonaName(member)}");
         }
 
         private void Update()
@@ -1110,13 +1263,7 @@ namespace RavenM
             if (GameManager.instance == null || GameManager.IsIngame(out _) || GameManager.IsInLoadingScreen())
                 return;
 
-            if (Input.GetKeyDown(KeyCode.M) && !InLobby)
-            {
-                if (GUIStack.Count == 0)
-                    GUIStack.Push(GUIStackState.Main);
-                else
-                    GUIStack.Clear();
-            }
+            UpdateInvite();
 
             if (MainMenu.instance != null && InLobby && MenuPage < MainMenu.PAGE_INSTANT_ACTION)
             {
@@ -1523,517 +1670,63 @@ namespace RavenM
             }
         }
 
-        private static int MenuPage => (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance);
+        public static int MenuPage => (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance);
 
         /// <summary>
         /// The host started the lobby from the page with Instant Action and Campaigns, and has yet to choose one.
         /// </summary>
         public bool returnToPlayPage = false;
 
+        public bool HasDialog => NotificationText != string.Empty || CampaignBattle.HasPendingStart || IntentionToStart;
+
         /// <summary>
-        /// Below the game's own choice between Instant Action and Campaigns.
+        /// Messages and questions that are shown in front of everything else.
         /// </summary>
-        private void DrawPlayPage()
+        private void DrawDialogs()
         {
-            float scale = Screen.height / 1080f;
-            int fontSize = Mathf.RoundToInt(28f * scale);
-            var rect = new Rect(Screen.width / 2f - 400f * scale, Screen.height - 115f * scale, 800f * scale, 60f * scale);
-
-            if (InLobby)
+            if (GameManager.IsInMainMenu() && NotificationText != string.Empty)
             {
-                GUI.Label(rect, "Your lobby is open. Choose Instant Action or Campaigns.",
-                    new GUIStyle(GUI.skin.label) { fontSize = fontSize, alignment = TextAnchor.MiddleCenter });
-                return;
+                if (MenuGui.Dialog("RAVENM", NotificationText, "OK") == 0)
+                    NotificationText = string.Empty;
             }
-
-            // Lobbies need all mods to be loaded.
-            GUI.enabled = ModManager.instance.contentHasFinishedLoading;
-            rect = new Rect(Screen.width / 2f - 200f * scale, rect.y, 400f * scale, rect.height);
-            if (GUI.Button(rect, "MULTIPLAYER", new GUIStyle(GUI.skin.button) { fontSize = fontSize }))
+            // Cancelling is not possible here, as the campaign has already moved on to the battle.
+            else if (CampaignBattle.HasPendingStart)
             {
-                if (GUIStack.Count == 0)
-                    GUIStack.Push(GUIStackState.Main);
-                else
-                    GUIStack.Clear();
+                if (MenuGui.Dialog("WAITING FOR PLAYERS", "The battle will start when everyone has finished loading.", "START NOW") == 0)
+                    HasCommittedToStart = true;
             }
-            GUI.enabled = true;
+            else if (GameManager.IsInMainMenu() && IntentionToStart)
+            {
+                int choice = MenuGui.Dialog("NOT EVERYONE IS READY", "Some players are still loading. Starting without them is experimental and may cause problems. Are you sure?", "WAIT", "START ANYWAY");
+                if (choice != -1)
+                    IntentionToStart = false;
+                if (choice == 1)
+                {
+                    HasCommittedToStart = true;
+                    InstantActionConfigMenu.instance.StartGame();
+                }
+            }
         }
 
         private void OnGUI()
         {
-            if (GameManager.instance == null || GameManager.IsIngame(out _) && (Settings.showInLobbyMenuAtPauseMenu.Value ? (IngameMenuUi.instance != null && !IngameMenuUi.instance.canvas.enabled) : (LoadoutUi.instance != null && LoadoutUi.HasBeenClosed())))
+            if (GameManager.instance == null || GameManager.IsInLoadingScreen())
                 return;
 
-            if (MainMenu.instance != null)
-            {
-                int menu_page = MenuPage;
-                if (menu_page == MainMenu.PAGE_PLAY)
-                    DrawPlayPage();
-                else if (menu_page != MainMenu.PAGE_INSTANT_ACTION)
-                    return;
-                else
-                {
-                    if (GUI.Button(new Rect(Screen.width / 2 - 75, Screen.height - 25, 150, 30f), "Multiplayer") & !InLobby)
-                    {
-                        if (GUIStack.Count == 0)
-                            GUIStack.Push(GUIStackState.Main);
-                        else
-                            GUIStack.Clear();
-                    }
-                }
-            }
+            DrawDialogs();
+
+            // The menu has `MultiplayerScreen` for the rest.
+            if (!GameManager.IsIngame(out _) || (Settings.showInLobbyMenuAtPauseMenu.Value ? (IngameMenuUi.instance != null && !IngameMenuUi.instance.canvas.enabled) : (LoadoutUi.instance != null && LoadoutUi.HasBeenClosed())))
+                return;
 
             var lobbyStyle = new GUIStyle(GUI.skin.box);
             lobbyStyle.normal.background = LobbyBackground;
 
-            if (GameManager.IsInMainMenu() && NotificationText != string.Empty)
-            {
-                GUILayout.BeginArea(new Rect((Screen.width - 250f) / 2f, (Screen.height - 200f) / 2f, 250f, 540f), string.Empty);
-                GUILayout.BeginVertical(lobbyStyle);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label("RavenM Message");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(7f);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(NotificationText);
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-                GUILayout.Space(15f);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("OK"))
-                    NotificationText = string.Empty;
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
-            }
-
-            // Cancelling is not possible here, as the campaign has already moved on to the battle.
-            if (CampaignBattle.HasPendingStart)
-            {
-                GUILayout.BeginArea(new Rect((Screen.width - 250f) / 2f, (Screen.height - 200f) / 2f, 250f, 540f), string.Empty);
-                GUILayout.BeginVertical(lobbyStyle);
-                GUILayout.Label("RavenM: waiting for all members to load. The battle will start when everyone is ready.");
-                GUILayout.Space(15f);
-                if (GUILayout.Button("START NOW"))
-                    HasCommittedToStart = true;
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
-            }
-
-            if (GameManager.IsInMainMenu() && IntentionToStart)
-            {
-                GUILayout.BeginArea(new Rect((Screen.width - 250f) / 2f, (Screen.height - 200f) / 2f, 250f, 540f), string.Empty);
-                GUILayout.BeginVertical(lobbyStyle);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label("RavenM WARNING");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(7f);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label("Starting the match before all members have loaded is experimental and may cause inconsistencies. Are you sure?");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(15f);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button("CONTINUE"))
-                {
-                    HasCommittedToStart = true;
-                    IntentionToStart = false;
-                    StartAsClient();
-                }
-                if (GUILayout.Button("ABORT"))
-                {
-                    IntentionToStart = false;
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
-            }
-
             var windowRect = new Rect(10f, 10f, 150f, 500f);
-            var windowRectForAnnouncement = new Rect(160f, 10f, 150f, 500f);
             var windowRectForHiddenInLobbyMenu = new Rect(10f, 10f, 150f, 32f);
-            var shouldShowTipAnnouncementAsRavenMMenuShown = false;
-            if (!InLobby && GUIStack.Count != 0 && GameManager.IsInMainMenu())
-            {
-                GUILayout.BeginArea(windowRect, string.Empty);
-                GUILayout.BeginVertical(lobbyStyle);
-
-                // title and main buttons must be spaced in 15f
-                // each button is separated in spaced 3f
-                // is back button need to be put to first place？
-                // scroll view heighs 250f
-                // back buttton is at the top most of time
-
-                // Main menu
-                if (GUIStack.Peek() == GUIStackState.Main)
-                {
-                    shouldShowTipAnnouncementAsRavenMMenuShown = true;
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"RavenM");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(15f);
-
-                    if (GameManager.instance != null && GameManager.instance.buildNumber != Plugin.EXPECTED_BUILD_NUMBER)
-                        GUILayout.Label($"<color=yellow>MAYBE NOT COMPATIBLE WITH THE GAME!!!\nExpected EA{Plugin.EXPECTED_BUILD_NUMBER}</color>");
-
-                    if (GUILayout.Button("HOST"))
-                        GUIStack.Push(GUIStackState.Host);
-
-                    GUILayout.Space(5f);
-
-                    if (GUILayout.Button("JOIN"))
-                    {
-                        GUIStack.Push(GUIStackState.Join);
-                        Task.Run(SteamMatchmaking.RequestLobbyList);
-                        if (!hasRequestLobbyListBefore)
-                            hasRequestLobbyListBefore = true;
-                    }
-
-                    GUILayout.Space(5f);
-
-                    if (Plugin.instance.hasDetectedException && GUILayout.Button("Save error log"))
-                        SaveAndOpenErrorLogFile();
-
-                    if (GUILayout.Button(shouldShowMoreOptions ? "LESS" : "MORE"))
-                        shouldShowMoreOptions = !shouldShowMoreOptions;
-                    if (shouldShowMoreOptions)
-                    {
-                        if (GUILayout.Button("Open data directory"))
-                            OpenStorageDirectory();
-                        if (GUILayout.Button("Clean logs manually"))
-                            System.Diagnostics.Process.Start(Application.persistentDataPath + "/RavenM/ErrorLog/");
-                    }
-
-                    GUILayout.Label($"RavenM v{MyPluginInfo.PLUGIN_VERSION}\nClient Id: {Plugin.BuildGUID}");
-                    if (GUILayout.Button("Project webpage"))
-                        Application.OpenURL("https://ravenfieldcommunity.github.io/docs/en/Projects/ravenm.html");
-                    if (Settings.debugMode.Value)
-                    {
-                        GUILayout.Label($"S. A.ID: {SteamUtils.GetAppID()}");
-                        try
-                        {
-                            var steamIdString = SteamUser.GetSteamID().ToString();
-                            GUILayout.Label($"S. USR.ID: ...{steamIdString.Substring(steamIdString.Length - 3)}");
-                            GUILayout.Label($"S. USR.N.: {SteamFriends.GetPersonaName()}");
-                        }
-                        catch { }
-                    }
-                }
-                // Host config menu
-                else if (GUIStack.Peek() == GUIStackState.Host)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"HOST");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(15f);
-
-                    if (GUILayout.Button("START"))
-                    {
-                        // No friends?
-                        if (LobbyMemberCap.Length == 0 || int.Parse(LobbyMemberCap) < 2)
-                            LobbyMemberCap = "2";
-
-                        // Maximum possible allowed by steam.
-                        if (int.Parse(LobbyMemberCap) > 250)
-                            LobbyMemberCap = "250";
-
-                        returnToPlayPage = MenuPage == MainMenu.PAGE_PLAY;
-                        if (returnToPlayPage)
-                            MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
-
-                        SteamMatchmaking.CreateLobby(PrivateLobby ? ELobbyType.k_ELobbyTypeFriendsOnly : ELobbyType.k_ELobbyTypePublic, int.Parse(LobbyMemberCap));
-                        InLobby = true;
-                        IsLobbyOwner = true;
-                        LobbyDataReady = false;
-
-                        ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, "Waiting Steam... If you are stuck in here for a long time, use `/forceback` to cancel");
-                    }
-
-                    if (GUILayout.Button("BACK"))
-                        GUIStack.Pop();
-
-                    GUILayout.Space(3f);
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"LOBBY NAME:");
-                    LobbyName = GUILayout.TextField(LobbyName);
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"MEMBER LIMIT: ");
-                    LobbyMemberCap = GUILayout.TextField(LobbyMemberCap);
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    // Ensure we are working with a valid (positive) integer.
-                    for (int i = LobbyMemberCap.Length - 1; i >= 0; i--)
-                        if (LobbyMemberCap[i] < '0' || LobbyMemberCap[i] > '9')
-                            LobbyMemberCap = LobbyMemberCap.Remove(i, 1);
-
-                    // Trim to max 3 characters.
-                    if (LobbyMemberCap.Length > 3)
-                        LobbyMemberCap = LobbyMemberCap.Remove(3);
-
-                    PrivateLobby = GUILayout.Toggle(PrivateLobby, "FRIENDS ONLY");
-
-                    ShowOnList = GUILayout.Toggle(ShowOnList, "SHOW ON LOBBY\nLIST");
-
-                    MidgameJoin = GUILayout.Toggle(MidgameJoin, "JOINABLE MIDGAME");
-
-                    EnableGodInspect = GUILayout.Toggle(EnableGodInspect, "ENABLE\nGOD INSPECT");
-
-                    EnableWallhack = GUILayout.Toggle(EnableWallhack, "ENABLE WALLHACK");
-
-                    GUILayout.Space(3f);
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"NAMETAGS");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    nameTagsEnabled = GUILayout.Toggle(nameTagsEnabled, "ENABLED");
-
-                    nameTagsForTeamOnly = GUILayout.Toggle(nameTagsForTeamOnly, "FOR TEAM ONLY");
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"LOBBY NOTE:");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-                    guiScrollPosition2 = GUILayout.BeginScrollView(guiScrollPosition2, GUILayout.Height(40));
-                    LobbyNote = GUILayout.TextArea(LobbyNote);
-                    GUILayout.EndScrollView();
-                }
-                else if (GUIStack.Peek() == GUIStackState.Join)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"BROWSE");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(15f);
-
-                    if (GUILayout.Button("BACK"))
-                        GUIStack.Pop();
-
-                    GUILayout.Space(5f);
-
-                    GUILayout.BeginHorizontal();
-                    JoinLobbyID = GUILayout.TextField(JoinLobbyID, GUILayout.Width(85));
-                    if (GUILayout.Button("JOIN"))
-                    {
-                        if (uint.TryParse(JoinLobbyID, out uint idLong))
-                        {
-                            CSteamID lobbyId = new CSteamID(new AccountID_t(idLong), (uint)EChatSteamIDInstanceFlags.k_EChatInstanceFlagLobby | (uint)EChatSteamIDInstanceFlags.k_EChatInstanceFlagMMSLobby, EUniverse.k_EUniversePublic, EAccountType.k_EAccountTypeChat);
-                            LobbyView = lobbyId;
-                            if (SteamMatchmaking.GetLobbyMemberLimit(lobbyId) != 0)
-                                GUIStack.Push(GUIStackState.View);
-                            else
-                                NotificationText = "Unknown error joining lobby. (Does it still exist?)";
-                        }
-                    }
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(5f);
-
-                    if (hasRequestLobbyListBefore ? GUILayout.Button("REFRESH") : GUILayout.Button("FETCH LIST"))
-                    {
-                        OpenLobbies.Clear();
-                        Task.Run(SteamMatchmaking.RequestLobbyList);
-                        if (!hasRequestLobbyListBefore)
-                            hasRequestLobbyListBefore = true;
-                    }
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"LOBBIES - ({OpenLobbies.Count})");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    guiScrollPosition = GUILayout.BeginScrollView(guiScrollPosition, GUILayout.Height(250));
-                    foreach (var lobby in OpenLobbies)
-                    {
-                        var owner = SteamMatchmaking.GetLobbyData(lobby, "owner");
-
-                        bool hasData = false;
-                        string name = "<color=#777777>Loading...</color>";
-                        ulong ownerIDUlong;
-                        if (owner != string.Empty && ulong.TryParse(owner, out ownerIDUlong))
-                        {
-                            var ownerId = new CSteamID(ownerIDUlong);
-                            hasData = !SteamFriends.RequestUserInformation(ownerId, true);
-                            if (hasData)
-                            {
-                                name = SteamFriends.GetFriendPersonaName(ownerId);
-                                if (name.Length > 10)
-                                {
-                                    name = name.Substring(0, 10) + "...";
-                                }
-                                name += $" - ({SteamMatchmaking.GetNumLobbyMembers(lobby)}/{SteamMatchmaking.GetLobbyMemberLimit(lobby)})";
-
-                            }
-                        }
-
-                        if (GUILayout.Button($"{name}") && hasData)
-                        {
-                            LobbyView = lobby;
-                            GUIStack.Push(GUIStackState.View);
-                        }
-                    }
-                    GUILayout.EndScrollView();
-                }
-                else if (GUIStack.Peek() == GUIStackState.View)
-                {
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"LOBBY");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(15f);
-
-                    if (GUILayout.Button("BACK"))
-                        GUIStack.Pop();
-
-                    var lobbyGUID = SteamMatchmaking.GetLobbyData(LobbyView, "build_id");
-                    var idMismatched = lobbyGUID != Plugin.BuildGUID;
-                    if (idMismatched)
-                    {
-                        GUILayout.Label($"<color=red>Uncompatible lobby with current version's RavenM or game maybe!</color>\nTarget client id: {lobbyGUID}");
-                    }
-                    if (GUILayout.Button(idMismatched ? "JOIN CHAT ONLY" : "JOIN"))
-                    {
-                        // yeah some compatible ability with ravenm cn build
-                        if (SteamMatchmaking.GetLobbyData(LobbyView, "lobbyPasssword") == "")
-                        {
-                            SteamMatchmaking.JoinLobby(LobbyView);
-                            InLobby = true;
-                            IsLobbyOwner = false;
-                            LobbyDataReady = false;
-                        }
-                        else
-                        {
-                            LobbySystem.instance.NotificationText = "This lobby has password but current version's RavenM cannot process it";
-                        }
-                    }
-
-                    GUILayout.Space(3f);
-
-                    if (GUILayout.Button("REFRESH"))
-                    {
-                        SteamMatchmaking.RequestLobbyData(LobbyView);
-                    }
-
-                    GUILayout.Space(3f);
-
-                    var name = SteamMatchmaking.GetLobbyData(LobbyView, "lobbyname");
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"{name}");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(3f);
-
-
-                    var ownerId = SteamMatchmaking.GetLobbyData(LobbyView, "owner");
-                    string ownerName = null;
-                    try { ownerName = SteamFriends.GetFriendPersonaName(new CSteamID(ulong.Parse(ownerId))); }
-                    catch (Exception e) // yes if the lobby closed suddenly there will catch an error
-                    {
-                        Plugin.logger.LogError(e);
-                        NotificationText = "Current viewing lobby is closed";
-                        LobbyView = CSteamID.Nil;
-                        GUIStack.Pop();
-                        return;
-                    }
-
-                    GUILayout.Label($"OWNER: {ownerName}");
-
-                    GUILayout.Label($"MEMBERS: {SteamMatchmaking.GetNumLobbyMembers(LobbyView)}/{SteamMatchmaking.GetLobbyMemberLimit(LobbyView)}");
-
-                    var modList = SteamMatchmaking.GetLobbyData(LobbyView, "mods");
-                    var modCount = modList != string.Empty ? modList.Split(',').Length : 0;
-
-                    var modSize = SteamMatchmaking.GetLobbyData(LobbyView, "modtotalsize");
-
-                    if (modCount == 0)
-                        GUILayout.Label($"MODS: NO ");
-                    else
-                        GUILayout.Label($"MODS: {modCount} | {modSize}");
-
-                    GUILayout.Label($"BOTS: {SteamMatchmaking.GetLobbyData(LobbyView, "botAmountEagle")} / {SteamMatchmaking.GetLobbyData(LobbyView, "botAmountRaven")}");
-
-                    var map = SteamMatchmaking.GetLobbyData(LobbyView, "map");
-                    map = SteamMatchmaking.GetLobbyData(LobbyView, "isOfficialMap") == HASH_LOBBYDATA_TRUE ? "Default" : map;
-                    GUILayout.Label($"MAP: {map}");
-
-                    var status = SteamMatchmaking.GetLobbyData(LobbyView, "started") == "yes" ? "<color=green>In-game</color>" : "Configuring";
-                    GUILayout.Label($"STATUS: {status}");
-
-                    var lobbyNote = SteamMatchmaking.GetLobbyData(LobbyView, "lobbyNote");
-                    if (lobbyNote != "")
-                    {
-                        GUILayout.Label($"LOBBY NOTE:");
-                        guiScrollPosition = GUILayout.BeginScrollView(guiScrollPosition, GUILayout.Height(40));
-                        GUILayout.TextArea(lobbyNote);
-                        GUILayout.EndScrollView();
-                    }
-
-                    GUILayout.Space(10f);
-                }
-
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
-            }
-            if (shouldShowTipAnnouncementAsRavenMMenuShown && Settings.showTipsAnnouncement.Value && Settings.tipsAnnoucement.Value != "")
-            {
-                GUILayout.BeginArea(windowRectForAnnouncement);
-                GUILayout.BeginVertical();
-                GUILayout.Label("TIPS");
-                guiScrollPosition = GUILayout.BeginScrollView(guiScrollPosition);
-                GUILayout.TextArea(Settings.tipsAnnoucement.Value);
-                GUILayout.EndScrollView();
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
-            }
 
             if (InLobby && LobbyDataReady)
             {
-                if (!IngameNetManager.instance.IsClient)
-                {
-                }
-
                 GUILayout.BeginArea(shouldHideInLobbyMenu ? windowRectForHiddenInLobbyMenu : windowRect, string.Empty);
                 GUILayout.BeginVertical(lobbyStyle);
 
@@ -2050,31 +1743,6 @@ namespace RavenM
                 GUILayout.Space(15f);
                 if (shouldHideInLobbyMenu)
                     goto CancelShowingInLobbbyDetail;
-
-                if (GameManager.IsInMainMenu() && GUILayout.Button("LEAVE"))
-                {
-                    SteamMatchmaking.LeaveLobby(ActualLobbyID);
-                    LobbyDataReady = false;
-                    InLobby = false;
-                    ChatManager.instance.ResetChat();
-
-                    GUILayout.Space(3f);
-                }
-
-                if (IsLobbyOwner)
-                {
-                    if (GameManager.IsInMainMenu() && GUILayout.Button("CAMPAIGN"))
-                        MainMenu.instance.OpenPageIndex(MainMenu.PAGE_CAMPAIGN);
-                }
-                else if (CampaignBattle.IsLobbyInCampaign)
-                {
-                    GUILayout.Label(GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD
-                        ? "Host is on the campaign board" : "Campaign battle is running");
-                    if (GameManager.IsInMainMenu() && GUILayout.Button(CampaignBattle.fightAgainstHost ? "SIDE: ENEMY" : "SIDE: WITH HOST"))
-                        CampaignBattle.fightAgainstHost = !CampaignBattle.fightAgainstHost;
-                    if (CampaignBoardUI.IsAvailable && GUILayout.Button(CampaignBoardUI.isVisible ? "HIDE BOARD" : "SHOW BOARD"))
-                        CampaignBoardUI.isVisible = !CampaignBoardUI.isVisible;
-                }
 
                 GUILayout.BeginHorizontal();
                 GUILayout.FlexibleSpace();
@@ -2213,73 +1881,6 @@ namespace RavenM
                 GUILayout.EndVertical();
                 GUILayout.EndArea();
 
-            }
-
-            if (ModsToDownload.Count > 0)
-            {
-                GUILayout.BeginArea(new Rect(160f, 10f, 150f, 540f), string.Empty);
-                GUILayout.BeginVertical(lobbyStyle);
-
-                int hasDownloaded = ServerMods.Count - ModsToDownload.Count;
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label("DOWNLOADING");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(15f);
-
-                if (GUILayout.Button("<color=red>CANCEL</color>"))
-                {
-                    if (InLobby)
-                    {
-                        SteamMatchmaking.LeaveLobby(ActualLobbyID);
-                        LobbyDataReady = false;
-                        InLobby = false;
-                    }
-                    ModsToDownload.Clear();
-                }
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label("MODS:");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(3f);
-
-                GUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                GUILayout.Label($"{hasDownloaded}/{ServerMods.Count}");
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-
-                if (SteamUGC.GetItemDownloadInfo(new PublishedFileId_t(ModsToDownload[0].m_PublishedFileId), out ulong punBytesDownloaded, out ulong punBytesTotal))
-                {
-                    GUILayout.Space(5f);
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.FlexibleSpace();
-                    GUILayout.Label($"{Math.Round(punBytesDownloaded / Math.Pow(1024, 2), 2)}MB/{Math.Round(punBytesTotal / Math.Pow(1024, 2), 2)}MB");
-                    GUILayout.FlexibleSpace();
-                    GUILayout.EndHorizontal();
-
-                    GUILayout.Space(3f);
-
-                    GUIStyle progressStyle = new GUIStyle();
-                    progressStyle.normal.background = ProgressTexture;
-
-                    GUILayout.BeginHorizontal();
-                    GUILayout.BeginVertical(progressStyle);
-                    GUILayout.Box(ProgressTexture);
-                    GUILayout.EndVertical();
-                    GUILayout.Space((float)(punBytesTotal - punBytesDownloaded) / punBytesTotal * 150f);
-                    GUILayout.EndHorizontal();
-                }
-
-                GUILayout.EndVertical();
-                GUILayout.EndArea();
             }
         }
     }
