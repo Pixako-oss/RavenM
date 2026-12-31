@@ -9,6 +9,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using RavenM.RSPatch.Wrapper;
+using RavenM.Conquest;
 using RavenM.UI;
 using System.Text.RegularExpressions;
 using Ravenfield.Campaign;
@@ -49,12 +50,21 @@ namespace RavenM
             // The campaign board is a level too, but not a match.
             if (CampaignBattle.IsNonBattleLevel(entry))
             {
+                ConquestGame.Leave();
                 if (LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner)
                     CampaignBattle.OnEnterBoard();
+                CampaignBattle.isLevelStarting = true;
                 return true;
             }
 
-            bool isCampaignBattle = LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner && CampaignState.HasActiveCampaign();
+            if (ConquestGame.IsFinishedBattle(parameters))
+                return false;
+            bool isConquestBattle = ConquestGame.IsBattle(parameters);
+            // The host has chosen to play something else.
+            if (!isConquestBattle)
+                ConquestGame.Leave();
+
+            bool isCampaignBattle = LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner && (isConquestBattle || CampaignState.HasActiveCampaign());
 
             // Only start if all members are ready.
             if (LobbySystem.instance.LobbyDataReady && LobbySystem.instance.IsLobbyOwner)
@@ -91,6 +101,7 @@ namespace RavenM
                 LobbySystem.instance.EnableWallhack = true;
             }
             LobbySystem.instance.ReadyToPlay = false;
+            CampaignBattle.isLevelStarting = true;
             return true;
         }
     }
@@ -380,6 +391,7 @@ namespace RavenM
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
+            ConquestGame.Leave();
             CampaignBoardSync.OnLeaveLobby();
             ChatManager.instance.ResetChat();
         }
@@ -400,6 +412,7 @@ namespace RavenM
 
         static void Postfix()
         {
+            CampaignBattle.isLevelStarting = false;
             if (!LobbySystem.instance.InLobby)
                 return;
 
@@ -407,7 +420,8 @@ namespace RavenM
             {
                 CampaignBattle.ClearPendingStart();
                 LobbySystem.instance.SetLobbyDataDedup("started", "false");
-                LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE, CampaignBattle.LOBBYDATA_STATE_NONE);
+                LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE,
+                    ConquestGame.OnReturnToMenu() ? CampaignBattle.LOBBYDATA_STATE_BOARD : CampaignBattle.LOBBYDATA_STATE_NONE);
             }
             else if (GameManager.gameOver || IngameNetManager.instance.hostClosedMatch)
             {
@@ -1346,6 +1360,11 @@ namespace RavenM
             {
                 SetLobbyMemberDataDedup("team", HASH_LOBBYDATAM_TEAM_GUEST);
                 return;
+            }
+            // The host always is on the blue side of Conquest.
+            else if (IsLobbyOwner && ConquestGame.Current != null)
+            {
+                SetLobbyMemberDataDedup("team", HASH_LOBBYDATAM_TEAM_E);
             }
             // Don't allow spectator.
             else if (playerTeamDD.value == 0)

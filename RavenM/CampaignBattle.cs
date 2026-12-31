@@ -2,13 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using HarmonyLib;
 using Ravenfield.Campaign;
 using Ravenfield.Configuration;
+using RavenM.Conquest;
 using Steamworks;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace RavenM
 {
+    /// <summary>
+    /// The Instant Action page takes over the settings of the last match. Those of a campaign battle don't belong there.
+    /// </summary>
+    [HarmonyPatch(typeof(InstantActionConfigMenu), "Start")]
+    public class RestoreMenuSettingsPatch
+    {
+        static void Prefix()
+        {
+            CampaignBattle.RestoreMenuSettings();
+        }
+    }
+
     /// <summary>
     /// Runs the battles of the host's campaign as RavenM matches.
     /// Only the host has the campaign itself. Everyone else waits in the lobby while the host is on
@@ -59,8 +75,65 @@ namespace RavenM
 
         public static bool IsOnBoard()
         {
-            return CampaignState.HasActiveCampaign() && GameManager.IsIngame(out bool isNoGameplayScene) && isNoGameplayScene;
+            return ConquestGame.IsOnBoard
+                || CampaignState.HasActiveCampaign() && GameManager.IsIngame(out bool isNoGameplayScene) && isNoGameplayScene;
         }
+
+        #region Menu settings
+
+        /// <summary>
+        /// The menu is only shown for a moment, as the next level is already loading.
+        /// </summary>
+        public static bool isLevelStarting = false;
+
+        private static GameModeParameters menuParameters;
+        private static MapEntryData menuMap;
+
+        /// <summary>
+        /// Keep what is set up on the Instant Action page. Has to run before a battle starts from the menu.
+        /// </summary>
+        public static void RememberMenuSettings()
+        {
+            var menu = InstantActionConfigMenu.instance;
+            // The settings from before the first of several battles may still be waiting.
+            if (menuParameters != null || menu == null || menu.selectedGameMode == null)
+                return;
+
+            var fields = Traverse.Create(menu);
+            int Number(string field, int fallback) => int.TryParse(fields.Field(field).GetValue<TMP_InputField>().text, out int value) ? value : fallback;
+
+            var parameters = new GameModeParameters
+            {
+                gameMode = menu.selectedGameMode,
+                configuration = menu.gameModeConfiguration,
+                nightMode = fields.Field("nightToggle").GetValue<Toggle>().isOn,
+                configFlags = fields.Field("configFlagsToggle").GetValue<Toggle>().isOn,
+                playerTeam = fields.Field("playerTeamDD").GetValue<TMP_Dropdown>().value,
+            };
+            if (parameters.playerTeam > 1)
+                parameters.playerTeam = GameManager.SPECTATOR_TEAM;
+            parameters.configuration.SetInt(ConfigurationData.ID_TEAM_COUNT_BLUE, Number("botAmountEagleIF", 25));
+            parameters.configuration.SetInt(ConfigurationData.ID_TEAM_COUNT_RED, Number("botAmountRavenIF", 25));
+            parameters.configuration.SetFloat(ConfigurationData.ID_RESPAWN_TIME, Number("respawnTimeIF", 5));
+            parameters.configuration.SetDropdown(ConfigurationData.ID_GAME_LENGTH, fields.Field("gameLengthDD").GetValue<TMP_Dropdown>().value);
+
+            menuMap = fields.Field("selectedMap").GetValue<MapEntryData>();
+            menuParameters = menuMap != null ? parameters : null;
+        }
+
+        public static void RestoreMenuSettings()
+        {
+            if (menuParameters == null || isLevelStarting)
+                return;
+
+            GameManager.instance.hasNonDefaultGameModeParameters = true;
+            GameManager.instance.gameModeParameters = menuParameters;
+            GameManager.instance.lastMapEntry = menuMap;
+            menuParameters = null;
+            menuMap = null;
+        }
+
+        #endregion
 
         #region Host
 
@@ -264,6 +337,7 @@ namespace RavenM
             // We replace the game info below, so the lists cached for Instant Action are outdated.
             lobby.CleanModConfigList();
 
+            RememberMenuSettings();
             GameManager.SetGameInfo(gameInfo);
             GameManager.SetGameModeParameters(parameters);
             lobby.ReadyToPlay = true;

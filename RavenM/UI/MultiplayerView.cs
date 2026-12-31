@@ -95,7 +95,7 @@ namespace RavenM.UI
         public bool CanStart;
 
         public Action Close, Refresh, CreateLobby, LeaveLobby, InviteFriends, SwitchSide, ShowBoard, StartMatch;
-        public Action OpenInstantAction, OpenCampaigns, CopyCode;
+        public Action OpenInstantAction, OpenCampaigns, OpenConquest, CopyCode;
         public Action OpenWebpage, OpenDataFolder, SaveErrorLog, SaveLobbyInfo, ResetConnection;
         public Action<ulong> JoinLobby, SelectLobby, KickMember;
         public Action<string> FindLobby, SendChat;
@@ -405,7 +405,7 @@ namespace RavenM.UI
             settings.Wallhack = Option(x, ref y, "WALLHACK", settings.Wallhack);
 
             y += 84f;
-            string help = "You choose Instant Action or a campaign after the lobby is open. In a campaign, friends can fight with you or play the enemy.";
+            string help = "You choose Instant Action, a campaign or classic Conquest after the lobby is open. In a campaign, friends can fight with you or play the enemy.";
             MenuGui.Label(new Rect(x, y, 760f, 90f), help, 22, MenuGui.DIM, TextAnchor.UpperLeft, wrap: true);
 
             if (MainButton("CREATE LOBBY", model.IsReady && settings.Name.Trim() != string.Empty))
@@ -442,7 +442,7 @@ namespace RavenM.UI
 
             if (model.CanShowBoard)
             {
-                if (MainButton("CAMPAIGN BOARD"))
+                if (MainButton("SHOW THE BOARD"))
                     model.ShowBoard();
             }
             else if (model.IsHost && MainButton("START MATCH", model.CanStart))
@@ -612,8 +612,12 @@ namespace RavenM.UI
                 model.SwitchSide();
             if (model.IsHost)
             {
-                if (MenuButton(x, ref y, width, "PLAY A CAMPAIGN"))
+                float half = (width - 8f) / 2f;
+                float row = y;
+                if (MenuButton(x, ref row, half, "CAMPAIGNS"))
                     model.OpenCampaigns();
+                if (MenuButton(x + half + 8f, ref y, half, "CLASSIC CONQUEST", 20))
+                    model.OpenConquest();
                 if (MenuButton(x, ref y, width, "SET UP INSTANT ACTION"))
                     model.OpenInstantAction();
             }
@@ -622,10 +626,10 @@ namespace RavenM.UI
         /// <summary>
         /// From the bottom to the top.
         /// </summary>
-        private static bool MenuButton(float x, ref float y, float width, string text)
+        private static bool MenuButton(float x, ref float y, float width, string text, int size = 22)
         {
             y -= 54f;
-            bool clicked = MenuGui.Button(new Rect(x, y, width, 54f), text, 22);
+            bool clicked = MenuGui.Button(new Rect(x, y, width, 54f), text, size);
             y -= 8f;
             return clicked;
         }
@@ -766,8 +770,8 @@ namespace RavenM.UI
             const string help =
                 "1. One player opens HOST GAME and creates a lobby.\n"
                 + "2. Friends join from FIND GAME, with a Steam invite, or with the lobby code.\n"
-                + "3. The host sets up Instant Action or a campaign. Everyone else joins each battle automatically.\n"
-                + "4. In a Conquest campaign, everyone sees the campaign board, and one player on the enemy side moves the enemy's troops.\n\n"
+                + "3. The host sets up Instant Action, a campaign or classic Conquest. Everyone else joins each battle automatically.\n"
+                + "4. In both kinds of Conquest, everyone sees the board, and one player on the enemy side moves the enemy's troops.\n\n"
                 + "Everyone needs the same version of RavenM and the game. Missing Workshop mods are downloaded when you join.\n"
                 + "Press M in the menu to show or hide this screen. Choose your microphone on the VOICE page.";
             MenuGui.Label(new Rect(x, y, 1060f, 420f), help, 24, MenuGui.TEXT, TextAnchor.UpperLeft, wrap: true);

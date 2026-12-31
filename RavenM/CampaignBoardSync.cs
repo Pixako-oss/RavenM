@@ -1,4 +1,5 @@
 using System;
+using RavenM.Conquest;
 using SimpleJSON;
 using Steamworks;
 using UnityEngine;
@@ -68,7 +69,7 @@ namespace RavenM
 
         public static bool IsOurTurn => Received != null
             && Received.Commander == SteamUser.GetSteamID().m_SteamID
-            && Received.TurnTeam != -1
+            && Received.TurnTeam == CampaignBoardMap.ENEMY_TEAM
             && LobbySystem.instance.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
 
         private static bool IsHosting => LobbySystem.instance != null
@@ -103,7 +104,7 @@ namespace RavenM
             nextUpdate = Time.unscaledTime + HOST_INTERVAL;
             try
             {
-                board ??= CampaignLuaBoard.TryCreate();
+                board ??= ConquestGame.Current ?? (ICampaignBoard)CampaignLuaBoard.TryCreate();
                 if (board == null)
                     return;
 
