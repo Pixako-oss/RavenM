@@ -45,6 +45,12 @@ namespace RavenM.Voice
         private VoiceEngine engine;
         private VoiceVolumes volumes;
         private readonly Dictionary<ulong, Member> members = new Dictionary<ulong, Member>();
+        private readonly HashSet<Actor> speakingActors = new HashSet<Actor>();
+        /// Read by the thread of the engine, so they are replaced instead of changed.
+        private volatile HashSet<ulong> senders = new HashSet<ulong>();
+        private volatile CSteamID[] targets = new CSteamID[0];
+        private int nextRelease;
+
         private readonly IntPtr[] messages = new IntPtr[MAX_MESSAGES];
         private Callback<SteamNetworkingMessagesSessionRequest_t> sessionRequest;
 
@@ -67,6 +73,7 @@ namespace RavenM.Voice
 
         public bool IsTransmitting => engine.IsTransmitting && Mode != VoiceMode.Off && !IsTesting && IsInLobby;
         public float Level => engine.Level;
+        public bool IsSending => engine.IsTransmitting;
         public List<VoiceDevice> Inputs => engine.Inputs;
         public List<VoiceDevice> Outputs => engine.Outputs;
         public string InputError => engine.InputError;
@@ -94,7 +101,7 @@ namespace RavenM.Voice
 
             bool isWindows = Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
             IVoiceDevices devices = isWindows ? new WindowsVoiceDevices() : gameObject.AddComponent<UnityVoiceDevices>();
-            engine = new VoiceEngine(devices, text => Plugin.logger.LogWarning(text));
+            engine = new VoiceEngine(devices, text => Plugin.logger.LogWarning(text), ExchangePackets);
 
             using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.mic.png");
             using var memory = new MemoryStream();
@@ -164,6 +171,11 @@ namespace RavenM.Voice
             return id == ChatManager.instance.SteamId.m_SteamID ? IsTransmitting : members.ContainsKey(id) && engine.IsSpeaking(id);
         }
 
+        /// <summary>
+        /// Is this another player whom we can hear in the match right now?
+        /// </summary>
+        public bool IsSpeaking(Actor actor) => speakingActors.Contains(actor);
+
         private void Update()
         {
             if (shouldSave && Time.unscaledTime >= saveTime)
@@ -190,8 +202,7 @@ namespace RavenM.Voice
                 : VoiceTransmit.Never;
 
             UpdateProximity();
-            SendPackets();
-            ReceivePackets();
+            UpdateTargets();
         }
 
         private static bool IsTyping => ChatManager.instance.TypeIntention || MultiplayerScreen.instance != null && MultiplayerScreen.instance.IsTyping;
@@ -271,6 +282,7 @@ namespace RavenM.Voice
             var player = ownActorId != -1 && ActorManager.instance != null ? ActorManager.instance.player : null;
             var camera = player != null && !player.dead && FpsActorController.instance != null ? FpsActorController.instance.GetActiveCamera() : null;
 
+            speakingActors.Clear();
             foreach (var member in members.Values)
             {
                 var gains = Vector2.zero;
@@ -300,6 +312,9 @@ namespace RavenM.Voice
 
                 gains *= volumes[member.Id.m_SteamID];
                 engine.SetGain(member.Id.m_SteamID, gains.x, gains.y);
+                if (member.IsInMatch && engine.IsSpeaking(member.Id.m_SteamID)
+                    && IngameNetManager.instance.ClientActors.TryGetValue(member.ActorId, out var speaker) && speaker != null)
+                    speakingActors.Add(speaker);
             }
         }
 
@@ -332,16 +347,35 @@ namespace RavenM.Voice
             }
         }
 
-        private void SendPackets()
+        private void UpdateTargets()
         {
+            if (!senders.SetEquals(members.Keys))
+                senders = new HashSet<ulong>(members.Keys);
+            targets = !IsInLobby || Mode == VoiceMode.Off || IsTesting ? new CSteamID[0]
+                : members.Values.Where(x => x.ShouldSend).Select(x => x.Id).ToArray();
+        }
+
+        /// <summary>
+        /// Called by the thread of the engine, as every hitch of the game could be heard otherwise.
+        /// </summary>
+        private void ExchangePackets()
+        {
+            // It starts before its constructor returns.
+            if (engine == null)
+                return;
+
             byte[] packet;
             while ((packet = engine.GetPacket()) != null)
+                foreach (var id in targets)
+                    Send(id, packet, Constants.k_nSteamNetworkingSend_UnreliableNoNagle);
+
+            ReceivePackets();
+
+            // Steam only does this by itself for the main thread.
+            if (Environment.TickCount - nextRelease >= 0)
             {
-                if (!IsInLobby || Mode == VoiceMode.Off || IsTesting)
-                    continue;
-                foreach (var member in members.Values)
-                    if (member.ShouldSend)
-                        Send(member.Id, packet, Constants.k_nSteamNetworkingSend_UnreliableNoNagle);
+                nextRelease = Environment.TickCount + 1000;
+                SteamAPI.ReleaseCurrentThreadMemory();
             }
         }
 
@@ -357,7 +391,7 @@ namespace RavenM.Voice
                     {
                         var message = Marshal.PtrToStructure<SteamNetworkingMessage_t>(messages[i]);
                         ulong id = message.m_identityPeer.GetSteamID64();
-                        if (!members.ContainsKey(id) || message.m_cbSize <= 0)
+                        if (!senders.Contains(id) || message.m_cbSize <= 0)
                             continue;
                         var data = new byte[message.m_cbSize];
                         Marshal.Copy(message.m_pData, data, 0, data.Length);
@@ -381,18 +415,31 @@ namespace RavenM.Voice
                 || IngameNetManager.instance.IsClient && !Settings.showIngameUI.Value)
                 return;
 
-            if (IsTransmitting)
-                GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), micTexture);
-
-            float y = Screen.height - 60f;
-            foreach (var member in members.Values)
+            // Always there while the microphone is open, so that nobody forgets about it.
+            if (IsTransmitting || Mode == VoiceMode.OpenMic && engine.InputError == string.Empty)
             {
-                if (!engine.IsSpeaking(member.Id.m_SteamID))
-                    continue;
-                y -= 26f;
-                GUI.DrawTexture(new Rect(315f, y, 22f, 22f), micTexture);
-                GUI.Label(new Rect(341f, y, 300f, 24f), member.Name);
+                GUI.color = IsTransmitting ? MenuGui.GREEN : new Color(1f, 1f, 1f, 0.35f);
+                GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), micTexture);
+                GUI.color = Color.white;
             }
+
+            // From the chat upwards.
+            float y = (Screen.height - ChatManager.instance.chatYOffset) / MenuGui.Scale - 16f;
+            if (IsTransmitting)
+                DrawSpeaker(ref y, ChatManager.instance.SteamUsername + " (you)");
+            foreach (var member in members.Values)
+                if (engine.IsSpeaking(member.Id.m_SteamID))
+                    DrawSpeaker(ref y, member.Name);
+        }
+
+        private void DrawSpeaker(ref float y, string text)
+        {
+            y -= 44f;
+            var rect = new Rect(16f, y, 320f, 40f);
+            MenuGui.Fill(rect, new Color(0f, 0f, 0f, 0.6f));
+            MenuGui.Fill(new Rect(rect.x, rect.y, 5f, rect.height), MenuGui.GREEN);
+            MenuGui.Texture(new Rect(rect.x + 13f, rect.y + 6f, 28f, 28f), micTexture, MenuGui.GREEN);
+            MenuGui.Label(new Rect(rect.x + 50f, rect.y, rect.width - 58f, rect.height), text, 20, MenuGui.TEXT);
         }
     }
 }

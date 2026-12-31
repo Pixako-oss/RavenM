@@ -24,6 +24,10 @@ namespace RavenM.Voice
     public interface IVoiceOutput
     {
         bool NeedsFrame { get; }
+        /// <summary>
+        /// How often there was nothing left to play.
+        /// </summary>
+        int Underruns { get; }
         void Write(short[] frame);
         void Close();
     }

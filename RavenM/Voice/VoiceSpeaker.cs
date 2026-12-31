@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Concentus.Structs;
 
 namespace RavenM.Voice
@@ -32,6 +33,9 @@ namespace RavenM.Voice
         /// Was there anything to hear in the last frame?
         /// </summary>
         public volatile bool IsSpeaking;
+
+        /// For the log, since the last time it was written
+        public int Lost, Late, Dropped;
 
         private readonly OpusDecoder decoder = OpusDecoder.Create(VoiceEngine.RATE, 1);
         private readonly SortedList<int, Packet> packets = new SortedList<int, Packet>();
@@ -83,6 +87,7 @@ namespace RavenM.Voice
                 // Too far behind, such as after a loading screen.
                 if (packets.Count > MAX_QUEUED)
                 {
+                    Interlocked.Add(ref Dropped, packets.Count - delay);
                     while (packets.Count > delay)
                         packets.RemoveAt(0);
                     next = packets.Keys[0];
@@ -101,9 +106,11 @@ namespace RavenM.Voice
                         if (packets.Keys[0] - next > MAX_CONCEALED)
                             next = packets.Keys[0] - 1;
                         next++;
+                        Interlocked.Increment(ref Lost);
                     }
                     else if (++concealed > MAX_CONCEALED)
                     {
+                        Interlocked.Increment(ref Late);
                         isBuffering = true;
                         concealed = 0;
                         hadUnderrun = true;

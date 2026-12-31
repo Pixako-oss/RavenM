@@ -468,11 +468,11 @@ namespace RavenM.UI
                 var member = members[i];
                 float y = i * MEMBER_ROW;
                 float width = rect.width - 24f;
-                MenuGui.Fill(new Rect(0f, y, width, MEMBER_ROW - 4f), new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f));
+                MenuGui.Fill(new Rect(0f, y, width, MEMBER_ROW - 4f), MemberColor(model.Voice, member));
                 DrawVoiceAvatar(model.Voice, member, new Rect(10f, y + 11f, 50f, 50f));
 
                 bool canKick = model.IsHost && !member.IsUs;
-                MenuGui.Label(new Rect(74f, y + 2f, 300f, 38f), member.Name, 22, MenuGui.TEXT);
+                MenuGui.Label(new Rect(74f, y + 2f, 300f, 38f), member.Name, 22, model.Voice.IsSpeaking(member.Id) ? MenuGui.GREEN : MenuGui.TEXT);
                 DrawMemberVolume(model.Voice, member, new Rect(74f, y + 38f, 300f, 26f));
                 MenuGui.Label(new Rect(width - 160f, y + 2f, 146f, canKick ? 32f : 68f), member.IsHost ? "HOST" : member.Status, 18,
                     member.IsHost ? MenuGui.YELLOW : member.IsReady ? MenuGui.GREEN : MenuGui.DIM, TextAnchor.MiddleRight);
@@ -488,6 +488,11 @@ namespace RavenM.UI
         }
 
         private const float MEMBER_ROW = 76f;
+
+        private static Color MemberColor(IVoiceControls voice, MemberEntry member)
+        {
+            return voice.IsSpeaking(member.Id) ? new Color(0.2f, 0.55f, 0.2f, 0.45f) : new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f);
+        }
 
         /// <summary>
         /// With a green border while they are speaking.
@@ -505,7 +510,7 @@ namespace RavenM.UI
             if (member.IsUs)
             {
                 string text = voice.Mode == VoiceMode.Off ? "Microphone off"
-                    : voice.Mode == VoiceMode.OpenMic ? "Open microphone"
+                    : voice.Mode == VoiceMode.OpenMic ? "Microphone on"
                     : $"Hold {voice.TalkKeyName} to talk";
                 MenuGui.Label(rect, text, 18, MenuGui.DIM);
             }
@@ -658,11 +663,11 @@ namespace RavenM.UI
             var meter = new Rect(x, left + 34f, 550f, 14f);
             bool isOpenMic = voice.Mode == VoiceMode.OpenMic;
             MenuGui.Fill(meter, MenuGui.BAR);
-            MenuGui.Fill(new Rect(meter.x, meter.y, meter.width * voice.Level, meter.height), !isOpenMic || voice.Level >= voice.Threshold ? MenuGui.GREEN : MenuGui.DIM);
+            MenuGui.Fill(new Rect(meter.x, meter.y, meter.width * voice.Level, meter.height), voice.IsSending ? MenuGui.GREEN : MenuGui.DIM);
             left += 66f;
             if (isOpenMic)
             {
-                MenuGui.Label(new Rect(x, left, 550f, 30f), "SEND YOUR VOICE WHEN IT IS LOUDER THAN", 18, MenuGui.DIM);
+                MenuGui.Label(new Rect(x, left, 550f, 30f), "ONLY SEND WHAT IS LOUDER THAN", 18, MenuGui.DIM);
                 voice.Threshold = MenuGui.Slider(new Rect(x, left + 32f, 550f, 30f), voice.Threshold, 0f, 1f, 0.01f);
             }
 
@@ -676,8 +681,8 @@ namespace RavenM.UI
             y += 226f;
             MenuGui.Label(new Rect(x, y, 550f, 36f), "WHEN CAN OTHERS HEAR YOU?", 24, MenuGui.TEXT);
             y += 44f;
-            ModeButton(voice, new Rect(x, y, 370f, 54f), VoiceMode.PushToTalk, $"HOLD {voice.TalkKeyName}");
-            ModeButton(voice, new Rect(x + 385f, y, 370f, 54f), VoiceMode.OpenMic, "WHENEVER YOU SPEAK");
+            ModeButton(voice, new Rect(x, y, 370f, 54f), VoiceMode.OpenMic, "WHENEVER YOU SPEAK");
+            ModeButton(voice, new Rect(x + 385f, y, 370f, 54f), VoiceMode.PushToTalk, $"HOLD {voice.TalkKeyName}");
             ModeButton(voice, new Rect(x + 770f, y, 370f, 54f), VoiceMode.Off, "NEVER");
             string help = "In the lobby, everyone hears everyone. In a match, only players close to you hear you, on both sides.";
             MenuGui.Label(new Rect(x, y + 62f, 1140f, 34f), help, 20, MenuGui.DIM);
@@ -744,9 +749,9 @@ namespace RavenM.UI
             {
                 var member = model.Members[i];
                 float y = i * MEMBER_ROW;
-                MenuGui.Fill(new Rect(0f, y, rect.width - 24f, MEMBER_ROW - 4f), new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f));
+                MenuGui.Fill(new Rect(0f, y, rect.width - 24f, MEMBER_ROW - 4f), MemberColor(model.Voice, member));
                 DrawVoiceAvatar(model.Voice, member, new Rect(10f, y + 11f, 50f, 50f));
-                MenuGui.Label(new Rect(74f, y + 2f, 386f, 38f), member.Name, 22, MenuGui.TEXT);
+                MenuGui.Label(new Rect(74f, y + 2f, 386f, 38f), member.Name, 22, model.Voice.IsSpeaking(member.Id) ? MenuGui.GREEN : MenuGui.TEXT);
                 DrawMemberVolume(model.Voice, member, new Rect(74f, y + 38f, 386f, 26f));
             }
             MenuGui.EndScroll();

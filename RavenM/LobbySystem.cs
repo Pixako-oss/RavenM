@@ -1893,7 +1893,11 @@ namespace RavenM
                         else
                             GUILayout.Box($"({modsDownloaded}/{totalMods})");
                         GUILayout.Space(3);
+                        var previousColor = GUI.backgroundColor;
+                        if (Voice.VoiceChat.instance.IsSpeaking(memberId.m_SteamID))
+                            GUI.backgroundColor = MenuGui.GREEN;
                         GUILayout.Box($"<color={readyColor}>{name}</color>");
+                        GUI.backgroundColor = previousColor;
                         GUILayout.FlexibleSpace();
                         GUILayout.EndHorizontal();
 
