@@ -312,9 +312,6 @@ namespace RavenM
 
             if (IngameNetManager.instance.IsHost)
             {
-                if (IngameNetManager.instance.ClientDestructibles.ContainsValue(root))
-                    return true;
-
                 int id = IngameNetManager.instance.RandomGen.Next(0, int.MaxValue);
 
                 if (root.TryGetComponent(out GuidComponent guid))
@@ -322,7 +319,11 @@ namespace RavenM
                 else
                     root.AddComponent<GuidComponent>().guid = id;
 
-                IngameNetManager.instance.ClientDestructibles.Add(id, root);
+                if (IngameNetManager.instance.ClientDestructibles.TryGetValue(id, out var registered) && registered == root)
+                    return true;
+
+                IngameNetManager.instance.ClientDestructibles[id] = root;
+                DestructibleParts.Of(root);
 
                 Plugin.logger.LogDebug($"Registered new destructible root with name: {root.name} and id: {id}");
             }
@@ -355,7 +356,19 @@ namespace RavenM
                 int id = typeof(ExplodingProjectile).IsAssignableFrom(__instance.GetType()) ? IngameNetManager.instance.RandomGen.Next(0, int.MaxValue) : 0;
 
                 if (__instance.TryGetComponent(out GuidComponent guid))
-                    id = guid.guid;
+                {
+                    // Launching the same projectile again, without it hitting anything in between.
+                    if (IngameNetManager.instance.OwnedProjectiles.Contains(guid.guid) &&
+                        IngameNetManager.instance.ClientProjectiles.TryGetValue(guid.guid, out var launched) && launched == __instance)
+                        return true;
+
+                    // The ID might be shared by also being for ex. a Vehicle. Otherwise it's a leftover of the last time this
+                    // object was used, possibly by somebody else, who would then listen for the same explosion.
+                    if (__instance.TryGetComponent(out Vehicle _) || __instance.TryGetComponent(out Destructible _))
+                        id = guid.guid;
+                    else
+                        guid.guid = id;
+                }
                 else
                     __instance.gameObject.AddComponent<GuidComponent>().guid = id;
 
@@ -509,7 +522,6 @@ namespace RavenM
         public HashSet<int> OwnedActors = new HashSet<int>();
 
         public Dictionary<int, Actor> ClientActors = new Dictionary<int, Actor>();
-        public Dictionary<CSteamID, int> SteamIDsOfPlayers = new Dictionary<CSteamID, int>();
 
         public HashSet<int> OwnedVehicles = new HashSet<int>();
 
@@ -580,10 +592,6 @@ namespace RavenM
         public int markerCount = 0;
         public int voiceCount = 0;  // FIXME: not works yet
 
-        public Type Steamworks_NativeMethods;
-
-        public MethodInfo SteamAPI_SteamNetworkingMessage_t_Release;
-
         public float VoiceChatVolume = 1f;
 
         public KeyCode VoiceChatKeybind = KeyCode.CapsLock;
@@ -605,6 +613,11 @@ namespace RavenM
 
         public bool isConnectedToServer = false;
         public int whenStartConnecting;
+
+        /// <summary>
+        /// Seconds until we give up on a connection attempt and start another.
+        /// </summary>
+        private const int RECONNECT_TIMEOUT = 23;
 
         private void Awake()
         {
@@ -640,8 +653,6 @@ namespace RavenM
             imageBytes = resourceMemory.ToArray();
 
             RightMarker.LoadImage(imageBytes);
-            Steamworks_NativeMethods = Type.GetType("Steamworks.NativeMethods, com.rlabrecque.steamworks.net, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null");
-            SteamAPI_SteamNetworkingMessage_t_Release = Steamworks_NativeMethods.GetMethod("SteamAPI_SteamNetworkingMessage_t_Release", BindingFlags.Static | BindingFlags.Public);
 
             var kickAnimationBundleStream =
                 Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.kickanimcontroller");
@@ -682,7 +693,7 @@ namespace RavenM
                 _showSpecificOutbound = !_showSpecificOutbound;
 
             // The campaign board counts as ingame, but there is nothing to connect to.
-            if (IsClient && GameManager.instance != null && GameManager.IsIngame(out _) && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > 23)
+            if (IsClient && GameManager.instance != null && GameManager.IsIngame(out _) && !isConnectedToServer && Settings.forceRepeatConnecting.Value && Time.time - whenStartConnecting > RECONNECT_TIMEOUT)
             {
                 StartCoroutine(RepeatTryConnect());
                 Plugin.logger.LogInfo("Re-connecting for timeout in Update()");
@@ -695,38 +706,33 @@ namespace RavenM
                     && !ActorManager.instance.player.dead
                     && ActorManager.instance.player.activeWeapon != null)
                 {
-                    Physics.Raycast(ActorManager.instance.player.activeWeapon.transform.position, ActorManager.instance.player.activeWeapon.transform.forward, out RaycastHit hit, Mathf.Infinity, Physics.AllLayers);
-
-                    if (hit.point != null)
+                    // Nothing to mark if we are looking at the sky.
+                    if (Physics.Raycast(ActorManager.instance.player.activeWeapon.transform.position, ActorManager.instance.player.activeWeapon.transform.forward, out RaycastHit hit, Mathf.Infinity, Physics.AllLayers))
                     {
                         Plugin.logger.LogDebug($"Placing marker at: {hit.point}");
 
                         if ((hit.point - MarkerPosition).magnitude > 10)
                         {
                             MarkerPosition = hit.point;
-                            MarkerAppliedUntilTime = Time.time + 10f;
+                            MarkerAppliedUntilTime = Settings.markerAliveTime.Value <= 0 ? Mathf.Infinity : Time.time + Settings.markerAliveTime.Value;
                         }
                         else
                             MarkerPosition = Vector3.zero;
                     }
                 }
 
-            SendActorFlags();
+            if (IsClient)
+                TrySend(Profiler.Section.SendFlags, SendActorFlags);
 
             foreach (var kv in TargetVehicleStates)
             {
                 int id = kv.Key;
                 var vehiclePacket = kv.Value;
 
-                if (!ClientVehicles.ContainsKey(id))
+                if (!ClientVehicles.TryGetValue(id, out var vehicle) || vehicle == null)
                     continue;
 
                 if (OwnedVehicles.Contains(id))
-                    continue;
-
-                var vehicle = ClientVehicles[id];
-
-                if (vehicle == null)
                     continue;
 
                 vehicle.transform.position = Vector3.Lerp(vehicle.transform.position, vehiclePacket.Position, 5f * Time.deltaTime);
@@ -744,10 +750,8 @@ namespace RavenM
                 if (RSPatch.RSPatch.OwnedObjects.Contains(gameObjectID))
                     continue;
                 var networkGameObject = RSPatch.RSPatch.ClientObjects[gameObjectID];
-                if (networkGameObject.SourceID != gameObjectPacket.SourceID)
-                    break;
 
-                if (networkGameObject == null)
+                if (networkGameObject == null || networkGameObject.SourceID != gameObjectPacket.SourceID)
                     continue;
 
                 networkGameObject.transform.position = Vector3.Lerp(networkGameObject.transform.position, gameObjectPacket.Position, 5f * Time.deltaTime);
@@ -838,7 +842,18 @@ namespace RavenM
             }
         }
 
+        public int Ping = 0;
+        private string pingText = string.Empty;
+        private float nextPingTime = 0f;
+
         private void OnGUI()
+        {
+            Profiler.Begin(Profiler.Section.IngameGui);
+            DrawIngameUI();
+            Profiler.End(Profiler.Section.IngameGui);
+        }
+
+        private void DrawIngameUI()
         {
             if (!IsClient || !Settings.showIngameUI.Value)
                 return;
@@ -851,10 +866,18 @@ namespace RavenM
                 GUI.Label(new Rect(10, 50, 200, 40), $"Outbound: {_ppsOut} PPS -- {_bytesOut} Bytes");
             }
 
-            SteamNetConnectionRealTimeStatus_t pStats = new SteamNetConnectionRealTimeStatus_t();
-            SteamNetConnectionRealTimeLaneStatus_t pLanes = new SteamNetConnectionRealTimeLaneStatus_t();
-            SteamNetworkingSockets.GetConnectionRealTimeStatus(C2SConnection, ref pStats, 0, ref pLanes);
-            GUI.Label(new Rect(10, 80, 200, 40), $"Ping: {pStats.m_nPing} ms");
+            // This runs several times each frame, while the ping barely changes.
+            if (Time.unscaledTime >= nextPingTime)
+            {
+                nextPingTime = Time.unscaledTime + 0.5f;
+
+                SteamNetConnectionRealTimeStatus_t pStats = new SteamNetConnectionRealTimeStatus_t();
+                SteamNetConnectionRealTimeLaneStatus_t pLanes = new SteamNetConnectionRealTimeLaneStatus_t();
+                SteamNetworkingSockets.GetConnectionRealTimeStatus(C2SConnection, ref pStats, 0, ref pLanes);
+                Ping = pStats.m_nPing;
+                pingText = $"Ping: {Ping} ms";
+            }
+            GUI.Label(new Rect(10, 80, 200, 40), pingText);
 
             if (Settings.debugMode.Value && _showSpecificOutbound)
             {
@@ -872,20 +895,20 @@ namespace RavenM
             if (MarkerAppliedUntilTime < Time.time && MarkerPosition != Vector3.zero)
                 MarkerPosition = Vector3.zero;
 
+            if (FpsActorController.instance == null)
+                return;
+
             foreach (var kv in ClientActors)
             {
-                var id = kv.Key;
                 var actor = kv.Value;
 
-                if (OwnedActors.Contains(id))
+                if (OwnedActors.Contains(kv.Key) || actor == null)
                     continue;
 
-                var controller = actor.controller as NetActorController;
+                if (!(actor.controller is NetActorController controller) || controller.Targets == null)
+                    continue;
 
                 if ((controller.Flags & (int)ActorStateFlags.AiControlled) != 0)
-                    continue;
-
-                if (FpsActorController.instance == null)
                     continue;
 
                 if (actor.team != GameManager.PlayerTeam())
@@ -942,7 +965,6 @@ namespace RavenM
             ActorStateCache.Clear();
             OwnedActors.Clear();
             ClientActors.Clear();
-            SteamIDsOfPlayers.Clear();
             OwnedVehicles.Clear();
             ClientVehicles.Clear();
             RemoteDeadVehicles.Clear();
@@ -950,7 +972,12 @@ namespace RavenM
             OwnedProjectiles.Clear();
             ClientProjectiles.Clear();
             ClientDestructibles.Clear();
+            nextFullDestructibleUpdate = 0f;
+            removedActors.Clear();
+            newestActorSequence.Clear();
+            newestVehicleSequence.Clear();
             MapWeapons.Clear();
+            TriggerReceivePatch.ClearCache();
 
             ClientCanSpawnBot = false;
 
@@ -1098,10 +1125,11 @@ namespace RavenM
                 var id = kv.Key;
                 var actor = kv.Value;
 
-                if (IngameNetManager.instance.OwnedActors.Contains(id))
+                if (IngameNetManager.instance.OwnedActors.Contains(id) || actor == null)
                     continue;
 
-                var controller = actor.controller as NetActorController;
+                if (!(actor.controller is NetActorController controller))
+                    continue;
 
                 if ((controller.Flags & (int)ActorStateFlags.AiControlled) != 0)
                     continue;
@@ -1113,30 +1141,16 @@ namespace RavenM
 
         public void SendPacketToServer(byte[] data, PacketType type, int send_flags)
         {
+            // We lost the connection, and are about to get a new one.
+            if (C2SConnection == HSteamNetConnection.Invalid)
+                return;
+
             _totalOut++;
 
-            using MemoryStream compressOut = new MemoryStream();
-            using (DeflateStream deflateStream = new DeflateStream(compressOut, System.IO.Compression.CompressionLevel.Optimal))
-            {
-                deflateStream.Write(data, 0, data.Length);
-            }
-            byte[] compressed = compressOut.ToArray();
-
-            using MemoryStream packetStream = new MemoryStream();
-            Packet packet = new Packet
-            {
-                Id = type,
-                sender = OwnGUID,
-                data = compressed
-            };
-
-            using (var writer = new ProtocolWriter(packetStream))
-            {
-                writer.Write(packet);
-            }
-            byte[] packet_data = packetStream.ToArray();
+            byte[] packet_data = PacketCodec.Encode(type, OwnGUID, data);
 
             _totalBytesOut += packet_data.Length;
+            Profiler.CountPacketOut(type, data.Length, packet_data.Length);
 
             if (_specificBytesOut.ContainsKey(type))
                 _specificBytesOut[type] += packet_data.Length;
@@ -1149,8 +1163,9 @@ namespace RavenM
                 fixed (byte* p_msg = packet_data)
                 {
                     var res = SteamNetworkingSockets.SendMessageToConnection(C2SConnection, (IntPtr)p_msg, (uint)packet_data.Length, send_flags, out long num);
-                    if (res != EResult.k_EResultOK)
-                        Plugin.logger.LogError($"Packet failed to send: {res}");
+                    // Unreliable voice is dropped with this result if the connection is busy.
+                    if (res != EResult.k_EResultOK && res != EResult.k_EResultIgnored)
+                        LogErrorThrottled($"send {res}", $"Packet failed to send: {type} {res}");
                 }
             }
         }
@@ -1207,90 +1222,14 @@ namespace RavenM
                                 (IntPtr)pCallback.m_hConn.m_HSteamNetConnection, ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32,
                                 (IntPtr)(&_2mb));
                         }
+                        nextFullDestructibleUpdate = 0f;
                         Plugin.logger.LogInfo("Accepted the connection");
                         break;
 
                     case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
-                        Plugin.logger.LogInfo("Connection closed by peer for invaild hSock.");
-                        break;
                     case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
-                        Plugin.logger.LogInfo($"Killing connection from {info.m_identityRemote.GetSteamID()} for invaild hSock.");
-                        SteamNetworkingSockets.CloseConnection(pCallback.m_hConn, 0, null, false);
-
-                        // We destroy all the actors that were left behind.
-                        if (ServerConnections.Contains(pCallback.m_hConn))
-                        {
-                            ServerConnections.Remove(pCallback.m_hConn);
-
-                            if (!ConnectionGuidMap.ContainsKey(pCallback.m_hConn))
-                                break;
-
-                            var guid = ConnectionGuidMap[pCallback.m_hConn];
-
-                            if (!GuidActorOwnership.ContainsKey(guid))
-                                break;
-
-                            var actors = GuidActorOwnership[guid];
-                            GuidActorOwnership.Remove(guid);
-
-                            foreach (var id in actors)
-                            {
-                                if (!ClientActors.ContainsKey(id))
-                                    continue;
-
-                                var actor = ClientActors[id];
-
-                                var controller = actor.controller as NetActorController;
-
-                                if ((controller.Flags & (int)ActorStateFlags.AiControlled) == 0)
-                                {
-                                    var leaveMsg = $"{actor.name} has left the map.";
-
-                                    ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, leaveMsg);
-                                    /*
-                                    using MemoryStream memoryStream = new MemoryStream();
-                                    var chatPacket = new ChatPacket
-                                    {
-                                        Id = -1,
-                                        Message = leaveMsg,
-                                        TeamOnly = false,
-                                    };
-
-                                    using (var writer = new ProtocolWriter(memoryStream))
-                                    {
-                                        writer.Write(chatPacket);
-                                    }
-                                    byte[] data = memoryStream.ToArray();
-
-                                    RavenM.RSPatch.RavenscriptEventsManagerPatch.events.onPlayerDisconnect.Invoke(actor);
-                                    SendPacketToServer(data, PacketType.Chat, Constants.k_nSteamNetworkingSend_Reliable);
-                                    */
-                                }
-
-                                {
-                                    // Assume ownership so that we are allowed to kill the actor,
-                                    // then release it so we don't try and send updates.
-                                    OwnedActors.Add(id);
-                                    DestroyActor(actor);
-                                    OwnedActors.Remove(id);
-
-                                    using MemoryStream memoryStream = new MemoryStream();
-                                    var removeActorPacket = new RemoveActorPacket()
-                                    {
-                                        Id = id,
-                                    };
-
-                                    using (var writer = new ProtocolWriter(memoryStream))
-                                    {
-                                        writer.Write(removeActorPacket);
-                                    }
-                                    byte[] data = memoryStream.ToArray();
-
-                                    SendPacketToServer(data, PacketType.RemoveActor, Constants.k_nSteamNetworkingSend_Reliable);
-                                }
-                            }
-                        }
-
+                        Plugin.logger.LogInfo($"Connection from {info.m_identityRemote.GetSteamID()} has ended: {info.m_eState}");
+                        RemoveServerConnection(pCallback.m_hConn);
                         break;
                 }
             }
@@ -1319,10 +1258,122 @@ namespace RavenM
                         GameManager.ReturnToMenu();
                         break;
                     case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
-                        Plugin.logger.LogInfo($"Killing connection from {info.m_identityRemote.GetSteamID()} for vaild hSock.");
+                        if (!IsClient || pCallback.m_hConn != C2SConnection)
+                            break;
+
+                        Plugin.logger.LogError($"Lost the connection to the host: {info.m_eEndReason} {info.m_szEndDebug}");
+                        SteamNetworkingSockets.CloseConnection(C2SConnection, 0, null, false);
+                        C2SConnection = HSteamNetConnection.Invalid;
+
+                        ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL,
+                            Settings.forceRepeatConnecting.Value ? "Connection lost, trying to reconnect" : "Connection lost", ChatManager.HASH_COLOR_RED);
+
+                        // `Update()` connects again once the timeout is over, so start with a fresh one.
+                        isConnectedToServer = false;
+                        whenStartConnecting = (int)Time.time - RECONNECT_TIMEOUT + 3;
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// Forget about a player that left us, no matter how that happened.
+        /// </summary>
+        private void RemoveServerConnection(HSteamNetConnection connection)
+        {
+            SteamNetworkingSockets.CloseConnection(connection, 0, null, false);
+
+            if (!ServerConnections.Remove(connection))
+                return;
+
+            if (!ConnectionGuidMap.TryGetValue(connection, out var guid))
+                return;
+
+            ConnectionGuidMap.Remove(connection);
+
+            // The player could already be back with a new connection.
+            foreach (var other in ServerConnections)
+            {
+                if (ConnectionGuidMap.TryGetValue(other, out var otherGuid) && otherGuid == guid)
+                    return;
+            }
+
+            if (!GuidActorOwnership.TryGetValue(guid, out var actors))
+                return;
+
+            GuidActorOwnership.Remove(guid);
+
+            // We destroy all the actors that were left behind.
+            foreach (var id in actors)
+            {
+                if (!ClientActors.TryGetValue(id, out var actor))
+                    continue;
+
+                if (actor != null && actor.controller is NetActorController controller && (controller.Flags & (int)ActorStateFlags.AiControlled) == 0)
+                    ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, $"{actor.name} has left the map.");
+
+                RemoveRemoteActor(id);
+
+                using MemoryStream memoryStream = new MemoryStream();
+                var removeActorPacket = new RemoveActorPacket()
+                {
+                    Id = id,
+                };
+
+                using (var writer = new ProtocolWriter(memoryStream))
+                {
+                    writer.Write(removeActorPacket);
+                }
+                byte[] data = memoryStream.ToArray();
+
+                SendPacketToServer(data, PacketType.RemoveActor, Constants.k_nSteamNetworkingSend_Reliable);
+            }
+        }
+
+        /// <summary>
+        /// When we may create an actor with the same ID as a removed one again.
+        /// </summary>
+        private readonly Dictionary<int, float> removedActors = new Dictionary<int, float>();
+
+        /// <summary>
+        /// Remove an actor of another player from the match.
+        /// </summary>
+        private void RemoveRemoteActor(int id)
+        {
+            if (!ClientActors.TryGetValue(id, out var actor))
+                return;
+
+            // Position updates that are still on the way should not bring the actor back.
+            removedActors[id] = Time.time + 2f;
+
+            if (actor != null)
+            {
+                // The vehicle would otherwise be left without anyone that updates it.
+                if (IsHost && actor.IsSeated() && actor.seat.IsDriverSeat() && actor.seat.vehicle != null)
+                {
+                    TakeOwnership(actor.seat.vehicle);
+                    actor.seat.vehicle.isInvulnerable = false;
+                }
+
+                // Assume ownership so that we are allowed to kill the actor,
+                // then release it so we don't try and send updates.
+                OwnedActors.Add(id);
+                try
+                {
+                    DestroyActor(actor);
+                }
+                catch (Exception e)
+                {
+                    Plugin.logger.LogError($"Failed to clean up {actor.name}: {e}");
+                }
+                finally
+                {
+                    OwnedActors.Remove(id);
+                }
+            }
+
+            ClientActors.Remove(id);
+            ActorStateCache.Remove(id);
         }
 
         void FixedUpdate()
@@ -1330,1251 +1381,1378 @@ namespace RavenM
             if (!IsClient)
                 return;
 
-
             SteamNetworkingSockets.RunCallbacks();
 
+            // Any of these can end the match.
             if (IsClient)
             {
-                var msg_ptr = new IntPtr[PACKET_SLACK];
-                int msg_count = SteamNetworkingSockets.ReceiveMessagesOnConnection(C2SConnection, msg_ptr, PACKET_SLACK);
-
-                for (int msg_index = 0; msg_index < msg_count; msg_index++)
-                {
-                    var msg = Marshal.PtrToStructure<SteamNetworkingMessage_t>(msg_ptr[msg_index]);
-
-                    var msg_data = new byte[msg.m_cbSize];
-                    Marshal.Copy(msg.m_pData, msg_data, 0, msg.m_cbSize);
-
-                    using var memStream = new MemoryStream(msg_data);
-                    using var packetReader = new ProtocolReader(memStream);
-
-                    var packet = packetReader.ReadPacket();
-
-                    voiceCount = 0;
-
-                    if (packet.sender != OwnGUID)
-                    {
-                        _total++;
-
-                        using MemoryStream compressedStream = new MemoryStream(packet.data);
-                        using DeflateStream decompressStream = new DeflateStream(compressedStream, CompressionMode.Decompress);
-                        using var dataStream = new ProtocolReader(decompressStream);
-                        switch (packet.Id)
-                        {
-                            case PacketType.ActorUpdate:
-                                {
-                                    var bulkActorPacket = dataStream.ReadBulkActorUpdate();
-
-                                    foreach (ActorPacket actor_packet in bulkActorPacket.Updates)
-                                    {
-                                        if (actor_packet.Team == -1)
-                                            continue;
-
-                                        if (OwnedActors.Contains(actor_packet.Id))
-                                            continue;
-
-                                        Actor actor;
-                                        
-                                        // i wonder why sometimes seems to have decuplicated actor adding?
-                                        if (ClientActors.ContainsKey(actor_packet.Id))
-                                        {
-                                            actor = ClientActors[actor_packet.Id];
-                                        }
-                                        else
-                                        {
-                                            Plugin.logger.LogInfo($"New actor registered with ID {actor_packet.Id} name {actor_packet.Name}");
-
-                                            if (IsHost)
-                                            {
-                                                if (!GuidActorOwnership.ContainsKey(packet.sender))
-                                                    GuidActorOwnership[packet.sender] = new List<int>();
-
-                                                GuidActorOwnership[packet.sender].Add(actor_packet.Id);
-
-                                                if ((actor_packet.Flags & (int)ActorStateFlags.AiControlled) == 0)
-                                                {
-                                                    /*
-                                                    var enterMsg = $"{actor_packet.Name} has entered the map.";
-
-                                                    ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, enterMsg);
-                                                    */
-                                                    /*
-                                                    using MemoryStream memoryStream = new MemoryStream();
-                                                    var chatPacket = new ChatPacket
-                                                    {
-                                                        Id = -1,
-                                                        Message = enterMsg,
-                                                        TeamOnly = false,
-                                                    };
-
-                                                    using (var writer = new ProtocolWriter(memoryStream))
-                                                    {
-                                                        writer.Write(chatPacket);
-                                                    }
-                                                    byte[] data = memoryStream.ToArray();
-
-                                                    SendPacketToServer(data, PacketType.Chat, Constants.k_nSteamNetworkingSend_Reliable);
-                                                    */
-                                                }
-                                            }
-
-                                            // FIXME: Another better lock needed.
-                                            ClientCanSpawnBot = true;
-                                            actor = ActorManager.instance.CreateAIActor(actor_packet.Team);
-                                            ClientCanSpawnBot = false;
-
-                                            actor.gameObject.AddComponent<GuidComponent>().guid = actor_packet.Id;
-
-                                            if ((actor_packet.Flags & (int)ActorStateFlags.Dead) == 0)
-                                                actor.SpawnAt(actor_packet.Position, Quaternion.identity);
-
-                                            var weapon_parent = actor.controller.WeaponParent();
-                                            var loadout = actor.controller.GetLoadout();
-
-                                            Destroy(actor.controller);
-
-                                            var net_controller = actor.gameObject.AddComponent<NetActorController>();
-                                            net_controller.actor = actor;
-                                            net_controller.FakeWeaponParent = weapon_parent;
-                                            net_controller.FakeLoadout = loadout;
-                                            net_controller.ActualRotation = actor_packet.FacingDirection;
-                                            if (!actor.dead)
-                                                net_controller.SpawnedOnce = true;
-
-                                            actor.controller = net_controller;
-
-                                            actor.name = actor_packet.Name;
-                                            actor.scoreboardEntry.UpdateNameLabel();
-
-                                            // Here we set up the voice audio source for the player.
-                                            // The audio packets are buffered and played only once enough 
-                                            // data is recieved to prevent the audio from "cutting out"
-                                            if ((actor_packet.Flags & (int)ActorStateFlags.AiControlled) == 0)
-                                            {
-                                                // As well as the nametag.
-                                                UI.GameUI.instance.AddToNameTagQueue(actor);
-
-                                                var state = new AudioContainer();
-                                                PlayVoiceQueue[actor_packet.Id] = state;
-
-                                                int id = actor_packet.Id;
-
-                                                // Adapted from https://forum.unity.com/threads/example-voicechat-with-unet-and-steamworks.482721/
-                                                void OnAudioRead(float[] data)
-                                                {
-                                                    if (state.Buffering)
-                                                        state.Buffering = state.VoiceQueue.Count < 3;
-
-                                                    if (state.Buffering)
-                                                    {
-                                                        for (int i = 0; i < data.Length; i++)
-                                                            data[i] = 0f;
-                                                        return;
-                                                    }
-
-                                                    Plugin.logger.LogInfo($"Requesting audio of size: {data.Length}");
-
-                                                    int count = 0;
-                                                    while (count < data.Length)
-                                                    {
-                                                        float sample = 0;
-
-                                                        if (state.CurrentData == null)
-                                                        {
-                                                            GrabNextPacket();
-                                                        }
-                                                        // Looks silly but is needed.
-                                                        if (state.CurrentData != null)
-                                                        {
-                                                            sample = state.CurrentData[state.SampleIndex++];
-
-                                                            if (state.SampleIndex >= state.CurrentData.Length)
-                                                            {
-                                                                GrabNextPacket();
-                                                            }
-                                                        }
-
-                                                        data[count] = sample;
-                                                        count++;
-                                                    }
-                                                }
-
-                                                void GrabNextPacket()
-                                                {
-                                                    if (state.VoiceQueue.Count > 0)
-                                                    {
-                                                        var data = state.VoiceQueue[0];
-                                                        state.CurrentData = data;
-                                                        state.VoiceQueue.RemoveAt(0);
-                                                    }
-                                                    else
-                                                    {
-                                                        state.CurrentData = null;
-                                                        state.Buffering = true;
-                                                    }
-
-                                                    state.SampleIndex = 0;
-                                                }
-
-                                                var voiceSource = actor.gameObject.AddComponent<AudioSource>();
-                                                voiceSource.loop = true;
-                                                voiceSource.clip = AudioClip.Create(actor_packet.Name + " voice", 11025 * 10, 1, 11025, true, OnAudioRead);
-                                                voiceSource.transform.parent = actor.transform;
-                                                voiceSource.spatialBlend = 1f;
-                                                voiceSource.outputAudioMixerGroup = GameManager.instance.sfxMixer.outputAudioMixerGroup;
-                                                voiceSource.volume = VoiceChatVolume;
-                                                voiceSource.Play();
-                                            }
-
-                                            ClientActors[actor_packet.Id] = actor;
-                                            SteamIDsOfPlayers[msg.m_identityPeer.GetSteamID()] =  actor_packet.Id;
-                                            RSPatch.RavenscriptEventsManagerPatch.events.onPlayerJoin.Invoke(actor);
-                                        }
-
-                                        var controller = actor.controller as NetActorController;
-                                        (actor.controller as AiActorController).targetDetectionProgress = actor_packet.TargetDetectionProgress;
-
-                                        // Delay any possible race on the health value as much as possible.
-                                        if (controller.DamageCooldown.TrueDone())
-                                            actor.health = actor_packet.Health;
-
-                                        controller.Targets = actor_packet;
-                                        controller.Flags = actor_packet.Flags;
-                                    }
-                                }
-                                break;
-                            case PacketType.ActorFlags:
-                                {
-                                    var bulkFlagPacket = dataStream.ReadBulkFlagsUpdate();
-
-                                    if (bulkFlagPacket.Updates == null)
-                                        break;
-
-                                    foreach (ActorFlagsPacket flagPacket in bulkFlagPacket.Updates)
-                                    {
-                                        if (OwnedActors.Contains(flagPacket.Id))
-                                            continue;
-
-                                        if (!ClientActors.ContainsKey(flagPacket.Id))
-                                            continue;
-
-                                        Actor actor = ClientActors[flagPacket.Id];
-
-                                        var controller = actor.controller as NetActorController;
-
-                                        controller.Flags = flagPacket.StateVector;
-                                    }
-                                }
-                                break;
-                            case PacketType.VehicleUpdate:
-                                {
-                                    var bulkVehiclePacket = dataStream.ReadBulkVehicleUpdate();
-
-                                    if (bulkVehiclePacket.Updates == null)
-                                        break;
-
-                                    foreach (VehiclePacket vehiclePacket in bulkVehiclePacket.Updates)
-                                    {
-                                        if (OwnedVehicles.Contains(vehiclePacket.Id))
-                                            continue;
-
-                                        Vehicle vehicle;
-
-                                        if (ClientVehicles.ContainsKey(vehiclePacket.Id))
-                                        {
-                                            vehicle = ClientVehicles[vehiclePacket.Id];
-                                        }
-                                        else
-                                        {
-                                            Plugin.logger.LogDebug($"New vehicle registered with ID {vehiclePacket.Id} name {vehiclePacket.NameHash} mod {vehiclePacket.Mod}");
-
-                                            var tag = new Tuple<int, ulong>(vehiclePacket.NameHash, vehiclePacket.Mod);
-
-                                            if (!PrefabCache.ContainsKey(tag))
-                                            {
-                                                Plugin.logger.LogError($"Cannot find prefab with this tagging.");
-                                                continue;
-                                            }
-
-                                            var prefab = PrefabCache[tag];
-                                            vehicle = Instantiate(prefab, vehiclePacket.Position, vehiclePacket.Rotation).GetComponent<Vehicle>();
-                                            vehicle.isTurret = vehiclePacket.IsTurret;
-
-                                            vehicle.gameObject.AddComponent<GuidComponent>().guid = vehiclePacket.Id;
-                                            //RavenM.RSPatch.Wrapper.WLobby.networkGameObjects.Add(prefab.GetHashCode().ToString(), prefab);
-
-                                            ClientVehicles[vehiclePacket.Id] = vehicle;
-                                            ClientDestructibles[vehiclePacket.Id] = vehicle.gameObject;
-                                        }
-
-                                        if (vehicle == null)
-                                        {
-                                            if (vehiclePacket.Dead)
-                                                continue;
-
-                                            Plugin.logger.LogError($"Vehicle with id {vehiclePacket.Id} has somehow dissapeared. Skipping this update for now.");
-                                            ClientVehicles.Remove(vehiclePacket.Id);
-                                            continue;
-                                        }
-
-                                        vehicle.gameObject.SetActive(vehiclePacket.Active);
-
-                                        TargetVehicleStates[vehiclePacket.Id] = vehiclePacket;
-
-                                        vehicle.health = vehiclePacket.Health;
-
-                                        if (vehiclePacket.Dead)
-                                        {
-                                            RemoteDeadVehicles.Add(vehiclePacket.Id);
-                                            if (!vehicle.dead)
-                                                vehicle.Die(DamageInfo.Default);
-                                        }
-                                        else if (vehicle.health <= 0)
-                                            vehicle.Damage(DamageInfo.Default);
-                                        else if (vehicle.burning)
-                                            typeof(Vehicle).GetMethod("StopBurning", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(vehicle, new object[] { });
-                                        else if (vehicle.dead)
-                                            vehicle.GetType().GetMethod("Ressurect", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(vehicle, new object[] { });
-                                    }
-                                }
-                                break;
-                            case PacketType.Damage:
-                                {
-                                    Plugin.logger.LogDebug("Damage packet.");
-                                    DamagePacket damage_packet = dataStream.ReadDamagePacket();
-
-                                    if (!ClientActors.ContainsKey(damage_packet.Target))
-                                        break;
-
-                                    Actor sourceActor = damage_packet.SourceActor == -1 ? null : ClientActors[damage_packet.SourceActor];
-                                    Actor targetActor = ClientActors[damage_packet.Target];
-
-                                    Plugin.logger.LogDebug($"Got damage from {targetActor.name}!");
-
-                                    DamageInfo damage_info = new DamageInfo
-                                    {
-                                        type = damage_packet.Type,
-                                        healthDamage = damage_packet.HealthDamage,
-                                        balanceDamage = damage_packet.BalanceDamage,
-                                        isSplashDamage = damage_packet.IsSplashDamage,
-                                        isPiercing = damage_packet.IsPiercing,
-                                        isCriticalHit = damage_packet.IsCriticalHit,
-                                        point = damage_packet.Point,
-                                        direction = damage_packet.Direction,
-                                        impactForce = damage_packet.ImpactForce,
-                                        sourceActor = sourceActor,
-                                        sourceWeapon = null,
-                                    };
-
-                                    targetActor.Damage(damage_info);
-                                }
-                                break;
-                            case PacketType.Death:
-                                {
-                                    Plugin.logger.LogDebug("Death packet.");
-                                    DamagePacket damage_packet = dataStream.ReadDamagePacket();
-
-                                    if (!ClientActors.ContainsKey(damage_packet.Target))
-                                        break;
-
-                                    Actor sourceActor = damage_packet.SourceActor == -1 ? null : ClientActors[damage_packet.SourceActor];
-                                    Actor targetActor = ClientActors[damage_packet.Target];
-
-                                    Plugin.logger.LogDebug($"Got death from {targetActor.name}!");
-
-                                    DamageInfo damage_info = new DamageInfo
-                                    {
-                                        type = damage_packet.Type,
-                                        healthDamage = damage_packet.HealthDamage,
-                                        balanceDamage = damage_packet.BalanceDamage,
-                                        isSplashDamage = damage_packet.IsSplashDamage,
-                                        isPiercing = damage_packet.IsPiercing,
-                                        isCriticalHit = damage_packet.IsCriticalHit,
-                                        point = damage_packet.Point,
-                                        direction = damage_packet.Direction,
-                                        impactForce = damage_packet.ImpactForce,
-                                        sourceActor = sourceActor,
-                                        sourceWeapon = null,
-                                    };
-
-                                    if (damage_packet.Silent)
-                                        targetActor.KillSilently();
-                                    else
-                                        targetActor.Kill(damage_info);
-                                }
-                                break;
-                            case PacketType.EnterSeat:
-                                {
-                                    Plugin.logger.LogDebug("Enter packet.");
-                                    var enterSeatPacket = dataStream.ReadEnterSeatPacket();
-
-                                    if (OwnedActors.Contains(enterSeatPacket.ActorId))
-                                        break;
-
-                                    if (!ClientVehicles.ContainsKey(enterSeatPacket.VehicleId))
-                                    {
-                                        Plugin.logger.LogError($"The vehicle with ID: {enterSeatPacket.VehicleId} does not exist.");
-                                        break;
-                                    }
-
-                                    var actor = ClientActors[enterSeatPacket.ActorId];
-                                    var vehicle = ClientVehicles[enterSeatPacket.VehicleId];
-
-                                    if (actor == null || vehicle == null)
-                                    {
-                                        Plugin.logger.LogError($"Invalid actor or vehicle. Actor ID: {enterSeatPacket.ActorId} Vehicle ID: {enterSeatPacket.VehicleId}");
-                                        break;
-                                    }
-
-                                    if (enterSeatPacket.SeatId < 0 || enterSeatPacket.SeatId >= vehicle.seats.Count)
-                                    {
-                                        Plugin.logger.LogError($"Attempted to enter invalid seat with index: {enterSeatPacket.SeatId}");
-                                        break;
-                                    }
-
-                                    var seat = vehicle.seats[enterSeatPacket.SeatId];
-
-                                    // TODO: Is it possible to switch into vehicles without getting out first?
-                                    if (actor.IsSeated())
-                                    {
-                                        // Same as if the actor fully left the seat.
-                                        if (actor.seat.IsDriverSeat() && IsHost)
-                                            OwnedVehicles.Add(actor.seat.vehicle.GetComponent<GuidComponent>().guid);
-
-                                        typeof(Actor).GetMethod("LeaveSeatForSwap", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(actor, new object[] { });
-                                    }
-
-                                    actor.EnterSeat(seat, true);
-                                    if (!OwnedActors.Contains(enterSeatPacket.ActorId))
-                                        (actor.controller as NetActorController).SeatResolverCooldown.Start();
-
-                                    // If an Actor that we do not own wants to take control of a vehicle,
-                                    // then let's give up ownership temporarily.
-                                    if (seat.IsDriverSeat())
-                                        OwnedVehicles.Remove(enterSeatPacket.VehicleId);
-                                }
-                                break;
-                            case PacketType.LeaveSeat:
-                                {
-                                    Plugin.logger.LogDebug("Leave packet.");
-                                    var leaveSeatPacket = dataStream.ReadLeaveSeatPacket();
-
-                                    if (OwnedActors.Contains(leaveSeatPacket.Id))
-                                        break;
-
-                                    var actor = ClientActors[leaveSeatPacket.Id];
-
-                                    if (actor == null)
-                                        break;
-
-                                    if (actor.seat == null)
-                                        break;
-
-                                    // On the converse, if a foreign Actor releases control, then let's
-                                    // take it back if we are the host.
-                                    if (actor.seat.IsDriverSeat() && IsHost)
-                                    {
-                                        OwnedVehicles.Add(actor.seat.vehicle.GetComponent<GuidComponent>().guid);
-                                    }
-
-                                    actor.LeaveSeat(false);
-                                    if (!OwnedActors.Contains(leaveSeatPacket.Id))
-                                        (actor.controller as NetActorController).SeatResolverCooldown.Start();
-                                }
-                                break;
-                            case PacketType.GameStateUpdate:
-                                {
-                                    switch (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName))
-                                    {
-                                        case BuiltInGameMode.Battle:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadBattleStatePacket();
-
-                                                var battleObj = GameModeBase.activeGameMode as BattleMode;
-
-                                                var currentBattalions = (int[])typeof(BattleMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(battleObj);
-
-                                                for (int i = 0; i < 2; i++)
-                                                {
-                                                    if (currentBattalions[i] > gameUpdatePacket.RemainingBattalions[i])
-                                                        typeof(BattleMode).GetMethod("OnNoTicketsRemaining", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(battleObj, new object[] { i });
-                                                }
-
-                                                typeof(BattleMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(battleObj, gameUpdatePacket.RemainingBattalions);
-                                                typeof(BattleMode).GetField("tickets", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(battleObj, gameUpdatePacket.Tickets);
-
-                                                for (int i = 0; i < 2; i++)
-                                                {
-                                                    if (gameUpdatePacket.RemainingBattalions[i] != 0)
-                                                        typeof(BattleMode).GetMethod("UpdateTicketLabel", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(battleObj, new object[] { i });
-                                                }
-
-                                                for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
-                                                {
-                                                    if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
-                                                        ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
-                                                }
-                                            }
-                                            break;
-                                        case BuiltInGameMode.Domination:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadDominationStatePacket();
-
-                                                var dominationObj = GameModeBase.activeGameMode as DominationMode;
-
-                                                var currentBattalions = (int[])typeof(DominationMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dominationObj);
-
-                                                for (int i = 0; i < 2; i++)
-                                                {
-                                                    if (currentBattalions[i] > gameUpdatePacket.RemainingBattalions[i])
-                                                    {
-                                                        EndDominationRoundPatch.CanEndRound = true;
-                                                        typeof(DominationMode).GetMethod("EndDominationRound", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(dominationObj, new object[] { 1 - i });
-                                                        EndDominationRoundPatch.CanEndRound = false;
-                                                    }
-                                                }
-
-                                                typeof(DominationMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, gameUpdatePacket.RemainingBattalions);
-                                                typeof(DominationMode).GetField("dominationRatio", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, gameUpdatePacket.DominationRatio);
-
-                                                for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
-                                                {
-                                                    if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
-                                                        ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
-                                                }
-
-                                                var spawns = new CapturePoint[gameUpdatePacket.ActiveFlagSet.Length];
-                                                for (int i = 0; i < gameUpdatePacket.ActiveFlagSet.Length; i++)
-                                                {
-                                                    spawns[i] = ActorManager.instance.spawnPoints[gameUpdatePacket.ActiveFlagSet[i]] as CapturePoint;
-                                                }
-
-                                                var flagSet = new DominationMode.FlagSet(spawns);
-                                                typeof(DominationMode).GetField("activeFlagSet", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, flagSet);
-
-                                                var startDominationAction = (TimedAction)typeof(DominationMode).GetField("startDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dominationObj);
-
-                                                if (gameUpdatePacket.TimeToStart > 0 && startDominationAction.Remaining() != gameUpdatePacket.TimeToStart)
-                                                {
-                                                    startDominationAction.StartLifetime(gameUpdatePacket.TimeToStart);
-                                                    typeof(DominationMode).GetField("startDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, startDominationAction);
-                                                }
-                                            }
-                                            break;
-                                        case BuiltInGameMode.PointMatch:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadPointMatchStatePacket();
-
-                                                var pointMatchObj = GameModeBase.activeGameMode as PointMatch;
-
-                                                typeof(PointMatch).GetField("blueScore", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pointMatchObj, gameUpdatePacket.BlueScore);
-                                                typeof(PointMatch).GetField("redScore", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pointMatchObj, gameUpdatePacket.RedScore);
-
-                                                for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
-                                                {
-                                                    if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
-                                                        ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
-                                                }
-
-                                                typeof(PointMatch).GetMethod("AddScore", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pointMatchObj, new object[] { 0, 0 });
-                                            }
-                                            break;
-                                        case BuiltInGameMode.Skirmish:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadSkirmishStatePacket();
-
-                                                var skirmishObj = GameModeBase.activeGameMode as SkirmishMode;
-
-                                                for (int i = 0; i < 2; i++)
-                                                {
-                                                    if (gameUpdatePacket.SpawningReinforcements[i])
-                                                    {
-                                                        SkirmishWavePatch.CanSpawnWave = true;
-                                                        typeof(SkirmishMode).GetMethod("SpawnReinforcementWave", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(skirmishObj, new object[] { i });
-                                                        SkirmishWavePatch.CanSpawnWave = false;
-                                                    }
-                                                }
-
-                                                typeof(SkirmishMode).GetField("domination", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, gameUpdatePacket.Domination);
-                                                typeof(SkirmishMode).GetField("reinforcementWavesRemaining", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, gameUpdatePacket.WavesRemaining);
-
-                                                for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
-                                                {
-                                                    if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
-                                                        ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
-                                                }
-
-                                                var lockDominationAction = (TimedAction)typeof(SkirmishMode).GetField("lockDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(skirmishObj);
-
-                                                if (gameUpdatePacket.TimeToDominate > 0 && lockDominationAction.Remaining() != gameUpdatePacket.TimeToDominate)
-                                                {
-                                                    lockDominationAction.StartLifetime(gameUpdatePacket.TimeToDominate);
-                                                    typeof(SkirmishMode).GetField("lockDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, lockDominationAction);
-                                                }
-                                            }
-                                            break;
-                                        case BuiltInGameMode.SpecOps:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadSpecOpsStatePacket();
-
-                                                var specOpsObj = GameModeBase.activeGameMode as SpecOpsMode;
-
-                                                for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
-                                                {
-                                                    if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
-                                                        ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
-                                                }
-
-                                                if (specOpsObj.activeScenarios == null)
-                                                {
-                                                    specOpsObj.activeScenarios = new List<SpecOpsScenario>();
-                                                    specOpsObj.activePatrols = new List<SpecOpsPatrol>();
-                                                    specOpsObj.activeObjectives = new List<SpecOpsObjective>();
-                                                    specOpsObj.scenarioAtSpawn = new Dictionary<SpawnPoint, SpecOpsScenario>();
-
-                                                    var ActivateScenario = typeof(SpecOpsMode).GetMethod("ActivateScenario", BindingFlags.Instance | BindingFlags.NonPublic);
-
-                                                    foreach (var scenario in gameUpdatePacket.Scenarios)
-                                                    {
-                                                        SpecOpsScenario actualScenario;
-
-                                                        if (scenario is AssassinateScenarioPacket)
-                                                        {
-                                                            var newScenario = new AssassinateScenario();
-                                                            actualScenario = newScenario;
-                                                        }
-                                                        else if (scenario is ClearScenarioPacket)
-                                                        {
-                                                            var newScenario = new ClearScenario();
-                                                            actualScenario = newScenario;
-                                                        }
-                                                        else if (scenario is DestroyScenarioPacket)
-                                                        {
-                                                            var newScenario = new DestroyScenario();
-                                                            typeof(DestroyScenario).GetField("targetVehicle", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, ClientVehicles[(scenario as DestroyScenarioPacket).TargetVehicle]);
-                                                            actualScenario = newScenario;
-                                                        }
-                                                        else
-                                                        {
-                                                            var newScenario = new SabotageScenario();
-                                                            var targets = new List<Destructible>();
-                                                            foreach (var id in (scenario as SabotageScenarioPacket).Targets)
-                                                            {
-                                                                targets.Add(ClientDestructibles[id].GetComponentInChildren<Destructible>());
-                                                            }
-                                                            typeof(SabotageScenario).GetField("targets", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, targets);
-                                                            typeof(SabotageScenario).GetField("targetsToDestroy", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, targets.Count - 2);
-                                                            actualScenario = newScenario;
-                                                        }
-
-                                                        var spawn = ActorManager.instance.spawnPoints[scenario.Spawn];
-
-                                                        actualScenario.actors = new List<Actor>(scenario.Actors.Count);
-                                                        foreach (var actor in scenario.Actors)
-                                                        {
-                                                            actualScenario.actors.Add(ClientActors[actor]);
-                                                        }
-                                                        Order order = new Order(Order.OrderType.PatrolBase, spawn, spawn, enabled: true);
-                                                        actualScenario.squad = new Squad(actualScenario.actors, spawn, order, null, 0f)
-                                                        {
-                                                            allowRequestNewOrders = false
-                                                        };
-                                                        actualScenario.squad.SetNotAlert(limitSpeed: true);
-
-                                                        typeof(SpecOpsMode).GetMethod("ActivateScenario", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(specOpsObj, new object[] { actualScenario, spawn });
-                                                    }
-                                                    ObjectiveUi.SortEntries();
-
-                                                    //typeof(SpecOpsMode).GetField("gameIsRunning", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(specOpsObj, gameUpdatePacket.GameIsRunning);
-                                                }
-
-                                                if (specOpsObj.attackerSpawnPosition == default)
-                                                {
-                                                    typeof(SpecOpsMode).GetMethod("InitializeAttackerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(specOpsObj, new object[] { gameUpdatePacket.AttackerSpawn });
-                                                }
-
-                                                if (specOpsObj.attackerSquad == null && FpsActorController.instance.playerSquad != null)
-                                                {
-                                                    var attackers = new List<Actor>
-                                                    {
-                                                        FpsActorController.instance.actor
-                                                    };
-                                                    foreach (var actor in ClientActors.Values)
-                                                    {
-                                                        if (actor != FpsActorController.instance.actor && actor.team == FpsActorController.instance.actor.team)
-                                                        {
-                                                            attackers.Add(actor);
-                                                            FpsActorController.instance.playerSquad.AddMember(actor.controller);
-                                                        }
-                                                    }
-                                                    specOpsObj.attackerActors = attackers.ToArray();
-                                                    specOpsObj.attackerSquad = FpsActorController.instance.playerSquad;
-                                                }
-                                            }
-                                            break;
-                                        case BuiltInGameMode.Haunted:
-                                            {
-                                                var gameUpdatePacket = dataStream.ReadHauntedStatePacket();
-
-                                                var hauntedObj = GameModeBase.activeGameMode as SpookOpsMode;
-
-                                                typeof(SpookOpsMode).GetField("skeletonCountModifier", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.SkeletonCountModifier);
-
-                                                typeof(SpookOpsMode).GetField("currentPhase", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.CurrentPhase);
-
-                                                var newSpawn = ActorManager.instance.spawnPoints[gameUpdatePacket.CurrentSpawnPoint];
-                                                var currentSpawn = (SpawnPoint)typeof(SpookOpsMode).GetField("currentSpawnPoint", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj);
-
-                                                if (currentSpawn != newSpawn)
-                                                {
-                                                    var PreparePhase = typeof(SpookOpsMode).GetMethod("PreparePhase", BindingFlags.Instance | BindingFlags.NonPublic);
-                                                    var WAVE_SKELETON_COUNT = (int[])typeof(SpookOpsMode).GetField("WAVE_SKELETON_COUNT", BindingFlags.Static | BindingFlags.NonPublic).GetValue(hauntedObj);
-                                                    var WAVE_SKELETON_TICKETS = (int[])typeof(SpookOpsMode).GetField("WAVE_SKELETON_TICKETS", BindingFlags.Static | BindingFlags.NonPublic).GetValue(hauntedObj);
-
-                                                    PreparePhase.Invoke(hauntedObj, new object[] { newSpawn, WAVE_SKELETON_COUNT[gameUpdatePacket.CurrentPhase], WAVE_SKELETON_TICKETS[gameUpdatePacket.CurrentPhase] });
-                                                }
-
-                                                typeof(SpookOpsMode).GetField("killCount", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.KillCount);
-                                                if (gameUpdatePacket.PhaseEnded && !(bool)typeof(SpookOpsMode).GetField("phaseEnded", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj))
-                                                {
-                                                    typeof(SpookOpsMode).GetMethod("EndPhase", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
-                                                }
-                                                else
-                                                {
-                                                    typeof(SpookOpsMode).GetMethod("UpdateUi", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
-                                                }
-
-                                                if (!gameUpdatePacket.AwaitingNextPhase && (bool)typeof(SpookOpsMode).GetField("awaitingNextPhase", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj))
-                                                {
-                                                    StartPhasePatch.CanPerform = true;
-                                                    typeof(SpookOpsMode).GetMethod("StartPhase", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
-                                                    StartPhasePatch.CanPerform = false;
-                                                }
-
-                                                var newPlayerSpawn = ActorManager.instance.spawnPoints[gameUpdatePacket.PlayerSpawn];
-                                                var playerSpawn = (SpawnPoint)typeof(SpookOpsMode).GetField("playerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj);
-
-                                                if (playerSpawn != newPlayerSpawn)
-                                                {
-                                                    typeof(SpookOpsMode).GetField("playerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, newPlayerSpawn);
-                                                    FpsActorController.instance.actor.SpawnAt(newPlayerSpawn.GetSpawnPosition(), Quaternion.identity);
-                                                }
-
-                                                HauntedActorDiedPatch.CheckLoseCondition();
-                                            }
-                                            break;
-                                        default:
-                                            Plugin.logger.LogError("Got game mode update for unsupported type?");
-                                            break;
-                                    }
-                                }
-                                break;
-                            case PacketType.SpecOpsFlare:
-                                {
-                                    var flarePacket = dataStream.ReadFireFlarePacket();
-
-                                    if (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName)
-                                        != BuiltInGameMode.SpecOps)
-                                    {
-                                        Plugin.logger.LogError("Attempted to fire flare while not in spec ops.");
-                                        break;
-                                    }
-
-                                    var actor = ClientActors[flarePacket.Actor];
-                                    var spawn = ActorManager.instance.spawnPoints[flarePacket.Spawn];
-
-                                    var specOpsObj = GameModeBase.activeGameMode as SpecOpsMode;
-                                    specOpsObj.FireFlare(actor, spawn);
-                                }
-                                break;
-                            case PacketType.SpecOpsSequence:
-                                {
-                                    var sequencePacket = dataStream.ReadSpecOpsSequencePacket();
-
-                                    switch (sequencePacket.Sequence)
-                                    {
-                                        case SpecOpsSequencePacket.SequenceType.ExfiltrationVictory:
-                                            ExfiltrationVictorySequencePatch.CanPerform = true;
-                                            StartCoroutine(typeof(SpecOpsMode).GetMethod("ExfiltrationVictorySequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
-                                            ExfiltrationVictorySequencePatch.CanPerform = false;
-                                            break;
-                                        case SpecOpsSequencePacket.SequenceType.StealthVictory:
-                                            StealthVictorySequencePatch.CanPerform = true;
-                                            StartCoroutine(typeof(SpecOpsMode).GetMethod("StealthVictorySequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
-                                            StealthVictorySequencePatch.CanPerform = false;
-                                            break;
-                                        case SpecOpsSequencePacket.SequenceType.Defeat:
-                                            DefeatSequencePatch.CanPerform = true;
-                                            StartCoroutine(typeof(SpecOpsMode).GetMethod("DefeatSequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
-                                            DefeatSequencePatch.CanPerform = false;
-                                            break;
-                                    }
-                                }
-                                break;
-                            case PacketType.SpecOpsDialog:
-                                {
-                                    var dialogPacket = dataStream.ReadSpecOpsDialogPacket();
-
-                                    if (dialogPacket.Hide)
-                                        IngameDialog.Hide();
-                                    else
-                                        IngameDialog.PrintActorText(dialogPacket.ActorPose, dialogPacket.Text, dialogPacket.OverrideName);
-                                }
-                                break;
-                            case PacketType.SpawnProjectile:
-                                {
-                                    var spawnPacket = dataStream.ReadSpawnProjectilePacket();
-
-                                    if (OwnedActors.Contains(spawnPacket.SourceId))
-                                        break;
-
-                                    var actor = spawnPacket.SourceId == -1 ? null : ClientActors[spawnPacket.SourceId];
-
-                                    var tag = new Tuple<int, ulong>(spawnPacket.NameHash, spawnPacket.Mod);
-
-                                    if (!PrefabCache.ContainsKey(tag))
-                                    {
-                                        Plugin.logger.LogError($"Cannot find projectile prefab with this tagging.");
-                                        continue;
-                                    }
-
-                                    var prefab = PrefabCache[tag];
-                                    var projectile = ProjectilePoolManager.InstantiateProjectile(prefab, spawnPacket.Position, spawnPacket.Rotation);
-
-                                    projectile.killCredit = actor;
-                                    projectile.sourceWeapon = null;
-                                    projectile.performInfantryInitialMuzzleTravel = spawnPacket.performInfantryInitialMuzzleTravel;
-                                    projectile.initialMuzzleTravelDistance = spawnPacket.initialMuzzleTravelDistance;
-
-                                    // Save the old configuration for when the object is pooled.
-                                    ReleaseProjectilePatch.ConfigCache[projectile] = new ReleaseProjectilePatch.Config
-                                    {
-                                        damage = projectile.configuration.damage,
-                                        balanceDamage = projectile.configuration.balanceDamage,
-                                        autoAssignArmorDamage = projectile.autoAssignArmorDamage,
-                                        armorDamage = projectile.armorDamage,
-                                    };
-
-                                    // Disable any form of damage from this projectile.
-                                    projectile.configuration.damage = 0f;
-                                    projectile.configuration.balanceDamage = 0f;
-                                    projectile.autoAssignArmorDamage = false;
-                                    projectile.armorDamage = Vehicle.ArmorRating.SmallArms;
-
-                                    if (projectile.gameObject.TryGetComponent(out GuidComponent guid))
-                                        guid.guid = spawnPacket.ProjectileId;
-                                    else
-                                        projectile.gameObject.AddComponent<GuidComponent>().guid = spawnPacket.ProjectileId;
-
-                                    ClientProjectiles[spawnPacket.ProjectileId] = projectile;
-                                    OwnedProjectiles.Remove(spawnPacket.ProjectileId);
-
-                                    projectile.StartTravelling();
-                                }
-                                break;
-                            case PacketType.UpdateProjectile:
-                                {
-                                    var bulkProjectilePacket = dataStream.ReadBulkProjectileUpdate();
-
-                                    if (bulkProjectilePacket.Updates == null)
-                                        break;
-
-                                    foreach (UpdateProjectilePacket projectilePacket in bulkProjectilePacket.Updates)
-                                    {
-                                        if (OwnedProjectiles.Contains(projectilePacket.Id))
-                                            continue;
-
-                                        if (!ClientProjectiles.ContainsKey(projectilePacket.Id))
-                                            continue;
-
-                                        Projectile projectile = ClientProjectiles[projectilePacket.Id];
-
-                                        if (projectile == null)
-                                            continue;
-
-                                        projectile.transform.position = projectilePacket.Position;
-                                        projectile.velocity = projectilePacket.Velocity;
-                                        projectile.enabled = projectilePacket.Enabled;
-                                    }
-                                }
-                                break;
-                            case PacketType.Explode:
-                                {
-                                    var explodePacket = dataStream.ReadExplodeProjectilePacket();
-
-                                    if (OwnedProjectiles.Contains(explodePacket.Id))
-                                        continue;
-
-                                    if (!ClientProjectiles.ContainsKey(explodePacket.Id))
-                                        continue;
-
-                                    Projectile projectile = ClientProjectiles[explodePacket.Id];
-
-                                    if (projectile == null)
-                                        continue;
-
-                                    // RemoteDetonatedProjectiles don't explode like normal projectiles.
-                                    if (projectile.GetType() == typeof(RemoteDetonatedProjectile))
-                                    {
-                                        Plugin.logger.LogDebug($"Detonate.");
-                                        (projectile as RemoteDetonatedProjectile).Detonate();
-                                    }
-                                    else
-                                    {
-                                        var Explode = projectile.GetType().GetMethod("Explode", BindingFlags.Instance | BindingFlags.NonPublic);
-                                        // This shouldn't ever not exist, since we send only for ExplodingProjectiles.
-                                        if (Explode != null)
-                                        {
-                                            var up = -projectile.transform.forward;
-
-                                            if (projectile.velocity != Vector3.zero &&
-                                                projectile.ProjectileRaycast(new Ray(projectile.transform.position, projectile.velocity.normalized),
-                                                out var hitInfo,
-                                                Mathf.Infinity,
-                                                (int)projectile.GetType().GetField("hitMask", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(projectile)))
-                                            {
-                                                up = hitInfo.normal;
-                                            }
-
-                                            Explode.Invoke(projectile, new object[] { projectile.transform.position, up });
-                                        }
-                                    }
-                                }
-                                break;
-                            case PacketType.Chat:
-                                {
-                                    var chatPacket = dataStream.ReadChatPacket();
-
-                                    Plugin.logger.LogInfo($"Interal Message: {chatPacket.Message}");
-                                }
-                                break;
-                            case PacketType.Voip:
-                                {
-                                    var voicePacket = dataStream.ReadVoicePacket();
-
-                                    int bufferSize = 22050;
-                                    byte[] voiceBuffer = null;
-                                    EVoiceResult res = EVoiceResult.k_EVoiceResultNoData;
-                                    uint nBytesWritten = 0;
-                                    do
-                                    {
-                                        bufferSize *= 2;
-                                        voiceBuffer = new byte[bufferSize];
-                                        res = SteamUser.DecompressVoice(voicePacket.Voice, (uint)voicePacket.Voice.Length, voiceBuffer, (uint)voiceBuffer.Length, out nBytesWritten, 11025);
-                                    } while (res == EVoiceResult.k_EVoiceResultBufferTooSmall);
-
-                                    if (res != EVoiceResult.k_EVoiceResultOK)
-                                    {
-                                        Plugin.logger.LogError($"Failed to decompress voice. Reason: {res}");
-                                        break;
-                                    }
-
-                                    if (nBytesWritten == 0)
-                                        break;
-                                    var decodedData = new float[nBytesWritten / 2];
-                                    for (int i = 0; i < decodedData.Length; i++)
-                                    {
-                                        float value = BitConverter.ToInt16(voiceBuffer, i * 2);
-                                        decodedData[i] = value * 15f / short.MaxValue;
-                                    }
-
-                                    var state = PlayVoiceQueue[voicePacket.Id];
-
-                                    if (state == null)
-                                        break;
-
-                                    state.VoiceQueue.Add(decodedData);
-                                }
-                                break;
-                            case PacketType.VehicleDamage:
-                                {
-                                    Plugin.logger.LogDebug("Vehicle damage packet.");
-                                    DamagePacket damage_packet = dataStream.ReadDamagePacket();
-
-                                    if (!ClientVehicles.ContainsKey(damage_packet.Target))
-                                        break;
-
-                                    Actor sourceActor = damage_packet.SourceActor == -1 ? null : ClientActors[damage_packet.SourceActor];
-                                    Vehicle targetVehicle = ClientVehicles[damage_packet.Target];
-
-                                    Plugin.logger.LogDebug($"Got vehicle damage from {targetVehicle.name}!");
-
-                                    DamageInfo damage_info = new DamageInfo
-                                    {
-                                        type = damage_packet.Type,
-                                        healthDamage = damage_packet.HealthDamage,
-                                        balanceDamage = damage_packet.BalanceDamage,
-                                        isSplashDamage = damage_packet.IsSplashDamage,
-                                        isPiercing = damage_packet.IsPiercing,
-                                        isCriticalHit = damage_packet.IsCriticalHit,
-                                        point = damage_packet.Point,
-                                        direction = damage_packet.Direction,
-                                        impactForce = damage_packet.ImpactForce,
-                                        sourceActor = sourceActor,
-                                        sourceWeapon = null,
-                                    };
-
-                                    targetVehicle.Damage(damage_info);
-                                }
-                                break;
-                            case PacketType.KickAnimation:
-                                {
-                                    Plugin.logger.LogDebug("Kick Animation Packet");
-                                    var kickPacket = dataStream.ReadKickAnimationPacket();
-
-                                    var actor = ClientActors[kickPacket.Id];
-
-                                    if (actor == null)
-                                        break;
-
-                                    Plugin.logger.LogDebug($"Receiving Kick Animation Packet from: {actor.name}");
-
-                                    StartCoroutine(KickAnimation.PerformKick(actor));
-                                }
-                                break;
-                            case PacketType.UpdateDestructible:
-                                {
-                                    var bulkDestructiblePacket = dataStream.ReadBulkDestructiblePacket();
-
-                                    if (bulkDestructiblePacket.Updates == null)
-                                        break;
-
-                                    foreach (DestructiblePacket destructiblePacket in bulkDestructiblePacket.Updates)
-                                    {
-                                        if (!ClientDestructibles.ContainsKey(destructiblePacket.Id))
-                                        {
-                                            if (!destructiblePacket.FullUpdate)
-                                                continue;
-
-                                            var tag = new Tuple<int, ulong>(destructiblePacket.NameHash, destructiblePacket.Mod);
-
-                                            if (!PrefabCache.ContainsKey(tag))
-                                            {
-                                                Plugin.logger.LogError($"Cannot find destructible prefab with this tagging.");
-                                                continue;
-                                            }
-
-                                            var prefab = PrefabCache[tag];
-                                            var newRoot = Instantiate(prefab, destructiblePacket.Position, destructiblePacket.Rotation);
-                                            newRoot.AddComponent<GuidComponent>().guid = destructiblePacket.Id;
-
-                                            ClientDestructibles.Add(destructiblePacket.Id, newRoot);
-                                        }
-
-                                        var root = ClientDestructibles[destructiblePacket.Id];
-
-                                        if (root == null)
-                                            continue;
-
-                                        if (destructiblePacket.FullUpdate)
-                                        {
-                                            root.transform.position = destructiblePacket.Position;
-                                            root.transform.rotation = destructiblePacket.Rotation;
-                                        }
-
-
-                                        var destructibles = DestructiblePacket.GetDestructibles(root);
-                                        for (int i = 0; i < destructibles.Length; i++)
-                                        {
-                                            var destructible = destructibles[i];
-
-                                            if (!destructible.isDead && destructiblePacket.States[i])
-                                            {
-                                                destructible.Shatter(null);
-                                            }
-
-                                        }
-                                    }
-                                }
-                                break;
-                            case PacketType.DestroyDestructible:
-                                {
-                                    var destroyPacket = dataStream.ReadDestructibleDiePacket();
-
-                                    var root = ClientDestructibles[destroyPacket.Id];
-                                    var destructible = DestructiblePacket.GetDestructibles(root)[destroyPacket.Index];
-
-                                    if (destructible == null || destructible.isDead)
-                                        break;
-                                    //reflection only
-                                    try { Traverse.Create(destructible).Method("Die", new DamageInfo()).GetValue(); } finally { }
-                                }
-                                break;
-                            case PacketType.ChatCommand:
-                                {
-                                    var commandPacket = dataStream.ReadChatCommandPacket();
-
-                                    var actor = ClientActors.ContainsKey(commandPacket.Id) ? ClientActors[commandPacket.Id] : null;
-                                    bool inLobby = LobbySystem.instance.InLobby;
-
-                                    ChatManager.instance.ProcessCommand(commandPacket.Command, commandPacket.SteamID, false, actor);
-                                }
-                                break;
-                            case PacketType.Countermeasures:
-                                {
-                                    var countermeasuresPacket = dataStream.ReadCountermeasuresPacket();
-
-                                    if (!ClientVehicles.ContainsKey(countermeasuresPacket.VehicleId))
-                                        break;
-
-                                    Vehicle targetVehicle = ClientVehicles[countermeasuresPacket.VehicleId];
-                                    if (targetVehicle == null)
-                                        break;
-
-                                    typeof(Vehicle).GetMethod("PopCountermeasures", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(targetVehicle, null);
-                                }
-                                break;
-                            case PacketType.RemoveActor:
-                                {
-                                    var removeActorPacket = dataStream.ReadRemoveActorPacket();
-
-                                    if (!ClientActors.ContainsKey(removeActorPacket.Id) || OwnedActors.Contains(removeActorPacket.Id))
-                                        break;
-
-                                    Actor actor = ClientActors[removeActorPacket.Id];
-                                    if (actor == null)
-                                        break;
-
-                                    // Assume ownership so that we are allowed to kill the actor,
-                                    // then release it so we don't try and send updates.
-                                    OwnedActors.Add(removeActorPacket.Id);
-                                    DestroyActor(actor);
-                                    OwnedActors.Remove(removeActorPacket.Id);
-                                }
-                                break;
-                            case PacketType.StartDetection:
-                                {
-                                    var startDetectionPacket = dataStream.ReadStartDetectionPacket();
-
-                                    if (!ClientActors.ContainsKey(startDetectionPacket.Actor) || OwnedActors.Contains(startDetectionPacket.Actor))
-                                        break;
-
-                                    Actor actor = ClientActors[startDetectionPacket.Actor];
-                                    if (actor == null)
-                                        break;
-
-                                    var controller = (AiActorController)actor.controller;
-                                    controller.targetDetectionProgress = 0f;
-                                    typeof(DetectionUi).GetMethod("StartDetection", BindingFlags.Static | BindingFlags.Public).Invoke(null, new object[] { controller });
-                                }
-                                break;
-                            case PacketType.Trigger:
-                                {
-                                    var triggerPacket = dataStream.ReadTriggerPacket();
-                                    Plugin.logger.LogDebug($"Receiving Trigger Packet with ID: {triggerPacket.Id}");
-                                    List<TriggerBaseComponent> baseComponents = FindObjectsOfType<TriggerBaseComponent>().ToList();
-                                    List<TriggerReceiver> baseReceivers = FindObjectsOfType<TriggerReceiver>().ToList();
-                                    Plugin.logger.LogDebug(baseComponents.Count);
-                                    TriggerBaseComponent source = null;
-                                    foreach (TriggerBaseComponent component in baseComponents)
-                                    {
-                                        if (TriggerReceivePatch.GetTriggerComponentHash(component) == triggerPacket.SourceId)
-                                        {
-                                            source = component;
-                                            break;
-                                        }
-                                    }
-                                    if (source == null)
-                                    {
-                                        Plugin.logger.LogWarning($"Failed to find source for trigger packet! packetID: {triggerPacket.Id}, sourceId: {triggerPacket.SourceId}");
-                                        return;
-                                    }
-                                    TriggerReceiver targetReceiver = null;
-                                    foreach (TriggerReceiver receiver in baseReceivers)
-                                    {
-                                        if (TriggerReceivePatch.GetTriggerComponentHash(receiver) == triggerPacket.Id)
-                                        {
-                                            targetReceiver = receiver;
-                                            break;
-                                        }
-                                    }
-                                    if (targetReceiver == null)
-                                    {
-                                        Plugin.logger.LogWarning($"Failed to find target receiver for trigger packet!! : {triggerPacket.Id}");
-                                        return;
-                                    }
-
-                                    TriggerSignal signal = new TriggerSignal(source);
-                                    signal.context.actor = triggerPacket.ActorId != -1 ? ClientActors[triggerPacket.ActorId] : null;
-                                    signal.context.vehicle = triggerPacket.VehicleId != -1 ? ClientVehicles[triggerPacket.VehicleId] : null;
-                                    try
-                                    {
-                                        targetReceiver.ReceiveSignal(signal);
-                                    }
-                                    catch (Exception e)
-                                    {
-                                        Plugin.logger.LogWarning($"Something went wrong with trigger packets somewhere: {e}");
-                                    }
-                                }
-                                break;
-                            default:
-                                RSPatch.RSPatch.FixedUpdate(packet, dataStream);
-                                break;
-                        }
-                    }
-
-                    // SR7, pls update Steamworks.NET.
-                    SteamAPI_SteamNetworkingMessage_t_Release.Invoke(null, new object[] { msg_ptr[msg_index] });
-                }
+                Profiler.Begin(Profiler.Section.Receive);
+                ReceivePackets();
+                Profiler.End(Profiler.Section.Receive);
             }
 
             // The "server" acts as a P2P relay station.
             if (IsHost)
             {
-                var msg_ptr = new IntPtr[PACKET_SLACK];
-                int msg_count = SteamNetworkingSockets.ReceiveMessagesOnPollGroup(PollGroup, msg_ptr, PACKET_SLACK);
+                Profiler.Begin(Profiler.Section.Relay);
+                RelayPackets();
+                Profiler.End(Profiler.Section.Relay);
+            }
 
-                for (int msg_index = 0; msg_index < msg_count; msg_index++)
+            if (IsClient && MainSendTick.TrueDone())
+            {
+                MainSendTick.Start();
+
+                // One of these failing should not take the others down with it.
+                TrySend(Profiler.Section.SendActors, SendActorStates);
+                TrySend(Profiler.Section.SendVehicles, SendVehicleStates);
+                TrySend(Profiler.Section.SendProjectiles, SendProjectileUpdates);
+                TrySend(Profiler.Section.SendDestructibles, SendDestructibleUpdates);
+                TrySend(Profiler.Section.SendGameState, SendGameState);
+            }
+        }
+
+        private void TrySend(Profiler.Section section, Action send)
+        {
+            Profiler.Begin(section);
+            try
+            {
+                send();
+            }
+            catch (Exception e)
+            {
+                LogErrorThrottled($"send {section}", $"Failed to send an update ({section}): {e}");
+            }
+            finally
+            {
+                Profiler.End(section);
+            }
+        }
+
+        private readonly Dictionary<string, float> nextErrorLogTime = new Dictionary<string, float>();
+
+        /// <summary>
+        /// Log an error that could otherwise repeat every frame at most once every few seconds.
+        /// </summary>
+        private void LogErrorThrottled(string key, string message)
+        {
+            if (nextErrorLogTime.TryGetValue(key, out float next) && Time.unscaledTime < next)
+                return;
+
+            nextErrorLogTime[key] = Time.unscaledTime + 5f;
+            Plugin.logger.LogError(message);
+        }
+
+        private readonly IntPtr[] messagePointers = new IntPtr[PACKET_SLACK];
+
+        private void ReceivePackets()
+        {
+            voiceCount = 0;
+
+            int count = SteamNetworkingSockets.ReceiveMessagesOnConnection(C2SConnection, messagePointers, PACKET_SLACK);
+
+            for (int i = 0; i < count; i++)
+            {
+                Packet packet = null;
+                try
                 {
-                    var msg = Marshal.PtrToStructure<SteamNetworkingMessage_t>(msg_ptr[msg_index]);
+                    // A previous packet could have ended the match. The rest still has to be released.
+                    if (!IsClient)
+                        continue;
+
+                    packet = ReadMessage(messagePointers[i], out int size);
+
+                    if (packet.sender == OwnGUID)
+                        continue;
+
+                    _total++;
+                    Profiler.CountPacketIn(packet.Id, size);
+
+                    if (IsOutdated(packet))
+                        continue;
+
+                    using var dataStream = new ProtocolReader(PacketCodec.OpenData(packet));
+                    HandlePacket(packet, dataStream);
+                }
+                catch (Exception e)
+                {
+                    // One bad packet should not cost us the rest of them.
+                    LogErrorThrottled($"receive {packet?.Id}", $"Failed to handle a packet of type {packet?.Id}: {e}");
+                }
+                finally
+                {
+                    SteamNetworkingMessage_t.Release(messagePointers[i]);
+                }
+            }
+        }
+
+        private static unsafe Packet ReadMessage(IntPtr messagePointer, out int size)
+        {
+            var msg = Marshal.PtrToStructure<SteamNetworkingMessage_t>(messagePointer);
+            size = msg.m_cbSize;
+
+            using var stream = new UnmanagedMemoryStream((byte*)msg.m_pData.ToPointer(), msg.m_cbSize);
+            using var reader = new ProtocolReader(stream);
+            return reader.ReadPacket();
+        }
+
+        /// <summary>
+        /// The newest actor and vehicle updates of each player.
+        /// </summary>
+        private readonly Dictionary<Guid, int> newestActorSequence = new Dictionary<Guid, int>();
+        private readonly Dictionary<Guid, int> newestVehicleSequence = new Dictionary<Guid, int>();
+
+        /// <summary>
+        /// Unreliable updates can be overtaken by newer ones. Going back to an old state could for
+        /// example revive a dead vehicle for a moment.
+        /// </summary>
+        private bool IsOutdated(Packet packet)
+        {
+            Dictionary<Guid, int> newest;
+            switch (packet.Id)
+            {
+                // Both of these carry the flags of an actor.
+                case PacketType.ActorUpdate:
+                case PacketType.ActorFlags:
+                    newest = newestActorSequence;
+                    break;
+                case PacketType.VehicleUpdate:
+                    newest = newestVehicleSequence;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (newest.TryGetValue(packet.sender, out int sequence) && packet.Sequence < sequence)
+                return true;
+
+            newest[packet.sender] = packet.Sequence;
+            return false;
+        }
+
+        /// <summary>
+        /// Updates that are replaced by a newer one a moment later. Resending a lost one would only
+        /// hold up everything that comes after it.
+        /// </summary>
+        private static bool IsReplaceable(PacketType type)
+        {
+            return type == PacketType.ActorUpdate || type == PacketType.VehicleUpdate || type == PacketType.Voip;
+        }
+
+        private unsafe void RelayPackets()
+        {
+            int count = SteamNetworkingSockets.ReceiveMessagesOnPollGroup(PollGroup, messagePointers, PACKET_SLACK);
+
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    if (!IsHost)
+                        continue;
+
+                    var msg = Marshal.PtrToStructure<SteamNetworkingMessage_t>(messagePointers[i]);
+
+                    // We do a really quick read of the packet data.
+                    using var stream = new UnmanagedMemoryStream((byte*)msg.m_pData.ToPointer(), msg.m_cbSize);
+                    using var reader = new ProtocolReader(stream);
+                    var type = (PacketType)reader.ReadInt32();
 
                     if (!ConnectionGuidMap.ContainsKey(msg.m_conn))
                     {
-                        // We do a really quick read of the packet data.
-                        unsafe
-                        {
-                            using var memoryStream = new UnmanagedMemoryStream((byte*)msg.m_pData.ToPointer(), msg.m_cbSize);
-                            using var reader = new ProtocolReader(memoryStream);
-                            reader.ReadInt32();
-                            var guid = new Guid(reader.ReadBytes(16));
-                            ConnectionGuidMap[msg.m_conn] = guid;
-                        }
+                        ConnectionGuidMap[msg.m_conn] = new Guid(reader.ReadBytes(16));
+                        nextFullDestructibleUpdate = 0f;
                     }
 
-                    for (int i = ServerConnections.Count - 1; i >= 0; i--)
+                    bool replaceable = IsReplaceable(type);
+                    int flags = type == PacketType.Voip ? Constants.k_nSteamNetworkingSend_UnreliableNoDelay
+                              : replaceable ? Constants.k_nSteamNetworkingSend_Unreliable
+                              : Constants.k_nSteamNetworkingSend_Reliable;
+
+                    for (int c = ServerConnections.Count - 1; c >= 0; c--)
                     {
-                        var connection = ServerConnections[i];
+                        var connection = ServerConnections[c];
 
                         if (connection == msg.m_conn)
                             continue;
 
-                        var res = SteamNetworkingSockets.SendMessageToConnection(connection, msg.m_pData, (uint)msg.m_cbSize, Constants.k_nSteamNetworkingSend_Reliable, out long msg_num);
+                        var res = SteamNetworkingSockets.SendMessageToConnection(connection, msg.m_pData, (uint)msg.m_cbSize, flags, out long _);
+                        Profiler.CountRelayed(msg.m_cbSize);
 
-                        if (res != EResult.k_EResultOK)
-                        {
-                            Plugin.logger.LogError($"Failed connection {connection.m_HSteamNetConnection} by {res}, removed now");
-                            ServerConnections.RemoveAt(i);
-                            SteamNetworkingSockets.CloseConnection(connection, 0, null, false);
-                        }
+                        if (res == EResult.k_EResultOK)
+                            continue;
+
+                        // Steam skips these if the connection is too busy at the moment.
+                        if (replaceable && (res == EResult.k_EResultIgnored || res == EResult.k_EResultLimitExceeded))
+                            continue;
+
+                        Plugin.logger.LogError($"Failed connection {connection.m_HSteamNetConnection} by {res}, removed now");
+                        RemoveServerConnection(connection);
                     }
-
-                    Marshal.DestroyStructure<SteamNetworkingMessage_t>(msg_ptr[msg_index]);
+                }
+                catch (Exception e)
+                {
+                    LogErrorThrottled("relay", $"Failed to relay a packet: {e}");
+                }
+                finally
+                {
+                    SteamNetworkingMessage_t.Release(messagePointers[i]);
                 }
             }
+        }
 
-            if (MainSendTick.TrueDone())
+        private Actor GetActorOrNull(int id)
+        {
+            return ClientActors.TryGetValue(id, out var actor) ? actor : null;
+        }
+
+        private Vehicle GetVehicleOrNull(int id)
+        {
+            return ClientVehicles.TryGetValue(id, out var vehicle) ? vehicle : null;
+        }
+
+        private void TakeOwnership(Vehicle vehicle)
+        {
+            if (vehicle != null && vehicle.TryGetComponent(out GuidComponent guid))
+                OwnedVehicles.Add(guid.guid);
+        }
+
+        private void HandlePacket(Packet packet, ProtocolReader dataStream)
+        {
+            switch (packet.Id)
             {
-                MainSendTick.Start();
+                case PacketType.ActorUpdate:
+                    {
+                        var bulkActorPacket = dataStream.ReadBulkActorUpdate();
 
-                SendActorStates();
+                        foreach (ActorPacket actor_packet in bulkActorPacket.Updates)
+                        {
+                            if (actor_packet.Team == -1)
+                                continue;
 
-                SendVehicleStates();
+                            if (OwnedActors.Contains(actor_packet.Id))
+                                continue;
 
-                SendProjectileUpdates();
+                            Actor actor;
 
-                SendDestructibleUpdates();
+                            // i wonder why sometimes seems to have decuplicated actor adding?
+                            if (ClientActors.ContainsKey(actor_packet.Id))
+                            {
+                                actor = ClientActors[actor_packet.Id];
 
-                SendGameState();
+                                if (actor == null)
+                                    continue;
+                            }
+                            else
+                            {
+                                // This player has just left.
+                                if (removedActors.TryGetValue(actor_packet.Id, out float removedUntil) && Time.time < removedUntil)
+                                    continue;
+
+                                Plugin.logger.LogInfo($"New actor registered with ID {actor_packet.Id} name {actor_packet.Name}");
+
+                                if (IsHost)
+                                {
+                                    if (!GuidActorOwnership.ContainsKey(packet.sender))
+                                        GuidActorOwnership[packet.sender] = new List<int>();
+
+                                    GuidActorOwnership[packet.sender].Add(actor_packet.Id);
+
+                                    if ((actor_packet.Flags & (int)ActorStateFlags.AiControlled) == 0)
+                                    {
+                                        /*
+                                        var enterMsg = $"{actor_packet.Name} has entered the map.";
+
+                                        ChatManager.instance.AppendToChatLink(ChatManager.HASH_USER_NULL, enterMsg);
+                                        */
+                                        /*
+                                        using MemoryStream memoryStream = new MemoryStream();
+                                        var chatPacket = new ChatPacket
+                                        {
+                                            Id = -1,
+                                            Message = enterMsg,
+                                            TeamOnly = false,
+                                        };
+
+                                        using (var writer = new ProtocolWriter(memoryStream))
+                                        {
+                                            writer.Write(chatPacket);
+                                        }
+                                        byte[] data = memoryStream.ToArray();
+
+                                        SendPacketToServer(data, PacketType.Chat, Constants.k_nSteamNetworkingSend_Reliable);
+                                        */
+                                    }
+                                }
+
+                                // FIXME: Another better lock needed.
+                                ClientCanSpawnBot = true;
+                                actor = ActorManager.instance.CreateAIActor(actor_packet.Team);
+                                ClientCanSpawnBot = false;
+
+                                actor.gameObject.AddComponent<GuidComponent>().guid = actor_packet.Id;
+
+                                if ((actor_packet.Flags & (int)ActorStateFlags.Dead) == 0)
+                                    actor.SpawnAt(actor_packet.Position, Quaternion.identity);
+
+                                var weapon_parent = actor.controller.WeaponParent();
+                                var loadout = actor.controller.GetLoadout();
+
+                                Destroy(actor.controller);
+
+                                var net_controller = actor.gameObject.AddComponent<NetActorController>();
+                                net_controller.actor = actor;
+                                net_controller.FakeWeaponParent = weapon_parent;
+                                net_controller.FakeLoadout = loadout;
+                                net_controller.ActualRotation = actor_packet.FacingDirection;
+                                if (!actor.dead)
+                                    net_controller.SpawnedOnce = true;
+
+                                actor.controller = net_controller;
+
+                                actor.name = actor_packet.Name;
+                                actor.scoreboardEntry.UpdateNameLabel();
+
+                                // Here we set up the voice audio source for the player.
+                                // The audio packets are buffered and played only once enough
+                                // data is recieved to prevent the audio from "cutting out"
+                                if ((actor_packet.Flags & (int)ActorStateFlags.AiControlled) == 0)
+                                {
+                                    // As well as the nametag.
+                                    UI.GameUI.instance.AddToNameTagQueue(actor);
+
+                                    var state = new AudioContainer();
+                                    PlayVoiceQueue[actor_packet.Id] = state;
+
+                                    int id = actor_packet.Id;
+
+                                    // Adapted from https://forum.unity.com/threads/example-voicechat-with-unet-and-steamworks.482721/
+                                    void OnAudioRead(float[] data)
+                                    {
+                                        if (state.Buffering)
+                                            state.Buffering = state.VoiceQueue.Count < 3;
+
+                                        if (state.Buffering)
+                                        {
+                                            for (int i = 0; i < data.Length; i++)
+                                                data[i] = 0f;
+                                            return;
+                                        }
+
+                                        Plugin.logger.LogInfo($"Requesting audio of size: {data.Length}");
+
+                                        int count = 0;
+                                        while (count < data.Length)
+                                        {
+                                            float sample = 0;
+
+                                            if (state.CurrentData == null)
+                                            {
+                                                GrabNextPacket();
+                                            }
+                                            // Looks silly but is needed.
+                                            if (state.CurrentData != null)
+                                            {
+                                                sample = state.CurrentData[state.SampleIndex++];
+
+                                                if (state.SampleIndex >= state.CurrentData.Length)
+                                                {
+                                                    GrabNextPacket();
+                                                }
+                                            }
+
+                                            data[count] = sample;
+                                            count++;
+                                        }
+                                    }
+
+                                    void GrabNextPacket()
+                                    {
+                                        if (state.VoiceQueue.Count > 0)
+                                        {
+                                            var data = state.VoiceQueue[0];
+                                            state.CurrentData = data;
+                                            state.VoiceQueue.RemoveAt(0);
+                                        }
+                                        else
+                                        {
+                                            state.CurrentData = null;
+                                            state.Buffering = true;
+                                        }
+
+                                        state.SampleIndex = 0;
+                                    }
+
+                                    var voiceSource = actor.gameObject.AddComponent<AudioSource>();
+                                    voiceSource.loop = true;
+                                    voiceSource.clip = AudioClip.Create(actor_packet.Name + " voice", 11025 * 10, 1, 11025, true, OnAudioRead);
+                                    voiceSource.transform.parent = actor.transform;
+                                    voiceSource.spatialBlend = 1f;
+                                    voiceSource.outputAudioMixerGroup = GameManager.instance.sfxMixer.outputAudioMixerGroup;
+                                    voiceSource.volume = VoiceChatVolume;
+                                    voiceSource.Play();
+                                }
+
+                                ClientActors[actor_packet.Id] = actor;
+                                RSPatch.RavenscriptEventsManagerPatch.events.onPlayerJoin.Invoke(actor);
+                            }
+
+                            var controller = actor.controller as NetActorController;
+                            (actor.controller as AiActorController).targetDetectionProgress = actor_packet.TargetDetectionProgress;
+
+                            // Delay any possible race on the health value as much as possible.
+                            if (controller.DamageCooldown.TrueDone())
+                                actor.health = actor_packet.Health;
+
+                            controller.Targets = actor_packet;
+                            controller.Flags = actor_packet.Flags;
+                        }
+                    }
+                    break;
+                case PacketType.ActorFlags:
+                    {
+                        var bulkFlagPacket = dataStream.ReadBulkFlagsUpdate();
+
+                        if (bulkFlagPacket.Updates == null)
+                            break;
+
+                        foreach (ActorFlagsPacket flagPacket in bulkFlagPacket.Updates)
+                        {
+                            if (OwnedActors.Contains(flagPacket.Id))
+                                continue;
+
+                            if (!ClientActors.ContainsKey(flagPacket.Id))
+                                continue;
+
+                            Actor actor = ClientActors[flagPacket.Id];
+
+                            if (actor != null && actor.controller is NetActorController controller)
+                                controller.Flags = flagPacket.StateVector;
+                        }
+                    }
+                    break;
+                case PacketType.VehicleUpdate:
+                    {
+                        var bulkVehiclePacket = dataStream.ReadBulkVehicleUpdate();
+
+                        if (bulkVehiclePacket.Updates == null)
+                            break;
+
+                        foreach (VehiclePacket vehiclePacket in bulkVehiclePacket.Updates)
+                        {
+                            if (OwnedVehicles.Contains(vehiclePacket.Id))
+                                continue;
+
+                            Vehicle vehicle;
+
+                            if (ClientVehicles.ContainsKey(vehiclePacket.Id))
+                            {
+                                vehicle = ClientVehicles[vehiclePacket.Id];
+                            }
+                            else
+                            {
+                                Plugin.logger.LogDebug($"New vehicle registered with ID {vehiclePacket.Id} name {vehiclePacket.NameHash} mod {vehiclePacket.Mod}");
+
+                                var tag = new Tuple<int, ulong>(vehiclePacket.NameHash, vehiclePacket.Mod);
+
+                                if (!PrefabCache.ContainsKey(tag))
+                                {
+                                    Plugin.logger.LogError($"Cannot find prefab with this tagging.");
+                                    continue;
+                                }
+
+                                var prefab = PrefabCache[tag];
+                                vehicle = Instantiate(prefab, vehiclePacket.Position, vehiclePacket.Rotation).GetComponent<Vehicle>();
+                                vehicle.isTurret = vehiclePacket.IsTurret;
+
+                                vehicle.gameObject.AddComponent<GuidComponent>().guid = vehiclePacket.Id;
+                                DestructibleParts.Of(vehicle.gameObject);
+                                //RavenM.RSPatch.Wrapper.WLobby.networkGameObjects.Add(prefab.GetHashCode().ToString(), prefab);
+
+                                ClientVehicles[vehiclePacket.Id] = vehicle;
+                                ClientDestructibles[vehiclePacket.Id] = vehicle.gameObject;
+                            }
+
+                            if (vehicle == null)
+                            {
+                                if (vehiclePacket.Dead)
+                                    continue;
+
+                                Plugin.logger.LogError($"Vehicle with id {vehiclePacket.Id} has somehow dissapeared. Skipping this update for now.");
+                                ClientVehicles.Remove(vehiclePacket.Id);
+                                continue;
+                            }
+
+                            vehicle.gameObject.SetActive(vehiclePacket.Active);
+
+                            TargetVehicleStates[vehiclePacket.Id] = vehiclePacket;
+
+                            vehicle.health = vehiclePacket.Health;
+
+                            if (vehiclePacket.Dead)
+                            {
+                                RemoteDeadVehicles.Add(vehiclePacket.Id);
+                                if (!vehicle.dead)
+                                    vehicle.Die(DamageInfo.Default);
+                            }
+                            else if (vehicle.health <= 0)
+                                vehicle.Damage(DamageInfo.Default);
+                            else if (vehicle.burning)
+                                typeof(Vehicle).GetMethod("StopBurning", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(vehicle, new object[] { });
+                            else if (vehicle.dead)
+                                vehicle.GetType().GetMethod("Ressurect", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(vehicle, new object[] { });
+                        }
+                    }
+                    break;
+                case PacketType.Damage:
+                    {
+                        DamagePacket damage_packet = dataStream.ReadDamagePacket();
+
+                        if (!ClientActors.ContainsKey(damage_packet.Target))
+                            break;
+
+                        Actor sourceActor = GetActorOrNull(damage_packet.SourceActor);
+                        Actor targetActor = ClientActors[damage_packet.Target];
+
+                        if (targetActor == null)
+                            break;
+
+                        DamageInfo damage_info = new DamageInfo
+                        {
+                            type = damage_packet.Type,
+                            healthDamage = damage_packet.HealthDamage,
+                            balanceDamage = damage_packet.BalanceDamage,
+                            isSplashDamage = damage_packet.IsSplashDamage,
+                            isPiercing = damage_packet.IsPiercing,
+                            isCriticalHit = damage_packet.IsCriticalHit,
+                            point = damage_packet.Point,
+                            direction = damage_packet.Direction,
+                            impactForce = damage_packet.ImpactForce,
+                            sourceActor = sourceActor,
+                            sourceWeapon = null,
+                        };
+
+                        targetActor.Damage(damage_info);
+                    }
+                    break;
+                case PacketType.Death:
+                    {
+                        DamagePacket damage_packet = dataStream.ReadDamagePacket();
+
+                        if (!ClientActors.ContainsKey(damage_packet.Target))
+                            break;
+
+                        Actor sourceActor = GetActorOrNull(damage_packet.SourceActor);
+                        Actor targetActor = ClientActors[damage_packet.Target];
+
+                        if (targetActor == null)
+                            break;
+
+                        DamageInfo damage_info = new DamageInfo
+                        {
+                            type = damage_packet.Type,
+                            healthDamage = damage_packet.HealthDamage,
+                            balanceDamage = damage_packet.BalanceDamage,
+                            isSplashDamage = damage_packet.IsSplashDamage,
+                            isPiercing = damage_packet.IsPiercing,
+                            isCriticalHit = damage_packet.IsCriticalHit,
+                            point = damage_packet.Point,
+                            direction = damage_packet.Direction,
+                            impactForce = damage_packet.ImpactForce,
+                            sourceActor = sourceActor,
+                            sourceWeapon = null,
+                        };
+
+                        if (damage_packet.Silent)
+                            targetActor.KillSilently();
+                        else
+                            targetActor.Kill(damage_info);
+                    }
+                    break;
+                case PacketType.EnterSeat:
+                    {
+                        var enterSeatPacket = dataStream.ReadEnterSeatPacket();
+
+                        if (OwnedActors.Contains(enterSeatPacket.ActorId))
+                            break;
+
+                        if (!ClientVehicles.ContainsKey(enterSeatPacket.VehicleId))
+                        {
+                            Plugin.logger.LogError($"The vehicle with ID: {enterSeatPacket.VehicleId} does not exist.");
+                            break;
+                        }
+
+                        var actor = GetActorOrNull(enterSeatPacket.ActorId);
+                        var vehicle = ClientVehicles[enterSeatPacket.VehicleId];
+
+                        if (actor == null || vehicle == null)
+                        {
+                            Plugin.logger.LogError($"Invalid actor or vehicle. Actor ID: {enterSeatPacket.ActorId} Vehicle ID: {enterSeatPacket.VehicleId}");
+                            break;
+                        }
+
+                        if (enterSeatPacket.SeatId < 0 || enterSeatPacket.SeatId >= vehicle.seats.Count)
+                        {
+                            Plugin.logger.LogError($"Attempted to enter invalid seat with index: {enterSeatPacket.SeatId}");
+                            break;
+                        }
+
+                        var seat = vehicle.seats[enterSeatPacket.SeatId];
+
+                        // TODO: Is it possible to switch into vehicles without getting out first?
+                        if (actor.IsSeated())
+                        {
+                            // Same as if the actor fully left the seat.
+                            if (actor.seat.IsDriverSeat() && IsHost)
+                                TakeOwnership(actor.seat.vehicle);
+
+                            typeof(Actor).GetMethod("LeaveSeatForSwap", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(actor, new object[] { });
+                        }
+
+                        actor.EnterSeat(seat, true);
+                        if (!OwnedActors.Contains(enterSeatPacket.ActorId))
+                            (actor.controller as NetActorController).SeatResolverCooldown.Start();
+
+                        // If an Actor that we do not own wants to take control of a vehicle,
+                        // then let's give up ownership temporarily.
+                        if (seat.IsDriverSeat())
+                            OwnedVehicles.Remove(enterSeatPacket.VehicleId);
+                    }
+                    break;
+                case PacketType.LeaveSeat:
+                    {
+                        var leaveSeatPacket = dataStream.ReadLeaveSeatPacket();
+
+                        if (OwnedActors.Contains(leaveSeatPacket.Id))
+                            break;
+
+                        var actor = GetActorOrNull(leaveSeatPacket.Id);
+
+                        if (actor == null)
+                            break;
+
+                        if (actor.seat == null)
+                            break;
+
+                        // On the converse, if a foreign Actor releases control, then let's
+                        // take it back if we are the host.
+                        if (actor.seat.IsDriverSeat() && IsHost)
+                        {
+                            TakeOwnership(actor.seat.vehicle);
+                        }
+
+                        actor.LeaveSeat(false);
+                        if (!OwnedActors.Contains(leaveSeatPacket.Id))
+                            (actor.controller as NetActorController).SeatResolverCooldown.Start();
+                    }
+                    break;
+                case PacketType.GameStateUpdate:
+                    {
+                        if (GameModeBase.activeGameMode == null)
+                            break;
+
+                        switch (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName))
+                        {
+                            case BuiltInGameMode.Battle:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadBattleStatePacket();
+
+                                    var battleObj = GameModeBase.activeGameMode as BattleMode;
+
+                                    var currentBattalions = (int[])typeof(BattleMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(battleObj);
+
+                                    for (int i = 0; i < 2; i++)
+                                    {
+                                        if (currentBattalions[i] > gameUpdatePacket.RemainingBattalions[i])
+                                            typeof(BattleMode).GetMethod("OnNoTicketsRemaining", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(battleObj, new object[] { i });
+                                    }
+
+                                    typeof(BattleMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(battleObj, gameUpdatePacket.RemainingBattalions);
+                                    typeof(BattleMode).GetField("tickets", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(battleObj, gameUpdatePacket.Tickets);
+
+                                    for (int i = 0; i < 2; i++)
+                                    {
+                                        if (gameUpdatePacket.RemainingBattalions[i] != 0)
+                                            typeof(BattleMode).GetMethod("UpdateTicketLabel", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(battleObj, new object[] { i });
+                                    }
+
+                                    for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
+                                    {
+                                        if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
+                                            ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
+                                    }
+                                }
+                                break;
+                            case BuiltInGameMode.Domination:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadDominationStatePacket();
+
+                                    var dominationObj = GameModeBase.activeGameMode as DominationMode;
+
+                                    var currentBattalions = (int[])typeof(DominationMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dominationObj);
+
+                                    for (int i = 0; i < 2; i++)
+                                    {
+                                        if (currentBattalions[i] > gameUpdatePacket.RemainingBattalions[i])
+                                        {
+                                            EndDominationRoundPatch.CanEndRound = true;
+                                            typeof(DominationMode).GetMethod("EndDominationRound", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(dominationObj, new object[] { 1 - i });
+                                            EndDominationRoundPatch.CanEndRound = false;
+                                        }
+                                    }
+
+                                    typeof(DominationMode).GetField("remainingBattalions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, gameUpdatePacket.RemainingBattalions);
+                                    typeof(DominationMode).GetField("dominationRatio", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, gameUpdatePacket.DominationRatio);
+
+                                    for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
+                                    {
+                                        if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
+                                            ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
+                                    }
+
+                                    var spawns = new CapturePoint[gameUpdatePacket.ActiveFlagSet.Length];
+                                    for (int i = 0; i < gameUpdatePacket.ActiveFlagSet.Length; i++)
+                                    {
+                                        spawns[i] = ActorManager.instance.spawnPoints[gameUpdatePacket.ActiveFlagSet[i]] as CapturePoint;
+                                    }
+
+                                    var flagSet = new DominationMode.FlagSet(spawns);
+                                    typeof(DominationMode).GetField("activeFlagSet", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, flagSet);
+
+                                    var startDominationAction = (TimedAction)typeof(DominationMode).GetField("startDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dominationObj);
+
+                                    if (gameUpdatePacket.TimeToStart > 0 && startDominationAction.Remaining() != gameUpdatePacket.TimeToStart)
+                                    {
+                                        startDominationAction.StartLifetime(gameUpdatePacket.TimeToStart);
+                                        typeof(DominationMode).GetField("startDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(dominationObj, startDominationAction);
+                                    }
+                                }
+                                break;
+                            case BuiltInGameMode.PointMatch:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadPointMatchStatePacket();
+
+                                    var pointMatchObj = GameModeBase.activeGameMode as PointMatch;
+
+                                    typeof(PointMatch).GetField("blueScore", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pointMatchObj, gameUpdatePacket.BlueScore);
+                                    typeof(PointMatch).GetField("redScore", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pointMatchObj, gameUpdatePacket.RedScore);
+
+                                    for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
+                                    {
+                                        if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
+                                            ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
+                                    }
+
+                                    typeof(PointMatch).GetMethod("AddScore", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pointMatchObj, new object[] { 0, 0 });
+                                }
+                                break;
+                            case BuiltInGameMode.Skirmish:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadSkirmishStatePacket();
+
+                                    var skirmishObj = GameModeBase.activeGameMode as SkirmishMode;
+
+                                    for (int i = 0; i < 2; i++)
+                                    {
+                                        if (gameUpdatePacket.SpawningReinforcements[i])
+                                        {
+                                            SkirmishWavePatch.CanSpawnWave = true;
+                                            typeof(SkirmishMode).GetMethod("SpawnReinforcementWave", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(skirmishObj, new object[] { i });
+                                            SkirmishWavePatch.CanSpawnWave = false;
+                                        }
+                                    }
+
+                                    typeof(SkirmishMode).GetField("domination", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, gameUpdatePacket.Domination);
+                                    typeof(SkirmishMode).GetField("reinforcementWavesRemaining", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, gameUpdatePacket.WavesRemaining);
+
+                                    for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
+                                    {
+                                        if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
+                                            ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
+                                    }
+
+                                    var lockDominationAction = (TimedAction)typeof(SkirmishMode).GetField("lockDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(skirmishObj);
+
+                                    if (gameUpdatePacket.TimeToDominate > 0 && lockDominationAction.Remaining() != gameUpdatePacket.TimeToDominate)
+                                    {
+                                        lockDominationAction.StartLifetime(gameUpdatePacket.TimeToDominate);
+                                        typeof(SkirmishMode).GetField("lockDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(skirmishObj, lockDominationAction);
+                                    }
+                                }
+                                break;
+                            case BuiltInGameMode.SpecOps:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadSpecOpsStatePacket();
+
+                                    var specOpsObj = GameModeBase.activeGameMode as SpecOpsMode;
+
+                                    for (int i = 0; i < gameUpdatePacket.SpawnPointOwners.Length; i++)
+                                    {
+                                        if (ActorManager.instance.spawnPoints[i].owner != gameUpdatePacket.SpawnPointOwners[i])
+                                            ActorManager.instance.spawnPoints[i].SetOwner(gameUpdatePacket.SpawnPointOwners[i]);
+                                    }
+
+                                    if (specOpsObj.activeScenarios == null)
+                                    {
+                                        specOpsObj.activeScenarios = new List<SpecOpsScenario>();
+                                        specOpsObj.activePatrols = new List<SpecOpsPatrol>();
+                                        specOpsObj.activeObjectives = new List<SpecOpsObjective>();
+                                        specOpsObj.scenarioAtSpawn = new Dictionary<SpawnPoint, SpecOpsScenario>();
+
+                                        var ActivateScenario = typeof(SpecOpsMode).GetMethod("ActivateScenario", BindingFlags.Instance | BindingFlags.NonPublic);
+
+                                        foreach (var scenario in gameUpdatePacket.Scenarios)
+                                        {
+                                            SpecOpsScenario actualScenario;
+
+                                            if (scenario is AssassinateScenarioPacket)
+                                            {
+                                                var newScenario = new AssassinateScenario();
+                                                actualScenario = newScenario;
+                                            }
+                                            else if (scenario is ClearScenarioPacket)
+                                            {
+                                                var newScenario = new ClearScenario();
+                                                actualScenario = newScenario;
+                                            }
+                                            else if (scenario is DestroyScenarioPacket)
+                                            {
+                                                var newScenario = new DestroyScenario();
+                                                typeof(DestroyScenario).GetField("targetVehicle", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, GetVehicleOrNull((scenario as DestroyScenarioPacket).TargetVehicle));
+                                                actualScenario = newScenario;
+                                            }
+                                            else
+                                            {
+                                                var newScenario = new SabotageScenario();
+                                                var targets = new List<Destructible>();
+                                                foreach (var id in (scenario as SabotageScenarioPacket).Targets)
+                                                {
+                                                    if (ClientDestructibles.TryGetValue(id, out var target) && target != null)
+                                                        targets.Add(target.GetComponentInChildren<Destructible>());
+                                                }
+                                                typeof(SabotageScenario).GetField("targets", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, targets);
+                                                typeof(SabotageScenario).GetField("targetsToDestroy", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(newScenario, targets.Count - 2);
+                                                actualScenario = newScenario;
+                                            }
+
+                                            var spawn = ActorManager.instance.spawnPoints[scenario.Spawn];
+
+                                            actualScenario.actors = new List<Actor>(scenario.Actors.Count);
+                                            foreach (var actor in scenario.Actors)
+                                            {
+                                                if (GetActorOrNull(actor) is Actor scenarioActor && scenarioActor != null)
+                                                    actualScenario.actors.Add(scenarioActor);
+                                            }
+                                            Order order = new Order(Order.OrderType.PatrolBase, spawn, spawn, enabled: true);
+                                            actualScenario.squad = new Squad(actualScenario.actors, spawn, order, null, 0f)
+                                            {
+                                                allowRequestNewOrders = false
+                                            };
+                                            actualScenario.squad.SetNotAlert(limitSpeed: true);
+
+                                            typeof(SpecOpsMode).GetMethod("ActivateScenario", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(specOpsObj, new object[] { actualScenario, spawn });
+                                        }
+                                        ObjectiveUi.SortEntries();
+
+                                        //typeof(SpecOpsMode).GetField("gameIsRunning", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(specOpsObj, gameUpdatePacket.GameIsRunning);
+                                    }
+
+                                    if (specOpsObj.attackerSpawnPosition == default)
+                                    {
+                                        typeof(SpecOpsMode).GetMethod("InitializeAttackerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(specOpsObj, new object[] { gameUpdatePacket.AttackerSpawn });
+                                    }
+
+                                    if (specOpsObj.attackerSquad == null && FpsActorController.instance.playerSquad != null)
+                                    {
+                                        var attackers = new List<Actor>
+                                        {
+                                            FpsActorController.instance.actor
+                                        };
+                                        foreach (var actor in ClientActors.Values)
+                                        {
+                                            if (actor != FpsActorController.instance.actor && actor.team == FpsActorController.instance.actor.team)
+                                            {
+                                                attackers.Add(actor);
+                                                FpsActorController.instance.playerSquad.AddMember(actor.controller);
+                                            }
+                                        }
+                                        specOpsObj.attackerActors = attackers.ToArray();
+                                        specOpsObj.attackerSquad = FpsActorController.instance.playerSquad;
+                                    }
+                                }
+                                break;
+                            case BuiltInGameMode.Haunted:
+                                {
+                                    var gameUpdatePacket = dataStream.ReadHauntedStatePacket();
+
+                                    var hauntedObj = GameModeBase.activeGameMode as SpookOpsMode;
+
+                                    typeof(SpookOpsMode).GetField("skeletonCountModifier", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.SkeletonCountModifier);
+
+                                    typeof(SpookOpsMode).GetField("currentPhase", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.CurrentPhase);
+
+                                    var newSpawn = ActorManager.instance.spawnPoints[gameUpdatePacket.CurrentSpawnPoint];
+                                    var currentSpawn = (SpawnPoint)typeof(SpookOpsMode).GetField("currentSpawnPoint", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj);
+
+                                    if (currentSpawn != newSpawn)
+                                    {
+                                        var PreparePhase = typeof(SpookOpsMode).GetMethod("PreparePhase", BindingFlags.Instance | BindingFlags.NonPublic);
+                                        var WAVE_SKELETON_COUNT = (int[])typeof(SpookOpsMode).GetField("WAVE_SKELETON_COUNT", BindingFlags.Static | BindingFlags.NonPublic).GetValue(hauntedObj);
+                                        var WAVE_SKELETON_TICKETS = (int[])typeof(SpookOpsMode).GetField("WAVE_SKELETON_TICKETS", BindingFlags.Static | BindingFlags.NonPublic).GetValue(hauntedObj);
+
+                                        PreparePhase.Invoke(hauntedObj, new object[] { newSpawn, WAVE_SKELETON_COUNT[gameUpdatePacket.CurrentPhase], WAVE_SKELETON_TICKETS[gameUpdatePacket.CurrentPhase] });
+                                    }
+
+                                    typeof(SpookOpsMode).GetField("killCount", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, gameUpdatePacket.KillCount);
+                                    if (gameUpdatePacket.PhaseEnded && !(bool)typeof(SpookOpsMode).GetField("phaseEnded", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj))
+                                    {
+                                        typeof(SpookOpsMode).GetMethod("EndPhase", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
+                                    }
+                                    else
+                                    {
+                                        typeof(SpookOpsMode).GetMethod("UpdateUi", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
+                                    }
+
+                                    if (!gameUpdatePacket.AwaitingNextPhase && (bool)typeof(SpookOpsMode).GetField("awaitingNextPhase", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj))
+                                    {
+                                        StartPhasePatch.CanPerform = true;
+                                        typeof(SpookOpsMode).GetMethod("StartPhase", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hauntedObj, null);
+                                        StartPhasePatch.CanPerform = false;
+                                    }
+
+                                    var newPlayerSpawn = ActorManager.instance.spawnPoints[gameUpdatePacket.PlayerSpawn];
+                                    var playerSpawn = (SpawnPoint)typeof(SpookOpsMode).GetField("playerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hauntedObj);
+
+                                    if (playerSpawn != newPlayerSpawn)
+                                    {
+                                        typeof(SpookOpsMode).GetField("playerSpawn", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hauntedObj, newPlayerSpawn);
+                                        FpsActorController.instance.actor.SpawnAt(newPlayerSpawn.GetSpawnPosition(), Quaternion.identity);
+                                    }
+
+                                    HauntedActorDiedPatch.CheckLoseCondition();
+                                }
+                                break;
+                            default:
+                                Plugin.logger.LogError("Got game mode update for unsupported type?");
+                                break;
+                        }
+                    }
+                    break;
+                case PacketType.SpecOpsFlare:
+                    {
+                        var flarePacket = dataStream.ReadFireFlarePacket();
+
+                        if (LobbySystem.instance.GetGameMode(GameModeBase.activeGameMode.gameModeName)
+                            != BuiltInGameMode.SpecOps)
+                        {
+                            Plugin.logger.LogError("Attempted to fire flare while not in spec ops.");
+                            break;
+                        }
+
+                        var actor = GetActorOrNull(flarePacket.Actor);
+
+                        if (actor == null)
+                            break;
+
+                        var spawn = ActorManager.instance.spawnPoints[flarePacket.Spawn];
+
+                        var specOpsObj = GameModeBase.activeGameMode as SpecOpsMode;
+                        specOpsObj.FireFlare(actor, spawn);
+                    }
+                    break;
+                case PacketType.SpecOpsSequence:
+                    {
+                        var sequencePacket = dataStream.ReadSpecOpsSequencePacket();
+
+                        switch (sequencePacket.Sequence)
+                        {
+                            case SpecOpsSequencePacket.SequenceType.ExfiltrationVictory:
+                                ExfiltrationVictorySequencePatch.CanPerform = true;
+                                StartCoroutine(typeof(SpecOpsMode).GetMethod("ExfiltrationVictorySequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
+                                ExfiltrationVictorySequencePatch.CanPerform = false;
+                                break;
+                            case SpecOpsSequencePacket.SequenceType.StealthVictory:
+                                StealthVictorySequencePatch.CanPerform = true;
+                                StartCoroutine(typeof(SpecOpsMode).GetMethod("StealthVictorySequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
+                                StealthVictorySequencePatch.CanPerform = false;
+                                break;
+                            case SpecOpsSequencePacket.SequenceType.Defeat:
+                                DefeatSequencePatch.CanPerform = true;
+                                StartCoroutine(typeof(SpecOpsMode).GetMethod("DefeatSequence", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(GameModeBase.activeGameMode, null) as IEnumerator);
+                                DefeatSequencePatch.CanPerform = false;
+                                break;
+                        }
+                    }
+                    break;
+                case PacketType.SpecOpsDialog:
+                    {
+                        var dialogPacket = dataStream.ReadSpecOpsDialogPacket();
+
+                        if (dialogPacket.Hide)
+                            IngameDialog.Hide();
+                        else
+                            IngameDialog.PrintActorText(dialogPacket.ActorPose, dialogPacket.Text, dialogPacket.OverrideName);
+                    }
+                    break;
+                case PacketType.SpawnProjectile:
+                    {
+                        var spawnPacket = dataStream.ReadSpawnProjectilePacket();
+
+                        if (OwnedActors.Contains(spawnPacket.SourceId))
+                            break;
+
+                        var actor = GetActorOrNull(spawnPacket.SourceId);
+
+                        // Without its owner this would count as ours if we are the host, and we would send it back.
+                        if (actor == null && spawnPacket.SourceId != -1)
+                            break;
+
+                        var tag = new Tuple<int, ulong>(spawnPacket.NameHash, spawnPacket.Mod);
+
+                        if (!PrefabCache.ContainsKey(tag))
+                        {
+                            Plugin.logger.LogError($"Cannot find projectile prefab with this tagging.");
+                            break;
+                        }
+
+                        var prefab = PrefabCache[tag];
+                        var projectile = ProjectilePoolManager.InstantiateProjectile(prefab, spawnPacket.Position, spawnPacket.Rotation);
+
+                        projectile.killCredit = actor;
+                        projectile.sourceWeapon = null;
+                        projectile.performInfantryInitialMuzzleTravel = spawnPacket.performInfantryInitialMuzzleTravel;
+                        projectile.initialMuzzleTravelDistance = spawnPacket.initialMuzzleTravelDistance;
+
+                        // Save the old configuration for when the object is pooled.
+                        ReleaseProjectilePatch.ConfigCache[projectile] = new ReleaseProjectilePatch.Config
+                        {
+                            damage = projectile.configuration.damage,
+                            balanceDamage = projectile.configuration.balanceDamage,
+                            autoAssignArmorDamage = projectile.autoAssignArmorDamage,
+                            armorDamage = projectile.armorDamage,
+                        };
+
+                        // Disable any form of damage from this projectile.
+                        projectile.configuration.damage = 0f;
+                        projectile.configuration.balanceDamage = 0f;
+                        projectile.autoAssignArmorDamage = false;
+                        projectile.armorDamage = Vehicle.ArmorRating.SmallArms;
+
+                        if (projectile.gameObject.TryGetComponent(out GuidComponent guid))
+                            guid.guid = spawnPacket.ProjectileId;
+                        else
+                            projectile.gameObject.AddComponent<GuidComponent>().guid = spawnPacket.ProjectileId;
+
+                        ClientProjectiles[spawnPacket.ProjectileId] = projectile;
+                        OwnedProjectiles.Remove(spawnPacket.ProjectileId);
+
+                        projectile.StartTravelling();
+                    }
+                    break;
+                case PacketType.UpdateProjectile:
+                    {
+                        var bulkProjectilePacket = dataStream.ReadBulkProjectileUpdate();
+
+                        if (bulkProjectilePacket.Updates == null)
+                            break;
+
+                        foreach (UpdateProjectilePacket projectilePacket in bulkProjectilePacket.Updates)
+                        {
+                            if (OwnedProjectiles.Contains(projectilePacket.Id))
+                                continue;
+
+                            if (!ClientProjectiles.ContainsKey(projectilePacket.Id))
+                                continue;
+
+                            Projectile projectile = ClientProjectiles[projectilePacket.Id];
+
+                            if (projectile == null)
+                                continue;
+
+                            projectile.transform.position = projectilePacket.Position;
+                            projectile.velocity = projectilePacket.Velocity;
+                            projectile.enabled = projectilePacket.Enabled;
+                        }
+                    }
+                    break;
+                case PacketType.Explode:
+                    {
+                        var explodePacket = dataStream.ReadExplodeProjectilePacket();
+
+                        if (OwnedProjectiles.Contains(explodePacket.Id))
+                            break;
+
+                        if (!ClientProjectiles.ContainsKey(explodePacket.Id))
+                            break;
+
+                        Projectile projectile = ClientProjectiles[explodePacket.Id];
+
+                        if (projectile == null)
+                            break;
+
+                        // RemoteDetonatedProjectiles don't explode like normal projectiles.
+                        if (projectile.GetType() == typeof(RemoteDetonatedProjectile))
+                        {
+                            Plugin.logger.LogDebug($"Detonate.");
+                            (projectile as RemoteDetonatedProjectile).Detonate();
+                        }
+                        else
+                        {
+                            var Explode = projectile.GetType().GetMethod("Explode", BindingFlags.Instance | BindingFlags.NonPublic);
+                            // This shouldn't ever not exist, since we send only for ExplodingProjectiles.
+                            if (Explode != null)
+                            {
+                                var up = -projectile.transform.forward;
+
+                                if (projectile.velocity != Vector3.zero &&
+                                    projectile.ProjectileRaycast(new Ray(projectile.transform.position, projectile.velocity.normalized),
+                                    out var hitInfo,
+                                    Mathf.Infinity,
+                                    (int)projectile.GetType().GetField("hitMask", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(projectile)))
+                                {
+                                    up = hitInfo.normal;
+                                }
+
+                                Explode.Invoke(projectile, new object[] { projectile.transform.position, up });
+                            }
+                        }
+                    }
+                    break;
+                case PacketType.Chat:
+                    {
+                        var chatPacket = dataStream.ReadChatPacket();
+
+                        Plugin.logger.LogInfo($"Interal Message: {chatPacket.Message}");
+                    }
+                    break;
+                case PacketType.Voip:
+                    {
+                        var voicePacket = dataStream.ReadVoicePacket();
+
+                        int bufferSize = 22050;
+                        byte[] voiceBuffer = null;
+                        EVoiceResult res = EVoiceResult.k_EVoiceResultNoData;
+                        uint nBytesWritten = 0;
+                        do
+                        {
+                            bufferSize *= 2;
+                            voiceBuffer = new byte[bufferSize];
+                            res = SteamUser.DecompressVoice(voicePacket.Voice, (uint)voicePacket.Voice.Length, voiceBuffer, (uint)voiceBuffer.Length, out nBytesWritten, 11025);
+                        } while (res == EVoiceResult.k_EVoiceResultBufferTooSmall);
+
+                        if (res != EVoiceResult.k_EVoiceResultOK)
+                        {
+                            Plugin.logger.LogError($"Failed to decompress voice. Reason: {res}");
+                            break;
+                        }
+
+                        if (nBytesWritten == 0)
+                            break;
+                        var decodedData = new float[nBytesWritten / 2];
+                        for (int i = 0; i < decodedData.Length; i++)
+                        {
+                            float value = BitConverter.ToInt16(voiceBuffer, i * 2);
+                            decodedData[i] = value * 15f / short.MaxValue;
+                        }
+
+                        var state = PlayVoiceQueue[voicePacket.Id];
+
+                        if (state == null)
+                            break;
+
+                        state.VoiceQueue.Add(decodedData);
+                    }
+                    break;
+                case PacketType.VehicleDamage:
+                    {
+                        DamagePacket damage_packet = dataStream.ReadDamagePacket();
+
+                        if (!ClientVehicles.ContainsKey(damage_packet.Target))
+                            break;
+
+                        Actor sourceActor = GetActorOrNull(damage_packet.SourceActor);
+                        Vehicle targetVehicle = ClientVehicles[damage_packet.Target];
+
+                        if (targetVehicle == null)
+                            break;
+
+                        DamageInfo damage_info = new DamageInfo
+                        {
+                            type = damage_packet.Type,
+                            healthDamage = damage_packet.HealthDamage,
+                            balanceDamage = damage_packet.BalanceDamage,
+                            isSplashDamage = damage_packet.IsSplashDamage,
+                            isPiercing = damage_packet.IsPiercing,
+                            isCriticalHit = damage_packet.IsCriticalHit,
+                            point = damage_packet.Point,
+                            direction = damage_packet.Direction,
+                            impactForce = damage_packet.ImpactForce,
+                            sourceActor = sourceActor,
+                            sourceWeapon = null,
+                        };
+
+                        targetVehicle.Damage(damage_info);
+                    }
+                    break;
+                case PacketType.KickAnimation:
+                    {
+                        var kickPacket = dataStream.ReadKickAnimationPacket();
+
+                        var actor = GetActorOrNull(kickPacket.Id);
+
+                        if (actor == null)
+                            break;
+
+                        StartCoroutine(KickAnimation.PerformKick(actor));
+                    }
+                    break;
+                case PacketType.UpdateDestructible:
+                    {
+                        var bulkDestructiblePacket = dataStream.ReadBulkDestructiblePacket();
+
+                        if (bulkDestructiblePacket.Updates == null)
+                            break;
+
+                        foreach (DestructiblePacket destructiblePacket in bulkDestructiblePacket.Updates)
+                        {
+                            if (!ClientDestructibles.ContainsKey(destructiblePacket.Id))
+                            {
+                                if (!destructiblePacket.FullUpdate)
+                                    continue;
+
+                                var tag = new Tuple<int, ulong>(destructiblePacket.NameHash, destructiblePacket.Mod);
+
+                                if (!PrefabCache.ContainsKey(tag))
+                                {
+                                    Plugin.logger.LogError($"Cannot find destructible prefab with this tagging.");
+                                    continue;
+                                }
+
+                                var prefab = PrefabCache[tag];
+                                var newRoot = Instantiate(prefab, destructiblePacket.Position, destructiblePacket.Rotation);
+                                newRoot.AddComponent<GuidComponent>().guid = destructiblePacket.Id;
+                                DestructibleParts.Of(newRoot);
+
+                                ClientDestructibles.Add(destructiblePacket.Id, newRoot);
+                            }
+
+                            var root = ClientDestructibles[destructiblePacket.Id];
+
+                            if (root == null)
+                                continue;
+
+                            if (destructiblePacket.FullUpdate)
+                            {
+                                root.transform.position = destructiblePacket.Position;
+                                root.transform.rotation = destructiblePacket.Rotation;
+                            }
+
+                            var destructibles = DestructiblePacket.GetDestructibles(root);
+                            int count = Mathf.Min(destructibles.Length, destructiblePacket.States.Length);
+                            for (int i = 0; i < count; i++)
+                            {
+                                if (destructiblePacket.States[i])
+                                    DestructibleDiePatch.DieRemotely(destructibles[i]);
+                            }
+                        }
+                    }
+                    break;
+                case PacketType.DestroyDestructible:
+                    {
+                        var destroyPacket = dataStream.ReadDestructibleDiePacket();
+
+                        if (!ClientDestructibles.TryGetValue(destroyPacket.Id, out var root) || root == null)
+                            break;
+
+                        var destructibles = DestructiblePacket.GetDestructibles(root);
+
+                        if (destroyPacket.Index >= 0 && destroyPacket.Index < destructibles.Length)
+                            DestructibleDiePatch.DieRemotely(destructibles[destroyPacket.Index]);
+                    }
+                    break;
+                case PacketType.ChatCommand:
+                    {
+                        var commandPacket = dataStream.ReadChatCommandPacket();
+
+                        var actor = ClientActors.ContainsKey(commandPacket.Id) ? ClientActors[commandPacket.Id] : null;
+                        bool inLobby = LobbySystem.instance.InLobby;
+
+                        ChatManager.instance.ProcessCommand(commandPacket.Command, commandPacket.SteamID, false, actor);
+                    }
+                    break;
+                case PacketType.Countermeasures:
+                    {
+                        var countermeasuresPacket = dataStream.ReadCountermeasuresPacket();
+
+                        if (!ClientVehicles.ContainsKey(countermeasuresPacket.VehicleId))
+                            break;
+
+                        Vehicle targetVehicle = ClientVehicles[countermeasuresPacket.VehicleId];
+                        if (targetVehicle == null)
+                            break;
+
+                        typeof(Vehicle).GetMethod("PopCountermeasures", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(targetVehicle, null);
+                    }
+                    break;
+                case PacketType.RemoveActor:
+                    {
+                        var removeActorPacket = dataStream.ReadRemoveActorPacket();
+
+                        if (OwnedActors.Contains(removeActorPacket.Id))
+                            break;
+
+                        RemoveRemoteActor(removeActorPacket.Id);
+                    }
+                    break;
+                case PacketType.StartDetection:
+                    {
+                        var startDetectionPacket = dataStream.ReadStartDetectionPacket();
+
+                        if (!ClientActors.ContainsKey(startDetectionPacket.Actor) || OwnedActors.Contains(startDetectionPacket.Actor))
+                            break;
+
+                        Actor actor = ClientActors[startDetectionPacket.Actor];
+                        if (actor == null)
+                            break;
+
+                        var controller = (AiActorController)actor.controller;
+                        controller.targetDetectionProgress = 0f;
+                        typeof(DetectionUi).GetMethod("StartDetection", BindingFlags.Static | BindingFlags.Public).Invoke(null, new object[] { controller });
+                    }
+                    break;
+                case PacketType.Trigger:
+                    {
+                        var triggerPacket = dataStream.ReadTriggerPacket();
+                        Plugin.logger.LogDebug($"Receiving Trigger Packet with ID: {triggerPacket.Id}");
+                        var source = TriggerReceivePatch.FindComponent(triggerPacket.SourceId);
+                        if (source == null)
+                        {
+                            Plugin.logger.LogWarning($"Failed to find source for trigger packet! packetID: {triggerPacket.Id}, sourceId: {triggerPacket.SourceId}");
+                            break;
+                        }
+
+                        var targetReceiver = TriggerReceivePatch.FindComponent(triggerPacket.Id) as TriggerReceiver;
+                        if (targetReceiver == null)
+                        {
+                            Plugin.logger.LogWarning($"Failed to find target receiver for trigger packet!! : {triggerPacket.Id}");
+                            break;
+                        }
+
+                        TriggerSignal signal = new TriggerSignal(source);
+                        signal.context.actor = GetActorOrNull(triggerPacket.ActorId);
+                        signal.context.vehicle = GetVehicleOrNull(triggerPacket.VehicleId);
+                        try
+                        {
+                            targetReceiver.ReceiveSignal(signal);
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.logger.LogWarning($"Something went wrong with trigger packets somewhere: {e}");
+                        }
+                    }
+                    break;
+                default:
+                    RSPatch.RSPatch.FixedUpdate(packet, dataStream);
+                    break;
             }
         }
 
@@ -2583,7 +2761,7 @@ namespace RavenM
             if (!IsHost)
                 return;
 
-            if (GameModeBase.activeGameMode is ScriptedGameMode)
+            if (GameModeBase.activeGameMode == null || GameModeBase.activeGameMode is ScriptedGameMode)
                 return;
 
             byte[] data = null;
@@ -2801,7 +2979,7 @@ namespace RavenM
             if (data == null)
                 return;
 
-            SendPacketToServer(data, PacketType.GameStateUpdate, Constants.k_nSteamNetworkingSend_Unreliable);
+            SendPacketToServer(data, PacketType.GameStateUpdate, Constants.k_nSteamNetworkingSend_Reliable);
         }
         
         public void SendInteralMessagePacket(string msg)
@@ -2851,41 +3029,50 @@ namespace RavenM
             return flags;
         }
 
+        /// <summary>
+        /// Get an actor that still exists. Mods and map scripts are free to destroy them.
+        /// </summary>
+        private bool TryGetLiveActor(int id, out Actor actor)
+        {
+            return ClientActors.TryGetValue(id, out actor) && actor != null && actor.controller != null;
+        }
+
+        private readonly BulkFlagsUpdate flagUpdates = new BulkFlagsUpdate
+        {
+            Updates = new List<ActorFlagsPacket>(),
+        };
+
         public void SendActorFlags()
         {
-            var bulkActorUpdate = new BulkFlagsUpdate
-            {
-                Updates = new List<ActorFlagsPacket>(),
-            };
+            flagUpdates.Updates.Clear();
 
             foreach (var owned_actor in OwnedActors)
             {
-                var actor = ClientActors[owned_actor];
+                if (!TryGetLiveActor(owned_actor, out var actor))
+                    continue;
 
                 int flags = GenerateFlags(actor);
 
                 if (ActorStateCache.TryGetValue(owned_actor, out int saved_flags) && saved_flags == flags)
                     continue;
 
-                ActorFlagsPacket net_actor = new ActorFlagsPacket
+                flagUpdates.Updates.Add(new ActorFlagsPacket
                 {
                     Id = owned_actor,
                     StateVector = flags,
-                };
-
-                bulkActorUpdate.Updates.Add(net_actor);
+                });
 
                 ActorStateCache[owned_actor] = flags;
             }
 
-            if (bulkActorUpdate.Updates.Count == 0)
+            if (flagUpdates.Updates.Count == 0)
                 return;
 
             using MemoryStream memoryStream = new MemoryStream();
 
             using (var writer = new ProtocolWriter(memoryStream))
             {
-                writer.Write(bulkActorUpdate);
+                writer.Write(flagUpdates);
             }
             byte[] data = memoryStream.ToArray();
 
@@ -2901,7 +3088,8 @@ namespace RavenM
 
             foreach (var owned_actor in OwnedActors)
             {
-                var actor = ClientActors[owned_actor];
+                if (!TryGetLiveActor(owned_actor, out var actor))
+                    continue;
 
                 ActorPacket net_actor = new ActorPacket
                 {
@@ -2957,6 +3145,9 @@ namespace RavenM
                 bulkActorUpdate.Updates.Add(net_actor);
             }
 
+            if (bulkActorUpdate.Updates.Count == 0)
+                return;
+
             using MemoryStream memoryStream = new MemoryStream();
 
             using (var writer = new ProtocolWriter(memoryStream))
@@ -2977,16 +3168,14 @@ namespace RavenM
 
             foreach (var owned_vehicle in OwnedVehicles)
             {
-                Vehicle vehicle = ClientVehicles[owned_vehicle];
-
-                if (vehicle == null)
+                if (!ClientVehicles.TryGetValue(owned_vehicle, out var vehicle) || vehicle == null)
                     continue;
 
                 var tag = vehicle.gameObject.GetComponent<PrefabTag>();
 
                 if (tag == null)
                 {
-                    Plugin.logger.LogError($"Vehicle {vehicle.name} is somehow untagged!");
+                    LogErrorThrottled("untagged vehicle", $"Vehicle {vehicle.name} is somehow untagged!");
                     continue;
                 }
 
@@ -3027,17 +3216,11 @@ namespace RavenM
                 Updates = new List<UpdateProjectilePacket>(),
             };
 
-            var cleanup = new List<int>();
+            OwnedProjectiles.RemoveWhere(id => !ClientProjectiles.TryGetValue(id, out var owned) || owned == null);
 
             foreach (var owned_projectile in OwnedProjectiles)
             {
                 var projectile = ClientProjectiles[owned_projectile];
-
-                if (projectile == null)
-                {
-                    cleanup.Add(owned_projectile);
-                    continue;
-                }
 
                 // We should only update projectiles where it is obvious
                 // there is a desync, like rockets++. OR the one's that
@@ -3061,9 +3244,6 @@ namespace RavenM
                 bulkProjectileUpdate.Updates.Add(net_projectile);
             }
 
-            foreach (var projectile in cleanup)
-                OwnedProjectiles.Remove(projectile);
-
             if (bulkProjectileUpdate.Updates.Count == 0)
                 return;
 
@@ -3081,6 +3261,10 @@ namespace RavenM
             SendPacketToServer(data, PacketType.UpdateProjectile, Constants.k_nSteamNetworkingSend_Reliable);
         }
 
+        private const float FULL_DESTRUCTIBLE_UPDATE_INTERVAL = 2f;
+
+        private float nextFullDestructibleUpdate = 0f;
+
         public void SendDestructibleUpdates()
         {
             // Host has complete ownership.
@@ -3092,37 +3276,57 @@ namespace RavenM
                 Updates = new List<DestructiblePacket>(),
             };
 
+            // Most of these never change, so only send the ones that did. Players that join, or that missed
+            // something, are covered by sending everything now and then.
+            bool sendAll = Time.unscaledTime >= nextFullDestructibleUpdate;
+            if (sendAll)
+                nextFullDestructibleUpdate = Time.unscaledTime + FULL_DESTRUCTIBLE_UPDATE_INTERVAL;
+
+            List<int> destroyed = null;
+
             foreach (var kv in ClientDestructibles)
             {
                 var id = kv.Key;
                 var root = kv.Value;
 
                 if (root == null)
+                {
+                    destroyed ??= new List<int>();
+                    destroyed.Add(id);
+                    continue;
+                }
+
+                var parts = DestructibleParts.Of(root);
+
+                if (!parts.HasChanged() && !sendAll)
                     continue;
 
                 var tag = root.GetComponent<PrefabTag>();
 
-                var destructibles = DestructiblePacket.GetDestructibles(root);
-                var states = new BitArray(destructibles.Length);
-                for (int i = 0; i < destructibles.Length; i++)
+                if (tag == null)
                 {
-                    var destructible = destructibles[i];
-
-                    states.Set(i, destructible.isDead);
+                    LogErrorThrottled("untagged destructible", $"Destructible {root.name} is somehow untagged!");
+                    continue;
                 }
 
                 var net_destructible = new DestructiblePacket
                 {
                     Id = id,
-                    FullUpdate = !root.TryGetComponent(out Vehicle _),
+                    FullUpdate = !parts.IsVehicle,
                     NameHash = tag.NameHash,
                     Mod = tag.Mod,
                     Position = root.transform.position,
                     Rotation = root.transform.rotation,
-                    States = states,
+                    States = parts.TakeStates(),
                 };
 
                 bulkDestructiblePacket.Updates.Add(net_destructible);
+            }
+
+            if (destroyed != null)
+            {
+                foreach (var id in destroyed)
+                    ClientDestructibles.Remove(id);
             }
 
             if (bulkDestructiblePacket.Updates.Count == 0)
@@ -3136,7 +3340,7 @@ namespace RavenM
             }
             byte[] data = memoryStream.ToArray();
 
-            SendPacketToServer(data, PacketType.UpdateDestructible, Constants.k_nSteamNetworkingSend_Unreliable);
+            SendPacketToServer(data, PacketType.UpdateDestructible, Constants.k_nSteamNetworkingSend_Reliable);
         }
 
         public void SendVoiceData()
@@ -3162,6 +3366,61 @@ namespace RavenM
                     SendPacketToServer(data, PacketType.Voip, Constants.k_nSteamNetworkingSend_UnreliableNoDelay);
                 }
             }
+        }
+
+        /// <summary>
+        /// The game keeps who sees whom, how far apart they are and so on in tables, and looks actors up
+        /// by index. Move the last actor to the index that becomes free, so that there is never a gap and no two
+        /// actors share an index.
+        /// </summary>
+        private static void RemoveActorIndices(Actor actor)
+        {
+            var manager = ActorManager.instance;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+
+            var actorsOnTeam = typeof(ActorManager).GetField("actorsOnTeam", flags).GetValue(manager) as List<Actor>[];
+            var nextActorIndexTeam = typeof(ActorManager).GetField("nextActorIndexTeam", flags).GetValue(manager) as int[];
+
+            for (int team = 0; team < actorsOnTeam.Length; team++)
+            {
+                if (!actorsOnTeam[team].Remove(actor))
+                    continue;
+
+                int lastOnTeam = --nextActorIndexTeam[team];
+
+                var lastMember = actorsOnTeam[team].Find(other => other != null && other.teamActorIndex == lastOnTeam);
+                if (lastMember != null)
+                    lastMember.teamActorIndex = actor.teamActorIndex;
+            }
+
+            var nextActorIndexField = typeof(ActorManager).GetField("nextActorIndex", flags);
+            int last = (int)nextActorIndexField.GetValue(manager) - 1;
+            nextActorIndexField.SetValue(manager, last);
+
+            // Both of these have one entry for each index.
+            var controllers = manager.aiActorControllers;
+            var actorData = manager.actorData;
+
+            var lastActor = manager.actors.Find(other => other != null && other != actor && other.actorIndex == last);
+            if (lastActor != null)
+            {
+                int index = actor.actorIndex;
+
+                if (last < controllers.Count)
+                    controllers[index] = controllers[last];
+                if (last < actorData.Count)
+                    actorData[index] = actorData[last];
+                lastActor.actorIndex = index;
+
+                var playerActorIndex = typeof(ActorManager).GetField("playerActorIndex", flags);
+                if ((int)playerActorIndex.GetValue(manager) == last)
+                    playerActorIndex.SetValue(manager, index);
+            }
+
+            if (last < controllers.Count)
+                controllers.RemoveAt(last);
+            if (last < actorData.Count)
+                actorData.RemoveAt(last);
         }
 
         /// <summary>
@@ -3194,21 +3453,16 @@ namespace RavenM
             if (controller.squad != null)
                 controller.squad.SplitSquad(new List<ActorController>() { controller });
 
-            ActorManager.instance.aiActorControllers.Remove(controller);
+            if (!actor.dead)
+                ActorManager.SetDead(actor);
 
-            var actorsOnTeam = typeof(ActorManager).GetField("actorsOnTeam", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ActorManager.instance) as List<Actor>[];
-            actorsOnTeam[actor.team].Remove(actor);
-
-            var nextActorIndexTeam = typeof(ActorManager).GetField("nextActorIndexTeam", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(ActorManager.instance) as int[];
-            nextActorIndexTeam[actor.team]--;
-
-            var nextActorIndexF = typeof(ActorManager).GetField("nextActorIndex", BindingFlags.Instance | BindingFlags.NonPublic);
-            int nextActorIndex = (int)nextActorIndexF.GetValue(ActorManager.instance);
-            nextActorIndexF.SetValue(ActorManager.instance, nextActorIndex - 1);
+            RemoveActorIndices(actor);
 
             UI.GameUI.instance.RemoveNameTag(actor);
 
             actor.Deactivate();
+            // `Destroy()` waits for the end of the frame, and the index of this actor is not valid any more.
+            actor.enabled = false;
             ActorManager.Drop(actor);
             Destroy(actor.controller);
             Destroy(actor);

@@ -145,8 +145,6 @@ namespace RavenM
             if (seatId == -1)
                 return; // Is this possible?
 
-            Plugin.logger.LogInfo($"Entering vehicle from: {__instance.name}. Seat ID: {seatId}");
-
             // Take control if we need it.
             if (!IngameNetManager.instance.IsHost && seat.IsDriverSeat())
             {

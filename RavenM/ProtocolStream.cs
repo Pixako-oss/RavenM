@@ -230,6 +230,8 @@ namespace RavenM
         {
             Write((int)value.Id);
             Write(value.sender.ToByteArray());
+            Write(value.Sequence);
+            Write(value.Compressed);
             Write(value.data.Length);
             Write(value.data);
         }
@@ -782,6 +784,8 @@ namespace RavenM
             {
                 Id = (PacketType)ReadInt32(),
                 sender = new Guid(ReadBytes(16)),
+                Sequence = ReadInt32(),
+                Compressed = ReadBoolean(),
                 data = ReadBytes(ReadInt32()),
             };
         }

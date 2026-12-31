@@ -90,18 +90,12 @@ namespace RavenM.RSPatch.Wrapper
             {
                 tempList.Add(pair.Value);
             }
-            try
-            {
-                networkGameObjects.Clear();
-                for (int i = 0; i < hashes.Length; i++)
-                {
-                    Plugin.logger.LogInfo("Hash for " + hashes[i] + " and GO " + tempList[i].name);
-                    networkGameObjects.Add(hashes[i], tempList[i]);
-                }
-            }catch(IndexOutOfRangeException exception)
-            {
-                Plugin.logger.LogError("IndexOutOfRangeException in RefreshHashes(): " + exception.Message);
-            }
+            if (hashes.Length != tempList.Count)
+                Plugin.logger.LogError($"The host has {hashes.Length} network prefabs, but we have {tempList.Count}");
+
+            networkGameObjects.Clear();
+            for (int i = 0; i < hashes.Length && i < tempList.Count; i++)
+                networkGameObjects[hashes[i]] = tempList[i];
             tempList.Clear();
         }
 
@@ -147,9 +141,7 @@ namespace RavenM.RSPatch.Wrapper
         }
         public static GameObject GetNetworkPrefabByHash(string guid)
         {
-            Plugin.logger.LogInfo("GetNetworkPrefabHash() " + guid);
-            GameObject result = networkGameObjects[guid];
-            if(result == null)
+            if (!networkGameObjects.TryGetValue(guid, out var result) || result == null)
             {
                 Plugin.logger.LogError("The GameObject with GUID " + guid + " could not be found.");
                 return null;

@@ -581,6 +581,9 @@ namespace RavenM.Commands
 
             foreach (var item in IngameNetManager.instance.ClientActors.Values)
             {
+                if (item == null)
+                    continue;
+
                 // the `name` has benn already Replace(" ", "_")
                 if (item.name.ToLower().Replace(" ", "_") == name.ToLower())
                 {
@@ -596,7 +599,7 @@ namespace RavenM.Commands
             Task.Run(() =>
             {
                 Thread.Sleep(10*1000);  // 10s only to close connection forcely
-                foreach (var connection in IngameNetManager.instance.ServerConnections)
+                foreach (var connection in IngameNetManager.instance.ServerConnections.ToArray())
                 {
                     if (SteamNetworkingSockets.GetConnectionInfo(connection, out SteamNetConnectionInfo_t pInfo) && pInfo.m_identityRemote.GetSteamID() == id && LobbySystem.instance.CurrentBannedMembers.Contains(id))
                     {
@@ -609,18 +612,15 @@ namespace RavenM.Commands
         public Actor GetActor(ulong steamId)
         {
             var memberId = new CSteamID(steamId);
-            if (IngameNetManager.instance.SteamIDsOfPlayers.ContainsKey(memberId))
+            if (memberId == ChatManager.instance.SteamId)
+                return ActorManager.instance.player;
+
+            var name = SteamFriends.GetFriendPersonaName(memberId).ToLower().Replace(" ", "_");
+            foreach (Actor actor in IngameNetManager.instance.GetPlayers())
             {
-                return IngameNetManager.instance.ClientActors[IngameNetManager.instance.SteamIDsOfPlayers[memberId]];
-            }
-            else
-            {
-                foreach (Actor actor in IngameNetManager.instance.GetPlayers())
+                if (actor != null && actor.name.ToLower().Replace(" ", "_") == name)
                 {
-                    if (actor.name.ToLower().Replace(" ", "_") == SteamFriends.GetFriendPersonaName(memberId).ToLower().Replace(" ", "_"))
-                    {
-                        return actor;
-                    }
+                    return actor;
                 }
             }
             return null;
@@ -643,7 +643,7 @@ namespace RavenM.Commands
             var etor = IngameNetManager.instance.ClientActors.GetEnumerator();
             while (etor.MoveNext())
             {
-                if (isAll | etor.Current.Value.aiControlled == botState)
+                if (etor.Current.Value != null && (isAll | etor.Current.Value.aiControlled == botState))
                 {
                     if (prefixRealSelector == "@a")
                     {

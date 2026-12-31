@@ -68,6 +68,10 @@ namespace RavenM
 
             yield return new WaitForSeconds(1);
 
+            // The player could have left in the meantime.
+            if (actorAnimator == null)
+                yield break;
+
             actorAnimator.runtimeAnimatorController = OldKickController;
         }
     }

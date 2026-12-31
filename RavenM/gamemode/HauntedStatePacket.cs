@@ -61,8 +61,6 @@ namespace RavenM
     [HarmonyPatch(typeof(SpookOpsMode), nameof(SpookOpsMode.ActorDied))]
     public class HauntedActorDiedPatch
     {
-        public static bool anyPlayerAlive = false;
-    
         static bool Prefix(Actor actor)
         {
             if (!LobbySystem.instance.InLobby)
@@ -84,8 +82,12 @@ namespace RavenM
 
             if (((TimedAction)typeof(SpookOpsMode).GetField("introAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(GameModeBase.activeGameMode)).TrueDone())
             {
+                bool anyPlayerAlive = false;
                 foreach (var actor in IngameNetManager.instance.ClientActors.Values)
                 {
+                    if (actor == null)
+                        continue;
+
                     if (actor.team == 0 && (!actor.aiControlled && !actor.dead) ||
                         (actor.controller is NetActorController &&
                             ((actor.controller as NetActorController).Flags & (int)ActorStateFlags.AiControlled) == 0 &&
@@ -142,6 +144,9 @@ namespace RavenM
     [HarmonyPatch(typeof(SpookOpsMode), "Update")]
     public class HauntedUpdatePatch
     {
+        private static readonly AccessTools.FieldRef<SpookOpsMode, bool> awaitingNextPhase = AccessTools.FieldRefAccess<SpookOpsMode, bool>("awaitingNextPhase");
+        private static readonly AccessTools.FieldRef<SpookOpsMode, SpawnPoint> currentSpawnPoint = AccessTools.FieldRefAccess<SpookOpsMode, SpawnPoint>("currentSpawnPoint");
+
         static void Postfix(SpookOpsMode __instance)
         {
             if (!LobbySystem.instance.InLobby || !IngameNetManager.instance.IsHost || (IngameNetManager.instance.IsHost && FpsActorController.instance != null && !FpsActorController.instance.actor.dead))
@@ -149,16 +154,17 @@ namespace RavenM
                 
             // this patch is only for host
             // when a player come to the spawnpoint, the next phase need to be invoked by host side before
-            var spookOpsMode = Traverse.Create(__instance);
-            foreach (var kv in IngameNetManager.instance.ClientActors)
+            if (!awaitingNextPhase(__instance) || currentSpawnPoint(__instance) == null)
+                return;
+
+            var spawnPosition = currentSpawnPoint(__instance).transform.position;
+            foreach (var actor in IngameNetManager.instance.ClientActors.Values)
             {
-                var actor = kv.Value;
-                bool canStartPhase = actor.controller as NetActorController && (spookOpsMode.Field("currentSpawnPoint").GetValue<SpawnPoint>().transform.position - actor.Position()).magnitude < 35f; // condition from original game
-                bool awaitingNextPhase = spookOpsMode.Field("awaitingNextPhase").GetValue<bool>();
-                if (awaitingNextPhase && canStartPhase)
-			          {
-				            spookOpsMode.Method("StartPhase").GetValue();
-			          }
+                if (actor != null && actor.controller is NetActorController && (spawnPosition - actor.Position()).magnitude < 35f) // condition from original game
+                {
+                    Traverse.Create(__instance).Method("StartPhase").GetValue();
+                    break;
+                }
             }
         }
     }

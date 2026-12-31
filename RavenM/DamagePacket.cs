@@ -24,8 +24,6 @@ namespace RavenM
             if ((sourceActorId == -1 && !IngameNetManager.instance.OwnedActors.Contains(targetActorId)) || !IngameNetManager.instance.OwnedActors.Contains(sourceActorId))
                 return;
 
-            Plugin.logger.LogInfo($"Sending damage from: {__instance.name}");
-
             using MemoryStream memoryStream = new MemoryStream();
             var damage = new DamagePacket
             {
@@ -70,8 +68,6 @@ namespace RavenM
             if ((sourceActorId == -1 && !IngameNetManager.instance.OwnedActors.Contains(targetActorId)) || !IngameNetManager.instance.OwnedActors.Contains(sourceActorId))
                 return;
 
-            Plugin.logger.LogInfo($"Sending death from: {__instance.name}");
-
             using MemoryStream memoryStream = new MemoryStream();
             var damage = new DamagePacket
             {
@@ -115,8 +111,6 @@ namespace RavenM
 
             if ((sourceActorId == -1 && !IngameNetManager.instance.OwnedVehicles.Contains(targetVehicleId)) || !IngameNetManager.instance.OwnedActors.Contains(sourceActorId))
                 return;
-
-            Plugin.logger.LogInfo($"Sending vehicle damage from: {__instance.name}");
 
             using MemoryStream memoryStream = new MemoryStream();
             var damage = new DamagePacket

@@ -274,6 +274,7 @@ namespace RavenM
                 var netObject = new GameObject();
                 coreComponentInstances.Add(netObject);
                 netObject.AddComponent<IngameNetManager>();
+                netObject.AddComponent<Profiler>();
                 DontDestroyOnLoad(netObject);
 
                 var discordObject = new GameObject();
