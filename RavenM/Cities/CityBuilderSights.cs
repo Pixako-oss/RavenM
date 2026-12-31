@@ -192,8 +192,27 @@ namespace RavenM.Cities
                         Dome(side * size * 0.4f, high, size * 0.3f + end * size * 0.4f, size * 0.09f, size * 0.09f, roof, 10, false);
                     // Tall windows
                     for (float along = -s + 2.5f; along < s - 1f; along += 3.4f)
-                        At(0f, 0f, size * 0.3f, side * 90f, () => Slab(along, 1.6f, -s, 1.4f, high * 0.6f, 0.08f, Paint(0x3E4A50), true));
+                        At(0f, 0f, size * 0.3f, side * 90f, () => Slab(along, 1.6f, -s, 1.4f, high * 0.45f, 0.08f, Paint(0x3E4A50), true));
                 }
+                // Two rows of windows on all sides without a yard, and lines of stone
+                int pane = Paint(0x3E4A50);
+                foreach (float face in new[] { 90f, 180f, 270f })
+                {
+                    At(0f, 0f, size * 0.3f, face, () =>
+                    {
+                        for (float along = -s + 2.5f; along < s - 1f; along += 3.4f)
+                        {
+                            Slab(along, high * 0.68f, -s, 1.2f, high * 0.16f, 0.1f, pane);
+                            Disc(along, high * 0.84f, -s - 0.12f, 0.6f, pane, 8);
+                            if (face == 180f)
+                                Slab(along, 1.6f, -s, 1.4f, high * 0.45f, 0.1f, pane);
+                            Slab(along + 1.7f, 0f, -s, 0.6f, high, 0.3f, wall, true, false);
+                        }
+                        Slab(0f, high - 0.7f, -s, size, 0.7f, 0.5f, wall, false);
+                    });
+                }
+                for (int i = 0; i < 16; i++)
+                    At(0f, high + size * 0.13f, size * 0.3f, i * 22.5f, () => Slab(0f, size * 0.015f, -size * 0.305f, size * 0.035f, size * 0.055f, 0.1f, pane));
                 // The yard in front, with a way through it
                 float front = -size * 0.2f, yard = size * 0.62f;
                 foreach (float side in new[] { -1f, 1f })
@@ -210,6 +229,123 @@ namespace RavenM.Cities
                     float side = i % 2 == 0 ? -1f : 1f, end = i < 2 ? size * 0.8f : i < 4 ? -size * 0.2f : -size * 0.82f;
                     Minaret(side * (s + 1.6f), 0f, end, height, wall, roof, size * 0.04f);
                 }
+            });
+        }
+
+        /// <summary>
+        /// A dome like an onion with stripes that turn around it.
+        /// </summary>
+        public void Swirl(float x, float y, float z, float radius, int first, int second, int tip, float twist = 60f)
+        {
+            At(x, y, z, 0f, () =>
+            {
+                const int SIDES = 16;
+                float[] shape = { 0.7f, 0f, 0.95f, 0.35f, 1f, 0.7f, 0.9f, 1.1f, 0.6f, 1.55f, 0.24f, 2f, 0.03f, 2.5f };
+                for (int ring = 0; ring + 3 < shape.Length; ring += 2)
+                {
+                    float r0 = shape[ring] * radius, y0 = shape[ring + 1] * radius, r1 = shape[ring + 2] * radius, y1 = shape[ring + 3] * radius;
+                    float a0 = twist * shape[ring + 1] / 2.5f, a1 = twist * shape[ring + 3] / 2.5f;
+                    for (int i = 0; i < SIDES; i++)
+                    {
+                        float from = 360f * i / SIDES, to = 360f * (i + 1) / SIDES;
+                        V3 P(float angle, float r, float h) => World(CityMath.Cos(angle) * r, h, CityMath.Sin(angle) * r);
+                        Face(i % 4 < 2 ? first : second, P(from + a0, r0, y0), P(from + a1, r1, y1), P(to + a1, r1, y1), P(to + a0, r0, y0), false);
+                    }
+                }
+                Round(0f, radius * 2.35f, 0f, 6, tip, false, 0.1f, 0f, 0.1f, radius * 0.6f, 0.3f, radius * 0.6f, 0f, radius * 0.85f);
+                Cross(0f, radius * 3.1f, 0f, radius * 0.7f, tip);
+            });
+        }
+
+        public void Cross(float x, float y, float z, float size, int surface)
+        {
+            Box(x, y, z, size * 0.12f, size, size * 0.12f, surface, -1, 0f, false);
+            Box(x, y + size * 0.6f, z, size * 0.6f, size * 0.12f, size * 0.12f, surface, -1, 0f, false);
+        }
+
+        /// <summary>
+        /// A white church with a large dome in the middle and four smaller ones.
+        /// </summary>
+        public void Church(float x, float z, float yaw, float size, float height, int wall, int trim, int dome, int tip)
+        {
+            Landmark(x, z, yaw, size * 1.2f, size * 1.2f, () =>
+            {
+                float s = size / 2f;
+                int pane = Paint(0x3A444C);
+                Box(0f, -1.5f, 0f, size * 1.12f, 2.3f, size * 1.12f, trim);
+                Box(0f, 0.8f, 0f, size, height, size * 0.72f, wall);
+                Box(0f, 0.8f, 0f, size * 0.72f, height, size, wall);
+                for (int side = 0; side < 4; side++)
+                {
+                    At(0f, 0f, 0f, side * 90f, () =>
+                    {
+                        // Round gables above each part of the wall
+                        foreach (float part in new[] { -0.24f, 0f, 0.24f })
+                        {
+                            float w = size * 0.12f, tall = part == 0f ? height + w * 0.4f : height;
+                            Arch(part * size, tall - w * 0.4f, -s - 0.1f, w, w, 0.5f, 0.6f, trim, 0f, 8, false);
+                            Disc(part * size, tall - w * 0.4f, -s - 0.05f, w, wall, 16);
+                            Slab(part * size + w, 0.8f, -s, 0.5f, height - w * 0.4f, 0.4f, trim, true, false);
+                            Slab(part * size - w, 0.8f, -s, 0.5f, height - w * 0.4f, 0.4f, trim, true, false);
+                            Slab(part * size, height * 0.35f, -s, w * 0.6f, height * 0.4f, 0.1f, pane);
+                            Disc(part * size, height * 0.75f, -s - 0.12f, w * 0.3f, pane, 10);
+                        }
+                        Slab(0f, 0.8f, -s, size * 0.12f, height * 0.28f, 0.2f, Paint(0x5B4030));
+                    });
+                }
+                float up = height + 0.8f;
+                void Drum(float dx, float dz, float radius, float tall)
+                {
+                    Round(dx, up, dz, 14, wall, false, radius * 0.86f, 0f, radius * 0.86f, tall);
+                    for (int i = 0; i < 8; i++)
+                        Box(dx + CityMath.Sin(i * 45f) * radius * 0.84f, up + tall * 0.2f, dz + CityMath.Cos(i * 45f) * radius * 0.84f, radius * 0.24f, tall * 0.6f, radius * 0.14f, pane, -1, i * 45f, false);
+                    Onion(dx, up + tall, dz, radius * 1.05f, dome, tip);
+                    Cross(dx, up + tall + radius * 3.25f, dz, radius * 0.8f, tip);
+                }
+                Drum(0f, 0f, size * 0.24f, size * 0.26f);
+                foreach (float dx in new[] { -1f, 1f })
+                {
+                    foreach (float dz in new[] { -1f, 1f })
+                        Drum(dx * size * 0.32f, dz * size * 0.32f, size * 0.09f, size * 0.2f);
+                }
+            });
+        }
+
+        /// <summary>
+        /// A palace-like skyscraper with a star on its top.
+        /// </summary>
+        public void StarTower(float x, float z, float yaw, float size, float height, int wall, int trim)
+        {
+            Landmark(x, z, yaw, size * 1.8f, size, () =>
+            {
+                int gold = Paint(0xD9A93A);
+                Box(0f, -1.5f, 0f, size * 0.62f, height * 0.62f + 1.5f, size * 0.62f, wall, trim);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    Box(side * size * 0.55f, -1.5f, 0f, size * 0.55f, height * 0.36f + 1.5f, size * 0.5f, wall, trim);
+                    Box(side * size * 0.8f, -1.5f, 0f, size * 0.2f, height * 0.42f + 1.5f, size * 0.56f, wall, trim);
+                    foreach (float end in new[] { -1f, 1f })
+                    {
+                        Taper(side * size * 0.8f, height * 0.42f, end * size * 0.2f, size * 0.12f, size * 0.12f, height * 0.09f, 0.1f, 0.1f, trim, -1, 0f, false);
+                        Box(side * size * 0.25f, height * 0.62f, end * size * 0.25f, size * 0.1f, height * 0.05f, size * 0.1f, trim, -1, 0f, false);
+                        Taper(side * size * 0.25f, height * 0.67f, end * size * 0.25f, size * 0.1f, size * 0.1f, height * 0.05f, 0.1f, 0.1f, trim, -1, 0f, false);
+                    }
+                }
+                Box(0f, height * 0.62f, 0f, size * 0.42f, height * 0.14f, size * 0.42f, wall, trim);
+                Box(0f, height * 0.76f, 0f, size * 0.28f, height * 0.08f, size * 0.28f, wall, trim);
+                Taper(0f, height * 0.84f, 0f, size * 0.24f, size * 0.24f, height * 0.16f, 0.5f, 0.5f, trim, -1, 0f, false);
+                for (int i = 0; i < 5; i++)
+                    Beam(new V3(0f, height + 1f, 0f), new V3(CityMath.Sin(i * 72f) * 2f, height + 1f + CityMath.Cos(i * 72f) * 2f, 0f), 0.6f, 0.4f, gold, false);
+                for (int side = 0; side < 4; side++)
+                {
+                    At(0f, 0f, 0f, side * 90f, () =>
+                    {
+                        for (int fin = -3; fin <= 3; fin++)
+                            Slab(fin * size * 0.1f, 0f, -size * 0.31f, 0.7f, height * 0.62f + 1.4f, 0.5f, trim, true, false);
+                    });
+                }
+                Slab(0f, 0f, -size * 0.31f, size * 0.22f, 6f, 1.4f, trim);
+                Slab(0f, 0f, -size * 0.31f - 1.4f, size * 0.12f, 4.6f, 0.1f, Paint(0x35414A));
             });
         }
 

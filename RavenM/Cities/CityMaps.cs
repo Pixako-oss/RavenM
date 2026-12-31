@@ -38,6 +38,11 @@ namespace RavenM.Cities
             Add("london", "London", London.Build, true, false),
             Add("tokyo", "Tokyo", Tokyo.Build, true, false),
             Add("cairo", "Cairo", Cairo.Build, true, true, MapMetaData.MapBiome.Desert),
+            Add("moscow", "Moscow", Moscow.Build, true, false, MapMetaData.MapBiome.Snow),
+            Add("istanbul", "Istanbul", Istanbul.Build, true, false),
+            Add("dubai", "Dubai", Dubai.Build, true, true, MapMetaData.MapBiome.Desert),
+            Add("sydney", "Sydney", Sydney.Build, true, true),
+            Add("beijing", "Beijing", Beijing.Build, true, false),
         };
 
         private static City Add(string id, string name, Func<CityMap> build, bool boats, bool aircraft, MapMetaData.MapBiome biome = MapMetaData.MapBiome.Grass)
