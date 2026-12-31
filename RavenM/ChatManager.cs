@@ -1,4 +1,5 @@
-﻿using System;
+﻿using RavenM.UI;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -128,7 +129,8 @@ namespace RavenM
 
         private void OnGUI()
         {
-            if (LobbySystem.instance.InLobby)
+            // The multiplayer screen has its own chat.
+            if (LobbySystem.instance.InLobby && !MultiplayerScreen.instance.IsShown)
                 CreateChatArea();
         }
 
@@ -410,6 +412,23 @@ namespace RavenM
         }
 
         /// <summary>
+        /// Send what the player has typed, which may be a command.
+        /// </summary>
+        public void SubmitChat(string message, bool isGlobal)
+        {
+            string trimmed = message.Trim();
+            if (trimmed.StartsWith("/") || trimmed.StartsWith("、"))
+            {
+                ProcessCommand(message.Replace("、", "/"), SteamId.m_SteamID, true);
+                return;
+            }
+
+            AppendToChatLink(SteamId.m_SteamID, message, teamOnly: !isGlobal);
+            // Also reaches players who are not in the match yet.
+            SendLobbyChat($"{(isGlobal ? "" : HASH_CHAT_TEAM)}{message}");
+        }
+
+        /// <summary>
         /// Creates the events for interacting with the chat area
         /// </summary>
         /// <param name="isLobbyChat">If true, the chat message won't attempt to get the player's current team for their name colour. False by default</param>
@@ -447,46 +466,8 @@ namespace RavenM
                 {
                     if (!string.IsNullOrEmpty(CurrentChatMessage))
                     {
-                        var currentChatMessageTrimed = CurrentChatMessage.Trim();
-                        bool isCommand = currentChatMessageTrimed.StartsWith("/") | currentChatMessageTrimed.StartsWith("、") ? true : false;
-                        if (isCommand)
-                        {
-                            ProcessCommand(CurrentChatMessage.Replace("、", "/"), SteamId.m_SteamID, true);
-                            CurrentChatMessage = string.Empty;
-                        }
-                        else
-                        {
-                            AppendToChatLink(SteamId.m_SteamID, CurrentChatMessage, teamOnly:!ChatMode);
-                            SendLobbyChat($"{(ChatMode ? "" : HASH_CHAT_TEAM)}{CurrentChatMessage}");
-                            /*
-                            // Send message to users in lobby if not team chat
-                            // TODO: Get messages sent from in game -> lobby
-                            // just said that if some players arent entered the map yet but if we want them get message
-                            // it is needed? idk
-                            // now it is added
-                            // if (ChatMode)
-                            // {
-                            //     SendLobbyChat(CurrentChatMessage);
-                            // }
-                            //
-                            using MemoryStream memoryStream = new MemoryStream();
-                            var chatPacket = new ChatPacket
-                            {
-                                Id = ActorManager.instance.player.GetComponent<GuidComponent>().guid,
-                                Message = CurrentChatMessage,
-                                TeamOnly = !ChatMode,
-                            };
-
-                            using (var writer = new ProtocolWriter(memoryStream))
-                            {
-                                writer.Write(chatPacket);
-                            }
-                            byte[] data = memoryStream.ToArray();
-
-                            IngameNetManager.instance.SendPacketToServer(data, PacketType.Chat, Constants.k_nSteamNetworkingSend_Reliable);
-                            */
-                            CurrentChatMessage = string.Empty;
-                        }
+                        SubmitChat(CurrentChatMessage, ChatMode);
+                        CurrentChatMessage = string.Empty;
                     }
                     TypeIntention = false;
                 }
