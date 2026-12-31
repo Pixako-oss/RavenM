@@ -52,7 +52,9 @@ namespace RavenM.UI
         /// <summary>
         /// Is the screen shown right now? The campaign board is shown in front of it.
         /// </summary>
-        public bool IsShown => isOpen && IsMenuReady && !CampaignBoardUI.IsShown;
+        public bool IsShown => isOpen && IsMenuReady && !IsBoardShown;
+
+        private static bool IsBoardShown => CampaignBoardUI.IsShown || ConquestScreen.IsShown;
 
         /// <summary>
         /// The game opens its first page only once all mods are loaded. Lobbies need them too.
@@ -73,7 +75,8 @@ namespace RavenM.UI
             model.LeaveLobby = () => Lobby.LeaveLobby();
             model.InviteFriends = InviteFriends;
             model.SwitchSide = SwitchSide;
-            model.ShowBoard = () => CampaignBoardUI.isVisible = true;
+            model.ShowBoard = () => CampaignBoardUI.isVisible = ConquestScreen.isVisible = true;
+            model.OpenConquest = () => ConquestScreen.instance.OpenSetup();
             model.StartMatch = () => InstantActionConfigMenu.instance.StartGame();
             model.OpenInstantAction = () => OpenGamePage(MainMenu.PAGE_INSTANT_ACTION);
             model.OpenCampaigns = () => OpenGamePage(MainMenu.PAGE_CAMPAIGN);
@@ -138,7 +141,9 @@ namespace RavenM.UI
             if (!IsMenuReady)
                 return false;
 
-            if (CampaignBoardUI.IsShown)
+            if (ConquestScreen.IsShown)
+                ConquestScreen.instance.GoBack();
+            else if (CampaignBoardUI.IsShown)
                 CampaignBoardUI.isVisible = false;
             else if (isOpen)
                 Close();
@@ -231,7 +236,7 @@ namespace RavenM.UI
             wasInMenu = isInMenu;
             wasInLobby = isInLobby;
 
-            bool isBoardShown = CampaignBoardUI.IsShown;
+            bool isBoardShown = IsBoardShown;
             BlockClicks(IsShown || isBoardShown || isInMenu && Lobby.HasDialog);
 
             if (!IsMenuReady || isBoardShown)
@@ -260,7 +265,7 @@ namespace RavenM.UI
 
         private void OnGUI()
         {
-            if (!IsMenuReady || CampaignBoardUI.IsShown)
+            if (!IsMenuReady || IsBoardShown)
                 return;
 
             // Behind the lobby's messages.
@@ -401,7 +406,7 @@ namespace RavenM.UI
             model.Lobby = CreateEntry(lobby.ActualLobbyID) ?? new LobbyEntry();
             model.LobbyCode = lobby.ActualLobbyID.GetAccountID().ToString();
             model.Chat = ChatManager.instance.FullChatLink;
-            model.CanShowBoard = CampaignBoardUI.IsAvailable;
+            model.CanShowBoard = CampaignBoardUI.IsAvailable || ConquestScreen.IsAvailable;
 
             string campaign = lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE);
             bool isStarted = lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_STARTED) == LobbySystem.HASH_LOBBYDATA_STARTED_YES;
@@ -419,6 +424,7 @@ namespace RavenM.UI
             model.CanStart = lobby.IsLobbyOwner && !lobby.returnToPlayPage && InstantActionConfigMenu.instance != null && model.IsReady;
             model.CanMoveMembers = lobby.IsLobbyOwner && !lobby.IsSideFixed;
             model.LobbyStatus = lobby.isChatOnlyLobby ? "You can only chat in this lobby."
+                : ConquestScreen.IsAvailable ? "A game of Conquest is running."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BOARD ? "The host is on the campaign board."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BATTLE ? "A campaign battle is running."
                 : isStarted ? "The match is running."
