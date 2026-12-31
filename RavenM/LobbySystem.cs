@@ -1511,6 +1511,26 @@ namespace RavenM
             }
         }
 
+        /// <summary>
+        /// RavenM's menu only shows up in Instant Action, which is easy to miss. This leads there.
+        /// </summary>
+        private void DrawPlayMenuButton()
+        {
+            float scale = Screen.height / 1080f;
+            var style = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(28f * scale) };
+            var rect = new Rect(Screen.width / 2f - 200f * scale, Screen.height - 115f * scale, 400f * scale, 60f * scale);
+
+            // The page does not open until all mods are loaded.
+            GUI.enabled = ModManager.instance.contentHasFinishedLoading;
+            if (GUI.Button(rect, "MULTIPLAYER", style))
+            {
+                MainMenu.instance.OpenPageIndex(MainMenu.PAGE_INSTANT_ACTION);
+                if (!InLobby && GUIStack.Count == 0)
+                    GUIStack.Push(GUIStackState.Main);
+            }
+            GUI.enabled = true;
+        }
+
         private void OnGUI()
         {
             if (GameManager.instance == null || GameManager.IsIngame(out _) && (Settings.showInLobbyMenuAtPauseMenu.Value ? (IngameMenuUi.instance != null && !IngameMenuUi.instance.canvas.enabled) : (LoadoutUi.instance != null && LoadoutUi.HasBeenClosed())))
@@ -1520,7 +1540,11 @@ namespace RavenM
             {
                 var menu_page = (int)typeof(MainMenu).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(MainMenu.instance);
                 if (menu_page != MainMenu.PAGE_INSTANT_ACTION)
+                {
+                    if (menu_page == MainMenu.PAGE_PLAY)
+                        DrawPlayMenuButton();
                     return;
+                }
                 else
                 {
                     if (GUI.Button(new Rect(Screen.width / 2 - 75, Screen.height - 25, 150, 30f), "Multiplayer") & !InLobby)
