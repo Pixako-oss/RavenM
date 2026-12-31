@@ -34,5 +34,6 @@
         RemoveActor,
         StartDetection,
         Trigger,
+        BreakGlass,
     }
 }

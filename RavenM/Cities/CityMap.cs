@@ -85,6 +85,19 @@ namespace RavenM.Cities
         public float Pitch;
     }
 
+    /// <summary>
+    /// Glass that breaks when it's hit.
+    /// </summary>
+    public struct CityPane
+    {
+        public V3 Center;
+        public float Yaw;
+        public float Width;
+        public float Height;
+        /// <summary>The same as in `CityMesh`</summary>
+        public int Part;
+    }
+
     public class CityPoint
     {
         public string Name;
@@ -193,6 +206,7 @@ namespace RavenM.Cities
 
         /// <summary>The middle of each floor inside of a house</summary>
         public List<V3> Rooms = new List<V3>();
+        public List<CityPane> Panes = new List<CityPane>();
         public List<CityPoint> Points = new List<CityPoint>();
         public List<CityVehicle> Vehicles = new List<CityVehicle>();
         public List<CityTurret> Turrets = new List<CityTurret>();

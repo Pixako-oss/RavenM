@@ -396,6 +396,23 @@ namespace RavenM.Cities
             anchor = oldAnchor;
         }
 
+        private const int PART_SIZE = 48, PARTS = CityMap.SIZE / PART_SIZE;
+
+        private static int PartOf(V3 spot)
+        {
+            int column = (int)CityMath.Clamp((spot.X + CityMap.SIZE / 2f) / PART_SIZE, 0f, PARTS - 1);
+            int row = (int)CityMath.Clamp((spot.Z + CityMap.SIZE / 2f) / PART_SIZE, 0f, PARTS - 1);
+            return row * PARTS + column;
+        }
+
+        /// <summary>
+        /// Glass that breaks. Its lower edge is at `y`.
+        /// </summary>
+        private void Glazing(float x, float y, float z, float width, float height)
+        {
+            Map.Panes.Add(new CityPane { Center = World(x, y + height / 2f, z), Yaw = turn, Width = width, Height = height, Part = PartOf(anchor) });
+        }
+
         private CityMesh MeshFor(int surface, V3 position)
         {
             int material = surface >= PALETTE_OFFSET ? 0 : surface;
@@ -404,11 +421,8 @@ namespace RavenM.Cities
             if (detail != CityDetail.Always)
             {
                 // A whole house has to change at once.
-                const int SIZE = 48, COUNT = CityMap.SIZE / SIZE;
-                int column = (int)CityMath.Clamp((anchor.X + CityMap.SIZE / 2f) / SIZE, 0f, COUNT - 1);
-                int row = (int)CityMath.Clamp((anchor.Z + CityMap.SIZE / 2f) / SIZE, 0f, COUNT - 1);
-                changing = row * COUNT + column;
-                chunk = 100 + changing + ((int)detail - 1) * COUNT * COUNT;
+                changing = PartOf(anchor);
+                chunk = 100 + changing + ((int)detail - 1) * PARTS * PARTS;
             }
             for (long part = 0; ; part++)
             {

@@ -310,6 +310,14 @@ namespace RavenM.Cities
                     yield return null;
             }
 
+            if (map.Panes.Count > 0)
+            {
+                foreach (var glass in CityGlass.Create(map, look, water))
+                {
+                    if (changing.TryGetValue(glass.Key, out var parts))
+                        parts[(int)CityDetail.Near].Add(glass.Value);
+                }
+            }
             foreach (var parts in changing.Values)
                 AddDetails(parts);
 
