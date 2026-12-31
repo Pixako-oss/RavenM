@@ -199,7 +199,7 @@ namespace RavenM.Conquest
         private void OnMoved()
         {
             if (State.Battle != null && State.Battle.MapId == string.Empty)
-                ChooseMap();
+                ChooseFirstMap();
             Save();
         }
 
@@ -231,12 +231,40 @@ namespace RavenM.Conquest
 
             void Add(string id, MapEntryData entry)
             {
+                // Those belong to their city.
+                if (entry.sceneName != null && entry.sceneName.StartsWith(ConquestCityMaps.SCENE_PREFIX))
+                    return;
                 if (entry.metaData.visibleInInstantAction && !entry.metaData.hasBuiltInGameMode)
                     maps[id] = entry;
             }
             return maps;
         }
 
+        private const string CITY_MAP = "city/";
+
+        /// <summary>
+        /// A city with its own map uses it. The host can still take another one.
+        /// </summary>
+        private void ChooseFirstMap()
+        {
+            var point = State.Points[State.Battle.To];
+            if (point.City != string.Empty && ConquestCityMaps.Find(point.City) != null)
+                State.SetMap(CITY_MAP + point.City, point.Name);
+            else
+                ChooseMap();
+        }
+
+        /// <returns>null if the map is not there any more</returns>
+        private static MapEntryData FindMap(string id)
+        {
+            if (id.StartsWith(CITY_MAP))
+                return ConquestCityMaps.Find(id.Substring(CITY_MAP.Length));
+            return GetMaps(true).TryGetValue(id, out var entry) ? entry : null;
+        }
+
+        /// <summary>
+        /// Take a random map that fits the number of units.
+        /// </summary>
         public void ChooseMap()
         {
             var maps = GetMaps(State.Settings.UseWorkshopMaps);
@@ -263,11 +291,12 @@ namespace RavenM.Conquest
             if (battle == null)
                 return;
 
-            if (!GetMaps(true).TryGetValue(battle.MapId, out var entry))
+            var entry = FindMap(battle.MapId);
+            if (entry == null)
             {
                 // A mod may have been turned off since the game was saved.
                 ChooseMap();
-                entry = GetMaps(true)[battle.MapId];
+                entry = FindMap(battle.MapId);
             }
 
             var mode = GameManager.GetBuiltInGameModeByName("Battle");

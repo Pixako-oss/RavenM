@@ -114,7 +114,7 @@ namespace RavenM.UI
             isVisible = true;
             hostError = string.Empty;
             view.Reset();
-            setup = CreateBoard(setup?.Settings ?? new ConquestSettings());
+            setup = CreateBoard(setup?.Settings ?? new ConquestSettings { IsEarth = true });
             model.HasSave = ConquestGame.HasSave;
         }
 
