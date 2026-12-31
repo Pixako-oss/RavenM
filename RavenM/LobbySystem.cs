@@ -374,6 +374,7 @@ namespace RavenM
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
+            CampaignBoardSync.OnLeaveLobby();
             ChatManager.instance.ResetChat();
         }
     }
@@ -1100,7 +1101,10 @@ namespace RavenM
         private void Update()
         {
             if (GameManager.instance != null && !GameManager.IsInLoadingScreen())
+            {
                 CampaignBattle.UpdatePendingStart();
+                CampaignBoardSync.UpdateHost();
+            }
 
             if (GameManager.instance == null || GameManager.IsIngame(out _) || GameManager.IsInLoadingScreen())
                 return;
@@ -2014,6 +2018,8 @@ namespace RavenM
                         ? "Host is on the campaign board" : "Campaign battle is running");
                     if (GameManager.IsInMainMenu() && GUILayout.Button(CampaignBattle.fightAgainstHost ? "SIDE: ENEMY" : "SIDE: WITH HOST"))
                         CampaignBattle.fightAgainstHost = !CampaignBattle.fightAgainstHost;
+                    if (CampaignBoardUI.IsAvailable && GUILayout.Button(CampaignBoardUI.isVisible ? "HIDE BOARD" : "SHOW BOARD"))
+                        CampaignBoardUI.isVisible = !CampaignBoardUI.isVisible;
                 }
 
                 GUILayout.BeginHorizontal();

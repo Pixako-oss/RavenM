@@ -72,6 +72,7 @@ namespace RavenM
             var lobby = LobbySystem.instance;
 
             ClearPendingStart();
+            CampaignBoardSync.Close();
             lobby.SetLobbyDataDedup("started", "false");
             lobby.SetLobbyDataDedup(LOBBYDATA_STATE, LOBBYDATA_STATE_BOARD);
             SteamMatchmaking.SetLobbyMemberData(lobby.ActualLobbyID, "ready", "no");
@@ -167,6 +168,16 @@ namespace RavenM
 
             if (state == LOBBYDATA_STATE_NONE)
                 return false;
+
+            try
+            {
+                CampaignBoardSync.UpdateClient();
+            }
+            catch (Exception e)
+            {
+                // A board we can't read must not keep us out of the battles.
+                Plugin.logger.LogError($"Cannot read the campaign board: {e}");
+            }
 
             string matchId = lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
             bool isBattle = state == LOBBYDATA_STATE_BATTLE
