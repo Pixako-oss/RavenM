@@ -56,6 +56,7 @@ namespace RavenM.Voice
         public volatile bool IsRecording;
         public volatile bool IsPlaying;
         public volatile bool IsTestingSelf;
+        public volatile bool IsMuted;
         public volatile VoiceTransmit Transmit;
         public volatile string InputDevice = string.Empty;
         public volatile string OutputDevice = string.Empty;
@@ -338,6 +339,17 @@ namespace RavenM.Voice
             Level = Math.Max(0f, Math.Min(1f, level));
             bool isLoud = Level >= Math.Max(Threshold, Math.Min(noise + ABOVE_NOISE, 0.9f));
             noise = Level < noise ? noise + (Level - noise) * NOISE_FALL : Math.Min(Level, noise + (noiseFrames++ < NOISE_START ? NOISE_RISE_START : NOISE_RISE));
+
+            if (IsMuted)
+            {
+                // Neither the rest of the sentence nor the moment before unmuting may be heard.
+                hold = 0;
+                if (IsTransmitting)
+                    Send(new byte[0], 0, true);
+                IsTransmitting = false;
+                Array.Clear(previous, 0, FRAME);
+                return;
+            }
 
             var transmit = Transmit;
             if (transmit == VoiceTransmit.Always)

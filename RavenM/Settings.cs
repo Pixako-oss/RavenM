@@ -21,6 +21,7 @@ public static class Settings
     public static ConfigEntry<string> nameTagColorEnemy;
     public static ConfigEntry<float> voiceChatVolume;
     public static ConfigEntry<KeyboardShortcut> voiceChatKeybind;
+    public static ConfigEntry<KeyboardShortcut> voiceMuteKeybind;
     public static ConfigEntry<VoiceMode> voiceMode;
     public static ConfigEntry<string> voiceInputDevice;
     public static ConfigEntry<string> voiceOutputDevice;
@@ -57,6 +58,7 @@ public static class Settings
         voiceChatVolume = config.Bind("RavenM.Keybinds.Chat", "Voice chat volume", 1f, "");
         useClassicKeybindHook = config.Bind("RavenM.Keybinds.Chat", "Use classic keybind hook", false, "");
         voiceChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Voice chat keybind", new KeyboardShortcut(KeyCode.CapsLock), "");
+        voiceMuteKeybind = config.Bind("RavenM.Keybinds.Chat", "Mute microphone keybind", new KeyboardShortcut(KeyCode.J), "Press once to mute yourself, and again to unmute. If the game already uses the default key, a free one is used instead.");
         // Builds that had "Microphone mode" and "Open microphone threshold" saved push-to-talk and a threshold that is too high
         // for quiet microphones for everyone, even if they never chose them.
         voiceMode = config.Bind("RavenM.Voice", "When others hear you", VoiceMode.OpenMic, "OpenMic whenever you speak, PushToTalk while you hold the voice chat keybind.");

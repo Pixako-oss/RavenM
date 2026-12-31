@@ -9,6 +9,8 @@ using BepInEx.Configuration;
 using RavenM.UI;
 using Steamworks;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace RavenM.Voice
 {
@@ -54,6 +56,11 @@ namespace RavenM.Voice
         private readonly IntPtr[] messages = new IntPtr[MAX_MESSAGES];
         private Callback<SteamNetworkingMessagesSessionRequest_t> sessionRequest;
 
+        /// Tried in this order if the player has bound something else to the default key
+        private static readonly KeyCode[] MUTE_KEYS = { KeyCode.J, KeyCode.K, KeyCode.O, KeyCode.P, KeyCode.N, KeyCode.Insert, KeyCode.Home, KeyCode.End };
+        private static readonly SteelInput.KeyBinds[] GAME_KEYS = (SteelInput.KeyBinds[])Enum.GetValues(typeof(SteelInput.KeyBinds));
+        private KeyCode muteKey = KeyCode.J;
+
         private Texture2D micTexture;
         private int ownActorId = -1;
         private string publishedState;
@@ -81,6 +88,9 @@ namespace RavenM.Voice
 
         private static KeyCode TalkKey => Settings.voiceChatKeybind.Value.MainKey;
         public string TalkKeyName => TalkKey == KeyCode.CapsLock ? "CAPS LOCK" : TalkKey.ToString().ToUpperInvariant();
+
+        public bool IsMuted { get; set; }
+        public string MuteKeyName => muteKey.ToString().ToUpperInvariant();
 
         private static bool IsInLobby => LobbySystem.instance.InLobby && LobbySystem.instance.LobbyDataReady;
 
@@ -189,9 +199,14 @@ namespace RavenM.Voice
             {
                 nextUpdate = Time.unscaledTime + UPDATE_INTERVAL;
                 UpdateMembers();
+                if (GameManager.instance != null)
+                    muteKey = FindMuteKey();
             }
 
             bool isInLobby = IsInLobby;
+            if (isInLobby && Mode != VoiceMode.Off && Input.GetKeyDown(muteKey) && !IsTyping)
+                IsMuted = !IsMuted;
+            engine.IsMuted = IsMuted && !IsTesting;
             engine.InputDevice = InputDevice;
             engine.OutputDevice = OutputDevice;
             engine.InputGain = InputVolume;
@@ -209,7 +224,48 @@ namespace RavenM.Voice
             UpdateTargets();
         }
 
-        private static bool IsTyping => ChatManager.instance.TypeIntention || MultiplayerScreen.instance != null && MultiplayerScreen.instance.IsTyping;
+        private static bool IsTyping => ChatManager.instance.TypeIntention
+            || MultiplayerScreen.instance != null && MultiplayerScreen.instance.IsTyping
+            || IsTypingInGame;
+
+        private static bool IsTypingInGame
+        {
+            get
+            {
+                var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+                return selected != null && (selected.TryGetComponent(out InputField field) && field.isFocused
+                    || selected.TryGetComponent(out TMPro.TMP_InputField textField) && textField.isFocused);
+            }
+        }
+
+        private static KeyCode FindMuteKey()
+        {
+            var entry = Settings.voiceMuteKeybind;
+            var key = entry.Value.MainKey;
+            // Whoever has chosen a key wants to have that one.
+            if (!entry.Value.Equals(entry.DefaultValue) || !IsUsed(key))
+                return key;
+            foreach (var other in MUTE_KEYS)
+                if (!IsUsed(other))
+                    return other;
+            return key;
+        }
+
+        private static bool IsUsed(KeyCode key)
+        {
+            if (key == TalkKey || key == Settings.globalChatKeybind.Value.MainKey || key == Settings.teamChatKeybind.Value.MainKey
+                || key == Settings.placeMarkerKeybind.Value.MainKey || key == Settings.profilerKeybind.Value.MainKey)
+                return true;
+            foreach (var bind in GAME_KEYS)
+            {
+                if (!SteelInput.HasInputBound(bind))
+                    continue;
+                var input = SteelInput.GetInput(bind);
+                if (input.posKeyCode == key || input.negKeyCode == key)
+                    return true;
+            }
+            return false;
+        }
 
         #region Members
 
@@ -420,7 +476,14 @@ namespace RavenM.Voice
                 return;
 
             // Always there while the microphone is open, so that nobody forgets about it.
-            if (IsTransmitting || Mode == VoiceMode.OpenMic && engine.InputError == string.Empty)
+            if (IsMuted && Mode != VoiceMode.Off)
+            {
+                var badge = new Rect(315f / MenuGui.Scale, (Screen.height - 60f) / MenuGui.Scale, 220f, 50f);
+                MenuGui.Fill(badge, new Color(0f, 0f, 0f, 0.6f));
+                MenuGui.Texture(new Rect(badge.x + 5f, badge.y + 5f, 40f, 40f), micTexture, MenuGui.RED);
+                MenuGui.Label(new Rect(badge.x + 54f, badge.y, 160f, 50f), $"MUTED ({MuteKeyName})", 20, MenuGui.RED);
+            }
+            else if (IsTransmitting || Mode == VoiceMode.OpenMic && engine.InputError == string.Empty)
             {
                 GUI.color = IsTransmitting ? MenuGui.GREEN : new Color(1f, 1f, 1f, 0.35f);
                 GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), micTexture);

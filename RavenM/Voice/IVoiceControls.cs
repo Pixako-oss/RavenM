@@ -36,6 +36,11 @@ namespace RavenM.Voice
         /// </summary>
         bool IsSending { get; }
         string TalkKeyName { get; }
+        /// <summary>
+        /// Nobody hears us until we unmute. Not saved.
+        /// </summary>
+        bool IsMuted { get; set; }
+        string MuteKeyName { get; }
 
         void ListDevices();
         bool HasVoice(ulong member);

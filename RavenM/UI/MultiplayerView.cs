@@ -614,10 +614,16 @@ namespace RavenM.UI
         {
             if (member.IsUs)
             {
+                if (voice.Mode != VoiceMode.Off)
+                {
+                    MuteButton(voice, new Rect(rect.xMax - 124f, rect.y, 124f, rect.height), 16);
+                    rect.width -= 130f;
+                }
                 string text = voice.Mode == VoiceMode.Off ? "Microphone off"
+                    : voice.IsMuted ? "You are muted"
                     : voice.Mode == VoiceMode.OpenMic ? "Microphone on"
                     : $"Hold {voice.TalkKeyName} to talk";
-                MenuGui.Label(rect, text, 18, MenuGui.DIM);
+                MenuGui.Label(rect, text, 18, voice.IsMuted && voice.Mode != VoiceMode.Off ? MenuGui.RED : MenuGui.DIM);
             }
             else if (!voice.HasVoice(member.Id))
             {
@@ -631,6 +637,13 @@ namespace RavenM.UI
                     voice.SetVolume(member.Id, changed);
                 MenuGui.Label(new Rect(rect.xMax - 68f, rect.y, 68f, rect.height), Percent(changed), 18, changed == 0f ? MenuGui.RED : MenuGui.DIM);
             }
+        }
+
+        private static void MuteButton(IVoiceControls voice, Rect rect, int size)
+        {
+            string text = $"{(voice.IsMuted ? "UNMUTE" : "MUTE")} ({voice.MuteKeyName})";
+            if (MenuGui.Button(rect, text, size, color: voice.IsMuted ? new Color(0.7f, 0.15f, 0.1f, 0.9f) : MenuGui.BAR))
+                voice.IsMuted = !voice.IsMuted;
         }
 
         private static string Percent(float volume) => volume == 0f ? "MUTED" : $"{Mathf.RoundToInt(volume * 100f)}%";
@@ -789,6 +802,8 @@ namespace RavenM.UI
 
             y += 226f;
             MenuGui.Label(new Rect(x, y, 550f, 36f), "WHEN CAN OTHERS HEAR YOU?", 24, MenuGui.TEXT);
+            if (voice.Mode != VoiceMode.Off)
+                MuteButton(voice, new Rect(x + 770f, y - 12f, 370f, 46f), 22);
             y += 44f;
             ModeButton(voice, new Rect(x, y, 370f, 54f), VoiceMode.OpenMic, "WHENEVER YOU SPEAK");
             ModeButton(voice, new Rect(x + 385f, y, 370f, 54f), VoiceMode.PushToTalk, $"HOLD {voice.TalkKeyName}");
