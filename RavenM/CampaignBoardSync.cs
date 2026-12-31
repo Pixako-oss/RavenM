@@ -13,14 +13,16 @@ namespace RavenM
         int HostTeam { get; }
 
         /// <summary>
-        /// The team that has to move, or -1 while nobody can, such as during an animation.
+        /// Called regularly while the host is on the board.
         /// </summary>
-        int TurnTeam { get; }
+        void Update();
 
         /// <summary>
         /// The state everyone should see. Leave out anything that changes without a move, as each change is sent.
         /// </summary>
-        JSONNode Capture();
+        /// <param name="turnTeam">The team that has to move, or -1 while nobody can, such as during an animation</param>
+        /// <returns>null while the board is not ready</returns>
+        JSONNode Capture(out int turnTeam);
 
         /// <summary>
         /// Check a move of the enemy player against the campaign's rules, and make it if it is legal.
@@ -45,7 +47,8 @@ namespace RavenM
         private static ICampaignBoard board;
         private static CampaignBoardSnapshot published;
         private static string publishedContent;
-        private static float nextPublish;
+        private static float nextUpdate;
+        private static bool boardFailed;
 
         // Client
         private static string receivedHeader;
@@ -68,56 +71,66 @@ namespace RavenM
             && Received.TurnTeam != -1
             && LobbySystem.instance.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
 
-        private static bool IsHosting => board != null
+        private static bool IsHosting => LobbySystem.instance != null
             && LobbySystem.instance.InLobby
             && LobbySystem.instance.LobbyDataReady
             && LobbySystem.instance.IsLobbyOwner;
 
         /// <summary>
-        /// Is a player taking the turns of the campaign's enemy? If not, the campaign AI has to.
+        /// The player who takes the turns of the campaign's enemy, or 0 if the campaign AI has to. Host only.
         /// </summary>
-        public static bool HasCommander => IsHosting && FindCommander() != 0;
+        public static ulong CurrentCommander => IsHosting && board != null ? FindCommander() : 0;
 
         #region Host
 
         /// <summary>
-        /// The host's board is ready.
-        /// </summary>
-        public static void Open(ICampaignBoard newBoard)
-        {
-            board = newBoard;
-            published = null;
-            publishedContent = null;
-            nextPublish = 0f;
-        }
-
-        /// <summary>
-        /// The host left the board. Everyone keeps seeing the last state of it.
+        /// The level of the board is gone or reloading. Everyone keeps seeing the last state of it.
         /// </summary>
         public static void Close()
         {
             board = null;
             published = null;
             publishedContent = null;
+            boardFailed = false;
+            nextUpdate = 0f;
         }
 
         public static void UpdateHost()
         {
-            if (!IsHosting || !CampaignBattle.IsOnBoard() || Time.unscaledTime < nextPublish)
+            if (boardFailed || !IsHosting || Time.unscaledTime < nextUpdate || !CampaignBattle.IsOnBoard())
                 return;
 
-            nextPublish = Time.unscaledTime + HOST_INTERVAL;
-            Publish();
+            nextUpdate = Time.unscaledTime + HOST_INTERVAL;
+            try
+            {
+                board ??= CampaignLuaBoard.TryCreate();
+                if (board == null)
+                    return;
+
+                board.Update();
+                Publish();
+            }
+            catch (Exception e)
+            {
+                // Trying again would only fill the log. Without a board there is no commander, so the campaign AI plays.
+                Plugin.logger.LogError($"Cannot share the campaign board: {e}");
+                board = null;
+                boardFailed = true;
+            }
         }
 
         private static void Publish()
         {
+            var state = board.Capture(out int turnTeam);
+            if (state == null)
+                return;
+
             var snapshot = new CampaignBoardSnapshot
             {
                 Session = published?.Session ?? Guid.NewGuid().ToString("N"),
-                TurnTeam = board.TurnTeam,
+                TurnTeam = turnTeam,
                 Commander = FindCommander(),
-                Board = board.Capture(),
+                Board = state,
             };
 
             // Compare without the version, which would always differ.
@@ -167,25 +180,25 @@ namespace RavenM
                 return;
 
             string error;
-            if (!CampaignBattle.IsOnBoard())
+            if (board == null || !CampaignBattle.IsOnBoard())
                 error = "The host is not on the board.";
             else
             {
-                // Judge the move by the board as it is now, which may not have been sent yet.
-                Publish();
-                error = request.Refuse(published, board.HostTeam, sender);
-                if (error == null)
+                try
                 {
-                    try
+                    // Judge the move by the board as it is now, which may not have been sent yet.
+                    Publish();
+                    error = request.Refuse(published, board.HostTeam, sender);
+                    if (error == null)
                     {
                         error = board.TryMove(request.Move);
+                        Publish();
                     }
-                    catch (Exception e)
-                    {
-                        Plugin.logger.LogError($"Campaign move {request.Move} failed: {e}");
-                        error = "The host could not make this move.";
-                    }
-                    Publish();
+                }
+                catch (Exception e)
+                {
+                    Plugin.logger.LogError($"Campaign move {request.Move} failed: {e}");
+                    error = "The host could not make this move.";
                 }
             }
 
@@ -255,8 +268,7 @@ namespace RavenM
         /// </summary>
         public static void OnLeaveLobby()
         {
-            published = null;
-            publishedContent = null;
+            Close();
             Received = null;
             receivedHeader = null;
             IsWaitingForMove = false;

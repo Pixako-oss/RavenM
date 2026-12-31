@@ -2018,6 +2018,8 @@ namespace RavenM
                         ? "Host is on the campaign board" : "Campaign battle is running");
                     if (GameManager.IsInMainMenu() && GUILayout.Button(CampaignBattle.fightAgainstHost ? "SIDE: ENEMY" : "SIDE: WITH HOST"))
                         CampaignBattle.fightAgainstHost = !CampaignBattle.fightAgainstHost;
+                    if (CampaignBoardUI.IsAvailable && GUILayout.Button(CampaignBoardUI.isVisible ? "HIDE BOARD" : "SHOW BOARD"))
+                        CampaignBoardUI.isVisible = !CampaignBoardUI.isVisible;
                 }
 
                 GUILayout.BeginHorizontal();

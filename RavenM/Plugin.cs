@@ -262,6 +262,7 @@ namespace RavenM
                 var lobbyObject = new GameObject();
                 coreComponentInstances.Add(lobbyObject);
                 lobbyObject.AddComponent<LobbySystem>();
+                lobbyObject.AddComponent<CampaignBoardUI>();
                 DontDestroyOnLoad(lobbyObject);
 
                 var chatObject = new GameObject();

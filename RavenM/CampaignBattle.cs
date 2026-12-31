@@ -72,6 +72,7 @@ namespace RavenM
             var lobby = LobbySystem.instance;
 
             ClearPendingStart();
+            CampaignBoardSync.Close();
             lobby.SetLobbyDataDedup("started", "false");
             lobby.SetLobbyDataDedup(LOBBYDATA_STATE, LOBBYDATA_STATE_BOARD);
             SteamMatchmaking.SetLobbyMemberData(lobby.ActualLobbyID, "ready", "no");
