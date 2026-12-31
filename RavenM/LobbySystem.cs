@@ -1996,6 +1996,13 @@ namespace RavenM
                             SelectedMemberPrompt = memberId;
                         }
 
+                        if (memberId == SteamUser.GetSteamID() && Voice.VoiceChat.instance.Mode != Voice.VoiceMode.Off)
+                        {
+                            var voice = Voice.VoiceChat.instance;
+                            string text = voice.IsMuted ? $"<color=red>YOU ARE MUTED</color> - UNMUTE ({voice.MuteKeyName})" : $"MUTE YOURSELF ({voice.MuteKeyName})";
+                            if (GUILayout.Button(text))
+                                voice.IsMuted = !voice.IsMuted;
+                        }
                         if (Voice.VoiceChat.instance.HasVoice(memberId.m_SteamID))
                         {
                             float volume = Voice.VoiceChat.instance.GetVolume(memberId.m_SteamID);
