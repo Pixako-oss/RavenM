@@ -107,6 +107,7 @@ namespace RavenM.UI
                 nametag.Key.canvasGroup.alpha = 0f;
 
                 nameTagObjects.Remove(nametag.Key);
+                Destroy(nametag.Key.parentTransform.gameObject);
             }
         }
 
@@ -149,6 +150,9 @@ namespace RavenM.UI
         IEnumerator WaitUntilReady(Actor actor)
         {
             yield return new WaitUntil(() => loaded == true);
+            // The player could have left again while we were loading.
+            if (actor == null)
+                yield break;
             UI.GameUI.instance.CreateNameTagInstance(actor, UI.GameUI.instance.ravenMUICanvas.GetComponent<RectTransform>());
         }
         public void CreateNameTagInstance(Actor actor,RectTransform canvasTransform)
@@ -258,21 +262,34 @@ namespace RavenM.UI
         }
         void LateUpdate()
         {
-            if (!nameTagsEnabled)
+            Profiler.Begin(Profiler.Section.NameTags);
+            UpdateNameTags();
+            Profiler.End(Profiler.Section.NameTags);
+        }
+
+        private void UpdateNameTags()
+        {
+            if (!nameTagsEnabled || nameTagObjects.Count == 0)
             {
                 return;
             }
+
+            var camera = FpsActorController.instance.inPhotoMode ? SpectatorCamera.instance.camera : FpsActorController.instance.GetActiveCamera();
+            if (camera == null)
+                return;
 
             foreach (var kv in nameTagObjects.Keys)
             {
                 Actor actor = kv.actor;
 
-                if (((actor.controller as NetActorController).Flags & (int)ActorStateFlags.AiControlled) != 0)
+                if (actor == null || !(actor.controller is NetActorController controller))
+                    continue;
+
+                if ((controller.Flags & (int)ActorStateFlags.AiControlled) != 0)
                     continue;
                 if (onlyForTeam)
                     if (actor.team != playerTeamID)
                         continue;
-                var camera = FpsActorController.instance.inPhotoMode ? SpectatorCamera.instance.camera : FpsActorController.instance.GetActiveCamera();
                 Vector3 currentPos = actor.CenterPosition() + new Vector3(0, 1f, 0);
                 if (actor.IsSeated())
                 {

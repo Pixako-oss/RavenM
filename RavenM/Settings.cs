@@ -38,6 +38,7 @@ public static class Settings
     public static ConfigEntry<int> markerAliveTime;
     public static ConfigEntry<int> chatFieldHiddenDelay;
     public static ConfigEntry<bool> showTipsAnnouncement;
+    public static ConfigEntry<KeyboardShortcut> profilerKeybind;
     public static void Init()
     {
         var config = Plugin.config;
@@ -64,6 +65,7 @@ public static class Settings
         chatFieldHiddenDelay = config.Bind("RavenM.Configs","Chat field hidden delay",0,"How long will chat field keep showing after delay when new message received(0 is disable to hide automatically).");
         showTipsAnnouncement = config.Bind("RavenM.Configs","Show tips announcement", true,"");
         forceRepeatConnecting = config.Bind("RavenM.Configs","Force repeat connecting", true,"Auto reepeat connecting to server when timeout");
+        profilerKeybind = config.Bind("RavenM.ZDebug", "Record performance keybind", new KeyboardShortcut(KeyCode.F6), "Starts and stops a performance recording. The result is saved in BepInEx/RavenM-profiles");
         debugMode = config.Bind("RavenM.ZDebug", "Debug mode", false, "");
         tipsAnnoucement = config.Bind("RavenM.ZDebug.Data", "tipsAnnoucement", "Remember to check updates on our site often!\n---\nThank all testers in discord server for debugging!", "");
         lastGetTipsAnnoucementDate = config.Bind("RavenM.ZDebug.Data", "lastGetTipsAnnoucementDate", "", "");

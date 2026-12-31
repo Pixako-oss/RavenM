@@ -1,5 +1,7 @@
 ﻿using UnityEngine;
 using HarmonyLib;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace RavenM
@@ -233,7 +235,6 @@ namespace RavenM
                 // ? Perhaps MountedWeapons are sometimes sent?
                 if (weaponWithName != null)
                 {
-                    Plugin.logger.LogInfo($"Changing weapon to: {weaponWithName.name}. current weapon: {actor.activeWeapon?.name}");
                     actor.EquipNewWeaponEntry(weaponWithName, actor.activeWeapon?.slot ?? 0, true);
                 }
             }
@@ -260,16 +261,37 @@ namespace RavenM
             if ((Targets.Flags & (int)ActorStateFlags.DeployParachute) != 0) actor.DeployParachute(); // Luckily this method will check if `parachuteDeployed` is `true`
         }
 
+        private static readonly Dictionary<int, WeaponManager.WeaponEntry> weaponsByHash = new Dictionary<int, WeaponManager.WeaponEntry>();
+        private static int cachedWeaponCount = -1;
+        private static int cachedMapWeaponCount = -1;
+
         public static WeaponManager.WeaponEntry GetWeaponEntryByHash(int hash)
         {
-            foreach (var entry in WeaponManager.instance.allWeapons)
-                if (entry.name.GetHashCode() == hash)
-                    return entry;
+            var allWeapons = WeaponManager.instance.allWeapons;
+            var mapWeapons = IngameNetManager.instance.MapWeapons;
 
-            foreach (var entry in IngameNetManager.instance.MapWeapons)
-                if (entry.name.GetHashCode() == hash)
-                    return entry;
-            return null;
+            bool found = weaponsByHash.TryGetValue(hash, out var weapon);
+
+            // Weapons come and go with the mods that are loaded.
+            if (found && (allWeapons.Contains(weapon) || mapWeapons.Contains(weapon)))
+                return weapon;
+
+            // An actor asks for its weapon every frame until it has it, so don't search again if nothing is new.
+            if (!found && allWeapons.Count == cachedWeaponCount && mapWeapons.Count == cachedMapWeaponCount)
+                return null;
+
+            cachedWeaponCount = allWeapons.Count;
+            cachedMapWeaponCount = mapWeapons.Count;
+            weaponsByHash.Clear();
+
+            // The first one wins.
+            foreach (var entry in allWeapons.Concat(mapWeapons))
+            {
+                if (entry.name != null && !weaponsByHash.ContainsKey(entry.name.GetHashCode()))
+                    weaponsByHash[entry.name.GetHashCode()] = entry;
+            }
+
+            return weaponsByHash.TryGetValue(hash, out weapon) ? weapon : null;
         }
 
         public override bool CanBeRammedBy(Vehicle vehicle)
