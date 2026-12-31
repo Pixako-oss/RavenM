@@ -25,12 +25,14 @@
     <EmbeddedResource Include="assets\kickanimcontroller" />
     <EmbeddedResource Include="assets\CampaignBoard.lua" />
   <EmbeddedResource Include="assets\UIBundle" />
+    <EmbeddedResource Include="$(PkgConcentus)\lib\netstandard1.0\Concentus.dll" LogicalName="RavenM.Concentus.dll" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
     <PackageReference Include="BepInEx.Core" Version="5.4.21" />
     <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" />
+    <PackageReference Include="Concentus" Version="1.1.7" IncludeAssets="compile" GeneratePathProperty="true" />
     <PackageReference Include="Ravenfield.GameLibs" Version="0.40.1" IncludeAssets="compile" />
     <PackageReference Include="Ravenfield.ThirdpartyLibs" Version="0.32.1" IncludeAssets="compile" />
     <PackageReference Include="UnityEngine.Modules" Version="2020.3.48" IncludeAssets="compile" />

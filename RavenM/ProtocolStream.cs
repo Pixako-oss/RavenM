@@ -292,12 +292,6 @@ namespace RavenM
             Write(value.TeamOnly);
         }
 
-        public void Write(VoicePacket value)
-        {
-            Write(value.Id);
-            Write(value.Voice.Length);
-            Write(value.Voice);
-        }
         public void Write(SpawnCustomGameObjectPacket value)
         {
             Write(value.SourceID);
@@ -863,15 +857,6 @@ namespace RavenM
                 Id = ReadInt32(),
                 Message = ReadString(),
                 TeamOnly = ReadBoolean(),
-            };
-        }
-
-        public VoicePacket ReadVoicePacket()
-        {
-            return new VoicePacket
-            {
-                Id = ReadInt32(),
-                Voice = ReadBytes(ReadInt32()),
             };
         }
 

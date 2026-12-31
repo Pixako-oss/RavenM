@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using BepInEx.Configuration;
+using RavenM.UI;
+using Steamworks;
+using UnityEngine;
+
+namespace RavenM.Voice
+{
+    /// <summary>
+    /// Voice chat with everyone in the lobby, and with the players around us during a match.
+    /// Goes directly from player to player, so it does not need a match or a host.
+    /// </summary>
+    public class VoiceChat : MonoBehaviour, IVoiceControls
+    {
+        public static VoiceChat instance;
+
+        /// <summary>
+        /// Set by each member who has voice chat: either `IN_LOBBY`, or the ID of their actor during a match.
+        /// </summary>
+        private const string MEMBERDATA_VOICE = "voice";
+        private const string IN_LOBBY = "lobby";
+
+        private const int CHANNEL = 7;
+        private const int MAX_MESSAGES = 64;
+        private const float UPDATE_INTERVAL = 0.25f;
+        private const float SAVE_DELAY = 0.5f;
+        /// Meters. Everyone sees the others at a slightly different position.
+        private const float SEND_MARGIN = 10f;
+
+        private class Member
+        {
+            public CSteamID Id;
+            public string Name;
+            public bool IsInMatch;
+            public int ActorId;
+            public bool ShouldSend;
+        }
+
+        private VoiceEngine engine;
+        private VoiceVolumes volumes;
+        private readonly Dictionary<ulong, Member> members = new Dictionary<ulong, Member>();
+        private readonly IntPtr[] messages = new IntPtr[MAX_MESSAGES];
+        private Callback<SteamNetworkingMessagesSessionRequest_t> sessionRequest;
+
+        private Texture2D micTexture;
+        private int ownActorId = -1;
+        private string publishedState;
+        private float nextUpdate;
+        private float saveTime;
+        private float testUntil;
+
+        /// The config file is not up to date
+        private bool shouldSave;
+
+        public VoiceMode Mode { get => Settings.voiceMode.Value; set => Change(Settings.voiceMode, value); }
+        public string InputDevice { get => Settings.voiceInputDevice.Value; set => Change(Settings.voiceInputDevice, value); }
+        public string OutputDevice { get => Settings.voiceOutputDevice.Value; set => Change(Settings.voiceOutputDevice, value); }
+        public float InputVolume { get => Settings.voiceInputVolume.Value; set => Change(Settings.voiceInputVolume, value); }
+        public float OutputVolume { get => Settings.voiceChatVolume.Value; set => Change(Settings.voiceChatVolume, value); }
+        public float Threshold { get => Settings.voiceThreshold.Value; set => Change(Settings.voiceThreshold, value); }
+
+        public bool IsTransmitting => engine.IsTransmitting && Mode != VoiceMode.Off && !IsTesting && IsInLobby;
+        public float Level => engine.Level;
+        public List<VoiceDevice> Inputs => engine.Inputs;
+        public List<VoiceDevice> Outputs => engine.Outputs;
+        public string InputError => engine.InputError;
+        public string OutputError => engine.OutputError;
+
+        private static KeyCode TalkKey => Settings.voiceChatKeybind.Value.MainKey;
+        public string TalkKeyName => TalkKey == KeyCode.CapsLock ? "CAPS LOCK" : TalkKey.ToString().ToUpperInvariant();
+
+        private static bool IsInLobby => LobbySystem.instance.InLobby && LobbySystem.instance.LobbyDataReady;
+
+        /// <summary>
+        /// Lets us hear our own microphone. Stops by itself, so that it can't be forgotten.
+        /// </summary>
+        public bool IsTesting
+        {
+            get => Time.unscaledTime < testUntil;
+            set => testUntil = value ? Time.unscaledTime + 15f : 0f;
+        }
+
+        private void Awake()
+        {
+            instance = this;
+
+            volumes = VoiceVolumes.Parse(Settings.voicePlayerVolumes.Value);
+
+            bool isWindows = Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor;
+            IVoiceDevices devices = isWindows ? new WindowsVoiceDevices() : gameObject.AddComponent<UnityVoiceDevices>();
+            engine = new VoiceEngine(devices, text => Plugin.logger.LogWarning(text));
+
+            using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.mic.png");
+            using var memory = new MemoryStream();
+            resource.CopyTo(memory);
+            micTexture = new Texture2D(2, 2);
+            micTexture.LoadImage(memory.ToArray());
+
+            sessionRequest = Callback<SteamNetworkingMessagesSessionRequest_t>.Create(OnSessionRequest);
+        }
+
+        private void OnApplicationQuit()
+        {
+            Save();
+            engine.Stop();
+        }
+
+        private void OnDestroy()
+        {
+            Save();
+            engine.Stop();
+            sessionRequest.Dispose();
+            Destroy(micTexture);
+        }
+
+        #region Settings
+
+        /// <summary>
+        /// Writes the config file a moment later, as sliders change something in every frame.
+        /// </summary>
+        private void Change<T>(ConfigEntry<T> entry, T value)
+        {
+            if (EqualityComparer<T>.Default.Equals(entry.Value, value))
+                return;
+
+            bool previous = Plugin.config.SaveOnConfigSet;
+            Plugin.config.SaveOnConfigSet = false;
+            entry.Value = value;
+            Plugin.config.SaveOnConfigSet = previous;
+
+            shouldSave = true;
+            saveTime = Time.unscaledTime + SAVE_DELAY;
+        }
+
+        private void Save()
+        {
+            if (shouldSave)
+                Plugin.config.Save();
+            shouldSave = false;
+        }
+
+        public void ListDevices() => engine.ListDevices();
+
+        public float GetVolume(ulong id) => volumes[id];
+
+        public void SetVolume(ulong id, float volume)
+        {
+            volumes[id] = volume;
+            Change(Settings.voicePlayerVolumes, volumes.ToString());
+        }
+
+        #endregion
+
+        public bool HasVoice(ulong id) => members.ContainsKey(id);
+
+        public bool IsSpeaking(ulong id)
+        {
+            return id == ChatManager.instance.SteamId.m_SteamID ? IsTransmitting : members.ContainsKey(id) && engine.IsSpeaking(id);
+        }
+
+        private void Update()
+        {
+            if (shouldSave && Time.unscaledTime >= saveTime)
+                Save();
+
+            if (Time.unscaledTime >= nextUpdate)
+            {
+                nextUpdate = Time.unscaledTime + UPDATE_INTERVAL;
+                UpdateMembers();
+            }
+
+            bool isInLobby = IsInLobby;
+            engine.InputDevice = InputDevice;
+            engine.OutputDevice = OutputDevice;
+            engine.InputGain = InputVolume;
+            engine.OutputGain = OutputVolume;
+            engine.Threshold = Threshold;
+            engine.IsRecording = IsTesting || isInLobby && Mode != VoiceMode.Off;
+            engine.IsPlaying = IsTesting || isInLobby;
+            engine.IsTestingSelf = IsTesting;
+            engine.Transmit = IsTesting && Mode != VoiceMode.OpenMic ? VoiceTransmit.Always
+                : Mode == VoiceMode.OpenMic ? VoiceTransmit.WhenLoud
+                : Mode == VoiceMode.PushToTalk && Input.GetKey(TalkKey) && !IsTyping ? VoiceTransmit.Always
+                : VoiceTransmit.Never;
+
+            UpdateProximity();
+            SendPackets();
+            ReceivePackets();
+        }
+
+        private static bool IsTyping => ChatManager.instance.TypeIntention || MultiplayerScreen.instance != null && MultiplayerScreen.instance.IsTyping;
+
+        #region Members
+
+        private void UpdateMembers()
+        {
+            if (!IsInLobby)
+            {
+                publishedState = null;
+                ownActorId = -1;
+                foreach (ulong id in members.Keys.ToList())
+                    RemoveMember(id);
+                return;
+            }
+
+            var lobby = LobbySystem.instance;
+            ownActorId = GetOwnActorId();
+            string state = ownActorId == -1 ? IN_LOBBY : ownActorId.ToString(CultureInfo.InvariantCulture);
+            // A different lobby has to be told again.
+            string publish = $"{lobby.ActualLobbyID}/{state}";
+            if (publishedState != publish)
+            {
+                publishedState = publish;
+                SteamMatchmaking.SetLobbyMemberData(lobby.ActualLobbyID, MEMBERDATA_VOICE, state);
+            }
+
+            var current = new HashSet<ulong>();
+            foreach (var id in lobby.GetLobbyMembers())
+            {
+                string data = lobby.GetLobbyMemberData(id, MEMBERDATA_VOICE);
+                if (string.IsNullOrEmpty(data) || id == ChatManager.instance.SteamId || lobby.CurrentBannedMembers.Contains(id))
+                    continue;
+
+                current.Add(id.m_SteamID);
+                if (!members.TryGetValue(id.m_SteamID, out var member))
+                {
+                    members[id.m_SteamID] = member = new Member { Id = id };
+                    // Connecting takes a while, so do it before anybody speaks.
+                    Send(id, new byte[] { 0 }, Constants.k_nSteamNetworkingSend_Reliable);
+                }
+                member.Name = SteamFriends.GetFriendPersonaName(id);
+                member.IsInMatch = int.TryParse(data, NumberStyles.Integer, CultureInfo.InvariantCulture, out member.ActorId);
+            }
+
+            foreach (ulong id in members.Keys.Where(x => !current.Contains(x)).ToList())
+                RemoveMember(id);
+        }
+
+        private void RemoveMember(ulong id)
+        {
+            var identity = GetIdentity(members[id].Id);
+            SteamNetworkingMessages.CloseSessionWithUser(ref identity);
+            engine.RemoveSpeaker(id);
+            members.Remove(id);
+        }
+
+        /// <returns>-1 if we are not in a match</returns>
+        private static int GetOwnActorId()
+        {
+            if (!IngameNetManager.instance.IsClient || ActorManager.instance == null || ActorManager.instance.player == null)
+                return -1;
+            return ActorManager.instance.player.TryGetComponent(out GuidComponent guid) ? guid.guid : -1;
+        }
+
+        #endregion
+
+        #region Proximity
+
+        /// <summary>
+        /// In the lobby, everyone hears everyone. In a match, players hear those around them. While they are dead, they hear
+        /// the others who are waiting to spawn, but not the ones who are still fighting.
+        /// </summary>
+        private void UpdateProximity()
+        {
+            var player = ownActorId != -1 && ActorManager.instance != null ? ActorManager.instance.player : null;
+            var camera = player != null && !player.dead && FpsActorController.instance != null ? FpsActorController.instance.GetActiveCamera() : null;
+
+            foreach (var member in members.Values)
+            {
+                var gains = Vector2.zero;
+                member.ShouldSend = false;
+
+                if (ownActorId == -1)
+                {
+                    member.ShouldSend = !member.IsInMatch;
+                    gains = member.IsInMatch ? Vector2.zero : Vector2.one;
+                }
+                else if (player != null && member.IsInMatch
+                    && IngameNetManager.instance.ClientActors.TryGetValue(member.ActorId, out var actor) && actor != null
+                    && actor.dead == player.dead)
+                {
+                    if (player.dead)
+                    {
+                        member.ShouldSend = true;
+                        gains = Vector2.one;
+                    }
+                    else
+                    {
+                        var offset = actor.Position() - player.Position();
+                        member.ShouldSend = offset.magnitude < VoiceProximity.MAX_DISTANCE + SEND_MARGIN;
+                        gains = VoiceProximity.GetGains(offset, camera != null ? camera.transform.right : player.transform.right);
+                    }
+                }
+
+                gains *= volumes[member.Id.m_SteamID];
+                engine.SetGain(member.Id.m_SteamID, gains.x, gains.y);
+            }
+        }
+
+        #endregion
+
+        #region Steam
+
+        private static SteamNetworkingIdentity GetIdentity(CSteamID id)
+        {
+            var identity = new SteamNetworkingIdentity();
+            identity.SetSteamID(id);
+            return identity;
+        }
+
+        private void OnSessionRequest(SteamNetworkingMessagesSessionRequest_t request)
+        {
+            var id = request.m_identityRemote.GetSteamID();
+            var lobby = LobbySystem.instance;
+            if (IsInLobby && lobby.GetLobbyMembers().Contains(id) && !lobby.CurrentBannedMembers.Contains(id))
+                SteamNetworkingMessages.AcceptSessionWithUser(ref request.m_identityRemote);
+        }
+
+        private static unsafe void Send(CSteamID id, byte[] data, int flags)
+        {
+            var identity = GetIdentity(id);
+            fixed (byte* pointer = data)
+            {
+                SteamNetworkingMessages.SendMessageToUser(ref identity, (IntPtr)pointer, (uint)data.Length,
+                    flags | Constants.k_nSteamNetworkingSend_AutoRestartBrokenSession, CHANNEL);
+            }
+        }
+
+        private void SendPackets()
+        {
+            byte[] packet;
+            while ((packet = engine.GetPacket()) != null)
+            {
+                if (!IsInLobby || Mode == VoiceMode.Off || IsTesting)
+                    continue;
+                foreach (var member in members.Values)
+                    if (member.ShouldSend)
+                        Send(member.Id, packet, Constants.k_nSteamNetworkingSend_UnreliableNoNagle);
+            }
+        }
+
+        private void ReceivePackets()
+        {
+            int count;
+            do
+            {
+                count = SteamNetworkingMessages.ReceiveMessagesOnChannel(CHANNEL, messages, MAX_MESSAGES);
+                for (int i = 0; i < count; i++)
+                {
+                    try
+                    {
+                        var message = Marshal.PtrToStructure<SteamNetworkingMessage_t>(messages[i]);
+                        ulong id = message.m_identityPeer.GetSteamID64();
+                        if (!members.ContainsKey(id) || message.m_cbSize <= 0)
+                            continue;
+                        var data = new byte[message.m_cbSize];
+                        Marshal.Copy(message.m_pData, data, 0, data.Length);
+                        engine.AddPacket(id, data);
+                    }
+                    finally
+                    {
+                        SteamNetworkingMessage_t.Release(messages[i]);
+                    }
+                }
+            }
+            while (count == MAX_MESSAGES);
+        }
+
+        #endregion
+
+        private void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint || !IsInLobby || GameManager.instance == null || GameManager.IsInLoadingScreen()
+                || MultiplayerScreen.instance != null && MultiplayerScreen.instance.IsShown
+                || IngameNetManager.instance.IsClient && !Settings.showIngameUI.Value)
+                return;
+
+            if (IsTransmitting)
+                GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), micTexture);
+
+            float y = Screen.height - 60f;
+            foreach (var member in members.Values)
+            {
+                if (!engine.IsSpeaking(member.Id.m_SteamID))
+                    continue;
+                y -= 26f;
+                GUI.DrawTexture(new Rect(315f, y, 22f, 22f), micTexture);
+                GUI.Label(new Rect(341f, y, 300f, 24f), member.Name);
+            }
+        }
+    }
+}

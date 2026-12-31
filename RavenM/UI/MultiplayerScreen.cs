@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
+using RavenM.Voice;
 using Steamworks;
 using TMPro;
 using UnityEngine;
@@ -58,10 +59,13 @@ namespace RavenM.UI
         private static bool IsMenuReady => GameManager.instance != null && GameManager.IsInMainMenu() && !GameManager.IsInLoadingScreen()
             && MainMenu.instance != null && LobbySystem.MenuPage > MainMenu.PAGE_SPLASH;
 
+        public bool IsTyping => isTyping;
+
         private void Awake()
         {
             instance = this;
 
+            model.Voice = VoiceChat.instance;
             model.Close = Close;
             model.Refresh = () => Lobby.RefreshLobbies();
             model.CreateLobby = CreateLobby;

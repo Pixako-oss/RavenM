@@ -473,17 +473,6 @@ namespace RavenM
 
     public class IngameNetManager : MonoBehaviour
     {
-        public class AudioContainer
-        {
-            public List<float[]> VoiceQueue = new List<float[]>();
-
-            public bool Buffering = true;
-
-            public float[] CurrentData = null;
-
-            public int SampleIndex = 0;
-        }
-
         public static IngameNetManager instance;
 
         public float _ticker2 = 0f;
@@ -565,12 +554,6 @@ namespace RavenM
         /// </summary>
         public float MarkerAppliedUntilTime = 0f;
 
-        public bool UsingMicrophone = false;
-
-        public Texture2D MicTexture = new Texture2D(2, 2);
-
-        public Dictionary<int, AudioContainer> PlayVoiceQueue = new Dictionary<int, AudioContainer>();
-
         public static readonly Dictionary<Tuple<int, ulong>, GameObject> PrefabCache = new Dictionary<Tuple<int, ulong>, GameObject>();
 
         public CommandManager commandManager;
@@ -578,15 +561,10 @@ namespace RavenM
         /// How many marker we are drawing? Updated every `OnGUI()`
         /// </summary>
         public int markerCount = 0;
-        public int voiceCount = 0;  // FIXME: not works yet
 
         public Type Steamworks_NativeMethods;
 
         public MethodInfo SteamAPI_SteamNetworkingMessage_t_Release;
-
-        public float VoiceChatVolume = 1f;
-
-        public KeyCode VoiceChatKeybind = KeyCode.CapsLock;
 
         public KeyCode PlaceMarkerKeybind = KeyCode.BackQuote;
 
@@ -619,13 +597,6 @@ namespace RavenM
 
             ChatManager.instance.GreyBackground.SetPixel(0, 0, Color.grey * 0.3f);
             ChatManager.instance.GreyBackground.Apply();
-
-            using var micResource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.mic.png");
-            resourceMemory.SetLength(0);
-            micResource.CopyTo(resourceMemory);
-            imageBytes = resourceMemory.ToArray();
-
-            MicTexture.LoadImage(imageBytes);
 
             using var leftMarkerResource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets.marker_left.png");
             resourceMemory.SetLength(0);
@@ -773,19 +744,6 @@ namespace RavenM
                 _specificBytesOut.Clear();
             }
 
-            if (Input.GetKeyDown(VoiceChatKeybind))
-            {
-                SteamUser.StartVoiceRecording();
-                UsingMicrophone = true;
-            }
-
-            if (Input.GetKeyUp(VoiceChatKeybind))
-            {
-                SteamUser.StopVoiceRecording();
-                UsingMicrophone = false;
-            }
-
-            SendVoiceData();
         }
 
         public static void TagPrefab(GameObject prefab, ulong mod = 0)
@@ -843,7 +801,7 @@ namespace RavenM
             if (!IsClient || !Settings.showIngameUI.Value)
                 return;
 
-            ChatManager.instance.InteralMessageToAppend2 = $"{(markerCount == 0 ? "" : $"Markers: {markerCount}; ")}{(voiceCount == 0 ? "" : $"Voices: {voiceCount}; ")}";
+            ChatManager.instance.InteralMessageToAppend2 = markerCount == 0 ? "" : $"Markers: {markerCount}; ";
 
             if (Settings.debugMode.Value)
             {
@@ -892,9 +850,6 @@ namespace RavenM
                     continue;
                 DrawMarker(controller.Targets.MarkerPosition ?? Vector3.zero, actor.name);
             }
-
-            if (UsingMicrophone)
-                GUI.DrawTexture(new Rect(315f, Screen.height - 60f, 50f, 50f), MicTexture);
         }
 
         /// <summary>
@@ -965,9 +920,6 @@ namespace RavenM
             ChatManager.instance.JustFocused = false;
             ChatManager.instance.TypeIntention = false;
             ChatManager.instance.ChatMode = false;
-
-            UsingMicrophone = false;
-            PlayVoiceQueue.Clear();
 
             ReleaseProjectilePatch.ConfigCache.Clear();
 
@@ -1350,8 +1302,6 @@ namespace RavenM
 
                     var packet = packetReader.ReadPacket();
 
-                    voiceCount = 0;
-
                     if (packet.sender != OwnGUID)
                     {
                         _total++;
@@ -1446,85 +1396,8 @@ namespace RavenM
                                             actor.name = actor_packet.Name;
                                             actor.scoreboardEntry.UpdateNameLabel();
 
-                                            // Here we set up the voice audio source for the player.
-                                            // The audio packets are buffered and played only once enough 
-                                            // data is recieved to prevent the audio from "cutting out"
                                             if ((actor_packet.Flags & (int)ActorStateFlags.AiControlled) == 0)
-                                            {
-                                                // As well as the nametag.
                                                 UI.GameUI.instance.AddToNameTagQueue(actor);
-
-                                                var state = new AudioContainer();
-                                                PlayVoiceQueue[actor_packet.Id] = state;
-
-                                                int id = actor_packet.Id;
-
-                                                // Adapted from https://forum.unity.com/threads/example-voicechat-with-unet-and-steamworks.482721/
-                                                void OnAudioRead(float[] data)
-                                                {
-                                                    if (state.Buffering)
-                                                        state.Buffering = state.VoiceQueue.Count < 3;
-
-                                                    if (state.Buffering)
-                                                    {
-                                                        for (int i = 0; i < data.Length; i++)
-                                                            data[i] = 0f;
-                                                        return;
-                                                    }
-
-                                                    Plugin.logger.LogInfo($"Requesting audio of size: {data.Length}");
-
-                                                    int count = 0;
-                                                    while (count < data.Length)
-                                                    {
-                                                        float sample = 0;
-
-                                                        if (state.CurrentData == null)
-                                                        {
-                                                            GrabNextPacket();
-                                                        }
-                                                        // Looks silly but is needed.
-                                                        if (state.CurrentData != null)
-                                                        {
-                                                            sample = state.CurrentData[state.SampleIndex++];
-
-                                                            if (state.SampleIndex >= state.CurrentData.Length)
-                                                            {
-                                                                GrabNextPacket();
-                                                            }
-                                                        }
-
-                                                        data[count] = sample;
-                                                        count++;
-                                                    }
-                                                }
-
-                                                void GrabNextPacket()
-                                                {
-                                                    if (state.VoiceQueue.Count > 0)
-                                                    {
-                                                        var data = state.VoiceQueue[0];
-                                                        state.CurrentData = data;
-                                                        state.VoiceQueue.RemoveAt(0);
-                                                    }
-                                                    else
-                                                    {
-                                                        state.CurrentData = null;
-                                                        state.Buffering = true;
-                                                    }
-
-                                                    state.SampleIndex = 0;
-                                                }
-
-                                                var voiceSource = actor.gameObject.AddComponent<AudioSource>();
-                                                voiceSource.loop = true;
-                                                voiceSource.clip = AudioClip.Create(actor_packet.Name + " voice", 11025 * 10, 1, 11025, true, OnAudioRead);
-                                                voiceSource.transform.parent = actor.transform;
-                                                voiceSource.spatialBlend = 1f;
-                                                voiceSource.outputAudioMixerGroup = GameManager.instance.sfxMixer.outputAudioMixerGroup;
-                                                voiceSource.volume = VoiceChatVolume;
-                                                voiceSource.Play();
-                                            }
 
                                             ClientActors[actor_packet.Id] = actor;
                                             SteamIDsOfPlayers[msg.m_identityPeer.GetSteamID()] =  actor_packet.Id;
@@ -2246,44 +2119,6 @@ namespace RavenM
                                     var chatPacket = dataStream.ReadChatPacket();
 
                                     Plugin.logger.LogInfo($"Interal Message: {chatPacket.Message}");
-                                }
-                                break;
-                            case PacketType.Voip:
-                                {
-                                    var voicePacket = dataStream.ReadVoicePacket();
-
-                                    int bufferSize = 22050;
-                                    byte[] voiceBuffer = null;
-                                    EVoiceResult res = EVoiceResult.k_EVoiceResultNoData;
-                                    uint nBytesWritten = 0;
-                                    do
-                                    {
-                                        bufferSize *= 2;
-                                        voiceBuffer = new byte[bufferSize];
-                                        res = SteamUser.DecompressVoice(voicePacket.Voice, (uint)voicePacket.Voice.Length, voiceBuffer, (uint)voiceBuffer.Length, out nBytesWritten, 11025);
-                                    } while (res == EVoiceResult.k_EVoiceResultBufferTooSmall);
-
-                                    if (res != EVoiceResult.k_EVoiceResultOK)
-                                    {
-                                        Plugin.logger.LogError($"Failed to decompress voice. Reason: {res}");
-                                        break;
-                                    }
-
-                                    if (nBytesWritten == 0)
-                                        break;
-                                    var decodedData = new float[nBytesWritten / 2];
-                                    for (int i = 0; i < decodedData.Length; i++)
-                                    {
-                                        float value = BitConverter.ToInt16(voiceBuffer, i * 2);
-                                        decodedData[i] = value * 15f / short.MaxValue;
-                                    }
-
-                                    var state = PlayVoiceQueue[voicePacket.Id];
-
-                                    if (state == null)
-                                        break;
-
-                                    state.VoiceQueue.Add(decodedData);
                                 }
                                 break;
                             case PacketType.VehicleDamage:
@@ -3137,31 +2972,6 @@ namespace RavenM
             byte[] data = memoryStream.ToArray();
 
             SendPacketToServer(data, PacketType.UpdateDestructible, Constants.k_nSteamNetworkingSend_Unreliable);
-        }
-
-        public void SendVoiceData()
-        {
-            if (SteamUser.GetAvailableVoice(out uint pcbCompressed) == EVoiceResult.k_EVoiceResultOK)
-            {
-                var voiceBuffer = new byte[pcbCompressed];
-                if (SteamUser.GetVoice(true, voiceBuffer, pcbCompressed, out uint nBytesWritten) == EVoiceResult.k_EVoiceResultOK && nBytesWritten == pcbCompressed)
-                {
-                    using MemoryStream memoryStream = new MemoryStream();
-                    var voicePacket = new VoicePacket
-                    {
-                        Id = ActorManager.instance.player.GetComponent<GuidComponent>().guid,
-                        Voice = voiceBuffer,
-                    };
-
-                    using (var writer = new ProtocolWriter(memoryStream))
-                    {
-                        writer.Write(voicePacket);
-                    }
-                    byte[] data = memoryStream.ToArray();
-
-                    SendPacketToServer(data, PacketType.Voip, Constants.k_nSteamNetworkingSend_UnreliableNoDelay);
-                }
-            }
         }
 
         /// <summary>

@@ -1860,6 +1860,14 @@ namespace RavenM
                         {
                             SelectedMemberPrompt = memberId;
                         }
+
+                        if (Voice.VoiceChat.instance.HasVoice(memberId.m_SteamID))
+                        {
+                            float volume = Voice.VoiceChat.instance.GetVolume(memberId.m_SteamID);
+                            float changed = GUILayout.HorizontalSlider(volume, 0f, Voice.VoiceVolumes.MAX);
+                            if (changed != volume)
+                                Voice.VoiceChat.instance.SetVolume(memberId.m_SteamID, changed);
+                        }
                     }
                     else
                     {

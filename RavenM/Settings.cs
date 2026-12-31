@@ -3,6 +3,7 @@ using BepInEx;
 using System;
 using UnityEngine;
 using RavenM.UI;
+using RavenM.Voice;
 using System.Threading.Tasks;
 
 namespace RavenM;
@@ -20,6 +21,12 @@ public static class Settings
     public static ConfigEntry<string> nameTagColorEnemy;
     public static ConfigEntry<float> voiceChatVolume;
     public static ConfigEntry<KeyboardShortcut> voiceChatKeybind;
+    public static ConfigEntry<VoiceMode> voiceMode;
+    public static ConfigEntry<string> voiceInputDevice;
+    public static ConfigEntry<string> voiceOutputDevice;
+    public static ConfigEntry<float> voiceInputVolume;
+    public static ConfigEntry<float> voiceThreshold;
+    public static ConfigEntry<string> voicePlayerVolumes;
     public static ConfigEntry<bool> useClassicKeybindHook;
     public static ConfigEntry<bool> forceRepeatConnecting;
     public static ConfigEntry<KeyboardShortcut> globalChatKeybind;
@@ -49,6 +56,12 @@ public static class Settings
         voiceChatVolume = config.Bind("RavenM.Keybinds.Chat", "Voice chat volume", 1f, "");
         useClassicKeybindHook = config.Bind("RavenM.Keybinds.Chat", "Use classic keybind hook", false, "");
         voiceChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Voice chat keybind", new KeyboardShortcut(KeyCode.CapsLock), "");
+        voiceMode = config.Bind("RavenM.Voice", "Microphone mode", VoiceMode.PushToTalk, "When others can hear you.");
+        voiceInputDevice = config.Bind("RavenM.Voice", "Input device", "", "ID of the microphone. Empty for the default one.");
+        voiceOutputDevice = config.Bind("RavenM.Voice", "Output device", "", "ID of the device that plays the voices. Empty for the default one.");
+        voiceInputVolume = config.Bind("RavenM.Voice", "Microphone volume", 1f, "");
+        voiceThreshold = config.Bind("RavenM.Voice", "Open microphone threshold", 0.45f, "How loud you have to be with an open microphone, from 0 to 1.");
+        voicePlayerVolumes = config.Bind("RavenM.Voice", "Player volumes", "", "Volume in percent for each Steam ID, such as 76561190000000000:50,76561190000000001:150");
         globalChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Global chat keybind", new KeyboardShortcut(KeyCode.Y), "");
         teamChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Team chat keybind", new KeyboardShortcut(KeyCode.U), "");
         placeMarkerKeybind = config.Bind("RavenM.Keybinds.Chat", "Place marker keybind", new KeyboardShortcut(KeyCode.BackQuote), "");
@@ -75,8 +88,6 @@ public static class Settings
     {
         if (IngameNetManager.instance != null)
         {
-            IngameNetManager.instance.VoiceChatVolume = voiceChatVolume.Value;
-            IngameNetManager.instance.VoiceChatKeybind = voiceChatKeybind.Value.MainKey;
             IngameNetManager.instance.PlaceMarkerKeybind = placeMarkerKeybind.Value.MainKey;
         }
         if (ChatManager.instance != null)
