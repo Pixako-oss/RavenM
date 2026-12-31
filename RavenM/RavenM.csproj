@@ -15,6 +15,7 @@
     <None Remove="assets\marker_left.png" />
     <None Remove="assets\marker_right.png" />
     <None Remove="assets\mic.png" />
+    <None Remove="assets\earth.jpg" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +25,8 @@
 	  <EmbeddedResource Include="assets\mic.png" />
     <EmbeddedResource Include="assets\kickanimcontroller" />
     <EmbeddedResource Include="assets\CampaignBoard.lua" />
+    <EmbeddedResource Include="assets\earth.jpg" />
+    <EmbeddedResource Include="assets\earth.regions" />
   <EmbeddedResource Include="assets\UIBundle" />
     <EmbeddedResource Include="$(PkgConcentus)\lib\netstandard1.0\Concentus.dll" LogicalName="RavenM.Concentus.dll" Visible="false" />
   </ItemGroup>

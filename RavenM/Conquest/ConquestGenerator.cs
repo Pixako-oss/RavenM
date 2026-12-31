@@ -26,6 +26,9 @@ namespace RavenM.Conquest
         public static ConquestState Create(ConquestSettings settings, int seed)
         {
             var random = new Random(seed);
+            if (settings.IsEarth)
+                return CreateEarth(settings, random);
+
             ConquestState best = null;
             float bestScore = float.MaxValue;
 
@@ -77,20 +80,61 @@ namespace RavenM.Conquest
             {
                 var point = points[team == 0 ? blue : red];
                 point.Name = team == 0 ? "Blue HQ" : "Red HQ";
-                point.Headquarters = point.Owner = team;
-                point.Units = START_UNITS;
+                SetHeadquarters(point, team);
             }
 
-            bool hasCamps = PlaceCamps(points, distances[blue], distances[red], random);
-            int closerToBlue = Enumerable.Range(0, count).Count(x => distances[blue][x] < distances[red][x]);
-            int closerToRed = Enumerable.Range(0, count).Count(x => distances[red][x] < distances[blue][x]);
-            score = Math.Abs(closerToBlue - closerToRed)
-                + 0.5f * Math.Abs(points[blue].Links.Count - points[red].Links.Count)
-                + (points[blue].Links.Count < 2 || points[red].Links.Count < 2 ? 2f : 0f)
-                + 3f * Math.Max(0, 4 - distances[blue][red])
-                + (hasCamps ? 0f : 4f)
+            score = Rate(state, blue, red, distances[blue], distances[red], random)
                 + points.Sum(x => x.SeaLinks.Count) * 0.05f;
             return state;
+        }
+
+        /// <summary>
+        /// Place the camps, and find out how unfair the board is. 0 is perfect.
+        /// </summary>
+        private static float Rate(ConquestState state, int blue, int red, int[] fromBlue, int[] fromRed, Random random)
+        {
+            var points = state.Points;
+            bool hasCamps = PlaceCamps(points, fromBlue, fromRed, random);
+            int closerToBlue = Enumerable.Range(0, points.Count).Count(x => fromBlue[x] < fromRed[x]);
+            int closerToRed = Enumerable.Range(0, points.Count).Count(x => fromRed[x] < fromBlue[x]);
+            return Math.Abs(closerToBlue - closerToRed)
+                + 0.5f * Math.Abs(points[blue].Links.Count - points[red].Links.Count)
+                + (points[blue].Links.Count < 2 || points[red].Links.Count < 2 ? 2f : 0f)
+                + 3f * Math.Max(0, 4 - fromBlue[red])
+                + (hasCamps ? 0f : 4f);
+        }
+
+        /// <summary>
+        /// The cities are always the same, but each game has other headquarters and camps.
+        /// </summary>
+        private static ConquestState CreateEarth(ConquestSettings settings, Random random)
+        {
+            const int CHOICES = 12;
+            var boards = new List<KeyValuePair<float, ConquestState>>();
+            int count = EarthBoard.Cities.Length;
+            for (int blue = 0; blue < count; blue++)
+            {
+                for (int red = 0; red < count; red++)
+                {
+                    if (red == blue)
+                        continue;
+                    var state = new ConquestState { Seed = 1, Settings = settings, Points = EarthBoard.CreatePoints() };
+                    SetHeadquarters(state.Points[blue], 0);
+                    SetHeadquarters(state.Points[red], 1);
+                    float score = Rate(state, blue, red, GetDistances(state, blue), GetDistances(state, red), random);
+                    boards.Add(new KeyValuePair<float, ConquestState>(score, state));
+                }
+            }
+
+            // Any of the fairest ones.
+            var fairest = boards.OrderBy(x => x.Key).Take(CHOICES).ToList();
+            return fairest[random.Next(fairest.Count)].Value;
+        }
+
+        private static void SetHeadquarters(ConquestPoint point, int team)
+        {
+            point.Headquarters = point.Owner = team;
+            point.Units = START_UNITS;
         }
 
         private static void PlacePoints(List<ConquestPoint> points, int count, Random random)

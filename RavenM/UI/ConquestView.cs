@@ -48,6 +48,8 @@ namespace RavenM.UI
         private const float SIDEBAR_WIDTH = 460f;
         private const int LAND_ROWS = 480;
         private const float PIP = 22f;
+        private const float PLATE_WIDTH = 86f;
+        private const float PLATE_HEIGHT = 34f;
 
         private static readonly Color BACKGROUND = new Color(0.07f, 0.1f, 0.13f, 1f);
         private static readonly Color ATTACK = new Color(1f, 0.45f, 0.2f);
@@ -67,6 +69,7 @@ namespace RavenM.UI
         private Color32[] pixels;
         private int shownSeed;
         private string shownOwners;
+        private EarthMap earth;
 
         private static Color TeamColor(int team) => team == 0 ? MenuGui.BLUE : team == 1 ? MenuGui.RED : MenuGui.DIM;
 
@@ -126,33 +129,97 @@ namespace RavenM.UI
         private void DrawMap(ConquestModel model, Rect area)
         {
             var state = model.State;
-            float scale = Mathf.Min(area.width / ConquestLandscape.WIDTH, area.height);
-            var map = new Rect(area.center.x - ConquestLandscape.WIDTH * scale / 2f, area.y, ConquestLandscape.WIDTH * scale, scale);
-            Vector2 Position(int index) => new Vector2(map.x + state.Points[index].X * scale, map.y + state.Points[index].Y * scale);
+            float scale = Mathf.Min(area.width / state.Width, area.height);
+            var map = new Rect(area.center.x - state.Width * scale / 2f, area.y, state.Width * scale, scale);
 
-            if (Event.current.type == EventType.Repaint)
-                UpdateTexture(state);
-            if (texture != null)
-                MenuGui.Texture(map, texture, Color.white);
-
-            for (int i = 0; i < state.Points.Count; i++)
+            var positions = new Vector2[state.Points.Count];
+            for (int i = 0; i < positions.Length; i++)
             {
-                foreach (int link in state.Points[i].Links.Where(x => x > i))
-                {
-                    if (state.Points[i].SeaLinks.Contains(link))
-                        Dashes(Position(i), Position(link), new Color(0.7f, 0.85f, 1f, 0.6f));
-                    else
-                        MenuGui.Line(Position(i), Position(link), 3f, new Color(0f, 0f, 0f, 0.4f));
-                }
+                var point = state.Points[i];
+                positions[i] = new Vector2(map.x + point.X * scale, map.y + point.Y * scale);
+                var city = state.Settings.IsEarth ? EarthBoard.Find(point.City) : null;
+                if (city != null)
+                    positions[i] += new Vector2(city.OffsetX, city.OffsetY);
             }
 
-            int from = state.Battle?.From ?? selected;
-            int to = state.Battle?.To ?? target;
-            if (!model.IsSetup && from != -1 && to != -1)
-                MenuGui.Line(Position(from), Position(to), 7f, state.Battle != null || state.IsAttack(model.Team, to) ? ATTACK : MenuGui.YELLOW);
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (state.Settings.IsEarth)
+                    MenuGui.Texture(map, (earth ??= new EarthMap()).GetTexture(state.Points), Color.white);
+                else
+                    MenuGui.Texture(map, GetTexture(state), Color.white);
+
+                for (int i = 0; i < state.Points.Count; i++)
+                {
+                    foreach (int link in state.Points[i].Links)
+                    {
+                        if (link < i)
+                            continue;
+                        bool isSea = state.Points[i].SeaLinks.Contains(link);
+                        Connect(map, positions[i], positions[link], state.Settings.IsEarth, (from, to) =>
+                        {
+                            if (isSea)
+                                Dashes(from, to, new Color(0.7f, 0.85f, 1f, 0.6f));
+                            else
+                                MenuGui.Line(from, to, 3f, new Color(0f, 0f, 0f, state.Settings.IsEarth ? 0.55f : 0.4f));
+                        });
+                    }
+                }
+
+                int source = state.Battle?.From ?? selected;
+                int destination = state.Battle?.To ?? target;
+                if (!model.IsSetup && source != -1 && destination != -1)
+                {
+                    var color = state.Battle != null || state.IsAttack(model.Team, destination) ? ATTACK : MenuGui.YELLOW;
+                    Connect(map, positions[source], positions[destination], state.Settings.IsEarth, (from, to) => MenuGui.Line(from, to, 7f, color));
+                }
+
+                if (state.Settings.IsEarth)
+                    DrawCities(state, map, scale, positions);
+            }
 
             for (int i = 0; i < state.Points.Count; i++)
-                DrawPoint(model, i, Position(i));
+                DrawPoint(model, i, positions[i]);
+        }
+
+        /// <summary>
+        /// Draw the way between two points. On the Earth, the shorter one may leave the map on one side and come back on the other.
+        /// </summary>
+        private static void Connect(Rect map, Vector2 from, Vector2 to, bool isRound, Action<Vector2, Vector2> draw)
+        {
+            if (!isRound || Mathf.Abs(to.x - from.x) <= map.width / 2f)
+            {
+                draw(from, to);
+                return;
+            }
+
+            if (from.x > to.x)
+            {
+                var other = from;
+                from = to;
+                to = other;
+            }
+            // The left one goes to the left edge.
+            float left = from.x - map.x, right = map.xMax - to.x;
+            float y = Mathf.Lerp(from.y, to.y, left / (left + right));
+            draw(from, new Vector2(map.x, y));
+            draw(new Vector2(map.xMax, y), to);
+        }
+
+        /// <summary>
+        /// Mark where the cities really are, unless their units are drawn right there.
+        /// </summary>
+        private static void DrawCities(ConquestState state, Rect map, float scale, Vector2[] positions)
+        {
+            for (int i = 0; i < positions.Length; i++)
+            {
+                var place = new Vector2(map.x + state.Points[i].X * scale, map.y + state.Points[i].Y * scale);
+                if (Mathf.Abs(place.x - positions[i].x) < PLATE_WIDTH / 2f && Mathf.Abs(place.y - positions[i].y) < PLATE_HEIGHT / 2f)
+                    continue;
+                MenuGui.Line(place, positions[i], 2f, new Color(1f, 1f, 1f, 0.8f));
+                MenuGui.Fill(new Rect(place.x - 5f, place.y - 5f, 10f, 10f), Color.black);
+                MenuGui.Fill(new Rect(place.x - 3f, place.y - 3f, 6f, 6f), Color.white);
+            }
         }
 
         private static void Dashes(Vector2 from, Vector2 to, Color color)
@@ -168,7 +235,7 @@ namespace RavenM.UI
         {
             var state = model.State;
             var point = state.Points[index];
-            var plate = new Rect(center.x - 43f, center.y - 17f, 86f, 34f);
+            var plate = new Rect(center.x - PLATE_WIDTH / 2f, center.y - PLATE_HEIGHT / 2f, PLATE_WIDTH, PLATE_HEIGHT);
             bool isTarget = selected != -1 && selected != index && state.CheckMove(model.Team, selected, index, count) == null;
 
             var outline = index == selected || index == target ? Color.white
@@ -249,12 +316,12 @@ namespace RavenM.UI
         /// <summary>
         /// Paint the land in the colors of its owners. The shape only has to be found once for each board.
         /// </summary>
-        private void UpdateTexture(ConquestState state)
+        private Texture2D GetTexture(ConquestState state)
         {
             bool isNew = texture == null || landscape == null || shownSeed != state.Seed;
             string owners = string.Join(",", state.Points.Select(x => x.Owner.ToString()).ToArray());
             if (!isNew && owners == shownOwners)
-                return;
+                return texture;
 
             if (isNew)
             {
@@ -286,6 +353,7 @@ namespace RavenM.UI
             }
             texture.SetPixels32(pixels);
             texture.Apply();
+            return texture;
         }
 
         private const byte COAST_SHADE = 1;
@@ -509,7 +577,7 @@ namespace RavenM.UI
         #region Setup
 
         private static readonly int[] SIZES = { 10, 16, 24 };
-        private static readonly string[] SIZE_NAMES = { "SMALL", "MEDIUM", "LARGE" };
+        private static readonly string[] BOARD_NAMES = { "EARTH", "SMALL", "MEDIUM", "LARGE" };
         private static readonly string[] LENGTH_NAMES = { "SHORT", "NORMAL", "LONG", "EPIC" };
 
         private static void DrawSetup(ConquestModel model, Rect area)
@@ -519,16 +587,20 @@ namespace RavenM.UI
             float width = area.width - 60f;
             float y = 24f;
 
-            Text(x, ref y, width, "Move your units from point to point and take the enemy HQ. Every fight is an Instant Action battle on a random map, and more units mean a larger map and more soldiers.", 20, MenuGui.DIM);
+            Text(x, ref y, width, "Move your units from point to point and take the enemy HQ. Every fight is an Instant Action battle, and more units mean more soldiers.", 20, MenuGui.DIM);
             y += 8f;
 
-            int size = Choice(x, ref y, width, "BOARD", SIZE_NAMES, Array.IndexOf(SIZES, settings.Points));
-            if (size != -1 && SIZES[size] != settings.Points)
+            int board = settings.IsEarth ? 0 : Array.IndexOf(SIZES, settings.Points) + 1;
+            int chosen = Choice(x, ref y, width, "BOARD", BOARD_NAMES, board);
+            if (chosen != board)
             {
-                settings.Points = SIZES[size];
+                settings.IsEarth = chosen == 0;
+                if (chosen > 0)
+                    settings.Points = SIZES[chosen - 1];
                 model.NewBoard();
                 return;
             }
+            Text(x, ref y, width, settings.IsEarth ? "20 cities of the world. The headquarters and camps are different each time." : "Random land with random points.", 18, MenuGui.DIM);
 
             MenuGui.Label(new Rect(x, y, width, 32f), $"SOLDIERS IN EACH UNIT: {settings.SoldiersPerUnit}", 22, MenuGui.TEXT);
             settings.SoldiersPerUnit = Mathf.RoundToInt(MenuGui.Slider(new Rect(x, y + 34f, width, 34f), settings.SoldiersPerUnit,

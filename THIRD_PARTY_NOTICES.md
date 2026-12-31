@@ -43,3 +43,8 @@ Opus open-source contributors. The source code for these libraries is freely ava
 at https://gitlab.xiph.org/xiph/opus/-/tags/v1.5.2, and all binaries are being
 redistributed to you under the same terms of the general Opus license dictated above.
 ```
+
+## Natural Earth
+
+The map of the Earth in the classic Conquest (`RavenM/assets/earth.jpg` and `earth.regions`) is made with Natural Earth.
+Free vector and raster map data @ naturalearthdata.com. It is in the public domain.

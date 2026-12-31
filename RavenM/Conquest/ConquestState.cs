@@ -12,7 +12,12 @@ namespace RavenM.Conquest
     {
         public string Name = string.Empty;
 
-        // From the top left corner of the board, which is `ConquestLandscape.WIDTH` wide and 1 high.
+        /// <summary>
+        /// The id of the city from `EarthBoard`, or empty on a random board. A city can have its own map.
+        /// </summary>
+        public string City = string.Empty;
+
+        // From the top left corner of the board, which is `ConquestState.Width` wide and 1 high.
         public float X;
         public float Y;
 
@@ -79,7 +84,12 @@ namespace RavenM.Conquest
         public const int MAX_SOLDIERS = 40;
 
         /// <summary>
-        /// The number of points on the board
+        /// Play on the map of the Earth instead of random land.
+        /// </summary>
+        public bool IsEarth;
+
+        /// <summary>
+        /// The number of points on a random board
         /// </summary>
         public int Points = 16;
         public int SoldiersPerUnit = 12;
@@ -124,6 +134,11 @@ namespace RavenM.Conquest
         public int Winner = -1;
         public List<string> Log = new List<string>();
         public List<string> RecentMaps = new List<string>();
+
+        /// <summary>
+        /// How wide the board is if it is 1 high.
+        /// </summary>
+        public float Width => Settings.IsEarth ? EarthBoard.WIDTH : ConquestLandscape.WIDTH;
 
         /// <summary>
         /// Can anyone move right now?
@@ -302,6 +317,15 @@ namespace RavenM.Conquest
         }
 
         /// <summary>
+        /// Fight on the map that belongs to the city.
+        /// </summary>
+        public void SetMap(string id, string name)
+        {
+            Battle.MapId = id;
+            Battle.MapName = name;
+        }
+
+        /// <summary>
         /// Choose the map for the current battle. The more units fight, the larger it is.
         /// </summary>
         /// <param name="maps">Id, name, and for how many soldiers each map was made</param>
@@ -346,6 +370,7 @@ namespace RavenM.Conquest
             var json = new JSONObject();
             json["kind"] = KIND;
             json["seed"] = Seed;
+            json["earth"] = Settings.IsEarth;
             json["round"] = Round;
             json["turn"] = Turn;
             json["winner"] = Winner;
@@ -361,6 +386,8 @@ namespace RavenM.Conquest
             {
                 var item = new JSONObject();
                 item["name"] = point.Name;
+                if (point.City != string.Empty)
+                    item["city"] = point.City;
                 item["x"] = ToFixed(point.X);
                 item["y"] = ToFixed(point.Y);
                 item["owner"] = point.Owner;
@@ -414,12 +441,15 @@ namespace RavenM.Conquest
             state.Settings.SoldiersPerUnit = json["soldiers"].AsInt;
             state.Settings.BattleLength = json["length"].AsInt;
             state.Settings.UseWorkshopMaps = json["workshop"].AsBool;
+            // Saves from before there was a choice don't have it, and are all random.
+            state.Settings.IsEarth = json["earth"].AsBool;
 
             foreach (var item in json["points"].Children)
             {
                 state.Points.Add(new ConquestPoint
                 {
                     Name = item["name"].Value,
+                    City = item["city"].Value,
                     X = FromFixed(item["x"].AsInt),
                     Y = FromFixed(item["y"].AsInt),
                     Owner = item["owner"].AsInt,
