@@ -464,10 +464,10 @@ namespace RavenM
     {
         public static LobbySystem instance;
 
-        public bool PrivateLobby = false;
+        public bool PrivateLobby = true;
         public string LobbyName = "My Lobby";
 
-        public bool ShowOnList = true;
+        public bool ShowOnList = false;
 
         public bool MidgameJoin = false;
         public bool EnableGodInspect = false;
