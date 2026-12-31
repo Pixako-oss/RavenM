@@ -63,7 +63,8 @@ namespace RavenM.Cities
                     {
                         int green = Paint(leaves == -1 ? Random.Pick(0x6E7B3C, 0x7A8443) : leaves);
                         Trunk(0.26f * size, 4.4f * size);
-                        Round(0f, 4.1f * size, 0f, 9, green, false, 1f * size, 0f, 4f * size, 0.8f * size, 3.2f * size, 1.6f * size, 0f, 2f * size);
+                        Round(0f, 4.1f * size, 0f, 9, green, false, 1f * size, 0f, 3.4f * size, 0.6f * size, 2.9f * size, 1.3f * size, 0f, 1.7f * size);
+                        Round(1.6f * size, 3.6f * size, 1.1f * size, 7, green, false, 0.6f * size, 0f, 1.9f * size, 0.4f * size, 0f, 1.1f * size);
                         break;
                     }
                     case CityTree.Poplar:
@@ -76,14 +77,16 @@ namespace RavenM.Cities
                     case CityTree.Bush:
                     {
                         int green = Paint(leaves == -1 ? Random.Pick(0x4C6B3B, 0x55763F) : leaves);
-                        Round(0f, -0.2f, 0f, 7, green, false, 1f * size, 0f, 1.2f * size, 0.6f * size, 0.7f * size, 1.3f * size, 0f, 1.6f * size);
+                        Leaves(0f, 0.6f * size, 0f, 1.05f * size, green);
                         break;
                     }
                     default:
                     {
                         int green = Paint(leaves != -1 ? leaves : kind == CityTree.Blossom ? Random.Pick(0xE7AEBF, 0xEFC2CE, 0xDE9BB0) : Random.Pick(0x4F7038, 0x5A7D3F, 0x486834));
                         Trunk(0.3f * size, 2.9f * size);
-                        Round(0f, 2.2f * size, 0f, 8, green, false, 1f * size, 0f, 2.6f * size, 1.2f * size, 2.4f * size, 2.8f * size, 1.2f * size, 4.2f * size, 0f, 4.7f * size);
+                        Leaves(0f, 3.9f * size, 0f, 1.9f * size, green);
+                        Leaves(1.3f * size, 3.1f * size, 0.5f * size, 1.3f * size, green);
+                        Leaves(-1.1f * size, 3.3f * size, -0.8f * size, 1.35f * size, green);
                         break;
                     }
                 }
@@ -155,39 +158,6 @@ namespace RavenM.Cities
             });
         }
 
-        public void Lamp(float x, float z)
-        {
-            OnGround(x, z, Random.Range(0, 4) * 90f, () =>
-            {
-                int metal = Paint(0x3C4144);
-                Round(0f, 0f, 0f, 6, metal, true, 0.12f, 0f, 0.08f, 6f);
-                Box(0f, 5.9f, -0.7f, 0.2f, 0.15f, 1.6f, metal, -1, 0f, false);
-                Box(0f, 5.75f, -1.3f, 0.35f, 0.15f, 0.6f, Paint(0xF4EBC8), -1, 0f, false);
-            });
-            Mark(x, z, 1f, 1f, 0f, PROP);
-        }
-
-        /// <summary>
-        /// A parked car. Stops bullets.
-        /// </summary>
-        public void Car(float x, float z, float yaw, int color)
-        {
-            OnGround(x, z, yaw, () =>
-            {
-                int body = Paint(color), glass = Paint(0x2B3942), tire = Paint(0x1E1F20);
-                Box(0f, 0.35f, 0f, 1.8f, 0.65f, 4.3f, body);
-                Taper(0f, 1f, 0.2f, 1.7f, 2.5f, 0.55f, 1.4f, 1.7f, glass, body);
-                foreach (float side in new[] { -0.8f, 0.8f })
-                {
-                    foreach (float end in new[] { -1.35f, 1.35f })
-                        Box(side, 0f, end, 0.3f, 0.65f, 0.65f, tire, -1, 0f, false);
-                }
-                Box(0f, 0.65f, -2.16f, 1.5f, 0.15f, 0.05f, Paint(0xE9E4CF), -1, 0f, false);
-                Box(0f, 0.65f, 2.16f, 1.5f, 0.15f, 0.05f, Paint(0x9E2F2A), -1, 0f, false);
-            });
-            Mark(x, z, 2.4f, 5f, yaw, PROP);
-        }
-
         public void Bus(float x, float z, float yaw, int color, bool tall = false)
         {
             OnGround(x, z, yaw, () =>
@@ -213,16 +183,6 @@ namespace RavenM.Cities
                 Taper(0f, 0.25f, 0f, 3f, 0.6f, 0.85f, 3f, 0.3f, gray);
             });
             Mark(x, z, 3.4f, 1.2f, yaw, PROP);
-        }
-
-        public void Sandbags(float x, float z, float yaw, float length = 4f)
-        {
-            OnGround(x, z, yaw, () =>
-            {
-                for (int row = 0; row < 3; row++)
-                    Box(0f, row * 0.36f - 0.05f, 0f, length - row * 0.35f, 0.36f, 0.95f - row * 0.14f, Paint(row % 2 == 0 ? 0xA8946A : 0x9A875F));
-            });
-            Mark(x, z, length + 0.4f, 1.4f, yaw, PROP);
         }
 
         public void Crates(float x, float z, float yaw)
@@ -263,16 +223,6 @@ namespace RavenM.Cities
                 Box(0.6f, 1.05f, 0f, 1f, 0.3f, 0.7f, Paint(0x7F9B3A), -1, 0f, false);
             });
             Mark(x, z, 4f, 3f, yaw, PROP);
-        }
-
-        public void Bench(float x, float z, float yaw)
-        {
-            OnGround(x, z, yaw, () =>
-            {
-                Box(0f, 0f, 0f, 2.2f, 0.5f, 0.5f, Planks());
-                Box(0f, 0.5f, 0.25f, 2.2f, 0.5f, 0.1f, Planks());
-            });
-            Mark(x, z, 2.6f, 1f, yaw, PROP);
         }
 
         public void Fountain(float x, float z, float radius, int stone)

@@ -67,7 +67,8 @@ namespace RavenM.Cities
                     data[index] = ToByte(pixel.R);
                     data[index + 1] = ToByte(pixel.G);
                     data[index + 2] = ToByte(pixel.B);
-                    data[index + 3] = 255;
+                    // The game's ground is as shiny as this value.
+                    data[index + 3] = 0;
                 }
             }
             return data;
@@ -151,10 +152,10 @@ namespace RavenM.Cities
                         return main * (0.8f * grain);
                     if (v > 0.66f)
                         return ((int)(u * 16f) % 2 == 0 ? accent : new Pixel(0xEFEBE0)) * (0.75f + (v - 0.66f) * 1.4f);
-                    if (In(u, 0.06f, 0.6f) && v > 0.16f)
+                    if (In(u, 0.05f, 0.54f) && v > 0.16f)
                         return new Pixel(0x31424C) * (0.8f + 0.5f * CityMath.Smooth(0f, 0.8f, v - u * 0.4f));
-                    if (In(u, 0.68f, 0.92f))
-                        return In(u, 0.71f, 0.89f) && In(v, 0.2f, 0.6f) ? new Pixel(0x2A3840) : accent * 0.6f;
+                    if (In(u, 0.6f, 0.97f))
+                        return In(u, 0.64f, 0.93f) && In(v, 0.2f, 0.6f) ? new Pixel(0x2A3840) : accent * 0.6f;
                     return main * (0.9f * grain);
                 }
                 case CityTexture.Brick:

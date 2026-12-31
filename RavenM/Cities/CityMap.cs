@@ -43,12 +43,26 @@ namespace RavenM.Cities
         public float Gloss;
     }
 
+    public enum CityDetail
+    {
+        Always,
+        /// <summary>Everything up to where the pictures on the walls are good enough</summary>
+        Near,
+        Far,
+        /// <summary>Furniture and other small things, on top of `Near`</summary>
+        Close,
+    }
+
     /// <summary>
     /// Triangles of one material in one part of the map.
     /// </summary>
     public class CityMesh
     {
         public int Material;
+        /// <summary>Is it only there from close up, or only from far away?</summary>
+        public CityDetail Detail;
+        /// <summary>Which of the changing parts it belongs to</summary>
+        public int Part;
         public List<V3> Vertices = new List<V3>();
         public List<V3> Normals = new List<V3>();
         /// <summary>Two values for each vertex</summary>
@@ -175,6 +189,8 @@ namespace RavenM.Cities
         /// <summary>Solid shapes that aren't boxes. Only have vertices and triangles.</summary>
         public List<CityMesh> Solids = new List<CityMesh>();
 
+        /// <summary>The middle of each floor inside of a house</summary>
+        public List<V3> Rooms = new List<V3>();
         public List<CityPoint> Points = new List<CityPoint>();
         public List<CityVehicle> Vehicles = new List<CityVehicle>();
         public List<CityTurret> Turrets = new List<CityTurret>();

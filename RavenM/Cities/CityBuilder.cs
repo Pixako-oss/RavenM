@@ -352,17 +352,45 @@ namespace RavenM.Cities
             return row * count + column;
         }
 
+        private CityDetail detail;
+        private V3 anchor;
+
+        /// <summary>
+        /// Builds something that is only there from close up, or only from far away.
+        /// </summary>
+        private void Only(CityDetail when, Action build)
+        {
+            var oldDetail = detail;
+            var oldAnchor = anchor;
+            if (detail == CityDetail.Always)
+                anchor = origin;
+            detail = when;
+            build();
+            detail = oldDetail;
+            anchor = oldAnchor;
+        }
+
         private CityMesh MeshFor(int surface, V3 position)
         {
             int material = surface >= PALETTE_OFFSET ? 0 : surface;
             long chunk = ChunkOf(position);
+            int changing = 0;
+            if (detail != CityDetail.Always)
+            {
+                // A whole house has to change at once.
+                const int SIZE = 48, COUNT = CityMap.SIZE / SIZE;
+                int column = (int)CityMath.Clamp((anchor.X + CityMap.SIZE / 2f) / SIZE, 0f, COUNT - 1);
+                int row = (int)CityMath.Clamp((anchor.Z + CityMap.SIZE / 2f) / SIZE, 0f, COUNT - 1);
+                changing = row * COUNT + column;
+                chunk = 100 + changing + ((int)detail - 1) * COUNT * COUNT;
+            }
             for (long part = 0; ; part++)
             {
                 // Meshes can't have more than 65535 vertices.
                 long key = (part * 1000 + chunk) * 1000 + material;
                 if (!meshes.TryGetValue(key, out var mesh))
                 {
-                    mesh = new CityMesh { Material = material };
+                    mesh = new CityMesh { Material = material, Detail = detail, Part = changing };
                     meshes[key] = mesh;
                     Map.Meshes.Add(mesh);
                 }

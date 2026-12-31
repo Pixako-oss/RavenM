@@ -12,6 +12,21 @@ namespace RavenM.Cities
     }
 
     /// <summary>
+    /// What is around the windows.
+    /// </summary>
+    public enum CityWindow
+    {
+        Sills,
+        /// <summary>Tall windows with iron bars in front</summary>
+        French,
+        Shutters,
+        /// <summary>Balconies of concrete</summary>
+        Balconies,
+        /// <summary>Nothing but thin lines, for walls of glass</summary>
+        Lines,
+    }
+
+    /// <summary>
     /// What the houses of a district look like.
     /// </summary>
     public class CityStyle
@@ -30,8 +45,21 @@ namespace RavenM.Cities
         public float MinDepth = 11f, MaxDepth = 15f;
         /// <summary>How often there is a way between two houses</summary>
         public float Alleys = 0.35f;
-        /// <summary>How often a house can be entered</summary>
-        public float Open = 0.12f;
+        /// <summary>How often a house can be entered. Those far away from the middle are always closed.</summary>
+        public float Open = 1f;
+        /// <summary>The floors that can be reached. With a flat roof, that one too if it's the next.</summary>
+        public int OpenFloors = 3;
+        public CityWindow Window = CityWindow.Sills;
+        /// <summary>Colors of the shutters or the balconies</summary>
+        public int[] Accents;
+        /// <summary>What the shops are called</summary>
+        public string[] Signs = { "SHOP", "BAR", "CAFE", "HOTEL", "FOOD" };
+        /// <summary>How often a window has a machine for cool air below it</summary>
+        public float Coolers;
+        /// <summary>How often a flat roof has a water tank</summary>
+        public float Tanks;
+        /// <summary>How often there are chairs and tables in front of a shop</summary>
+        public float Tables = 0.15f;
         /// <summary>From the edge of the road to the houses</summary>
         public float Sidewalk = 4f;
         /// <summary>How much of the space behind the first houses is used</summary>
@@ -366,179 +394,6 @@ namespace RavenM.Cities
                         TryHouse(style, x, z, width, depth, yaw + (side > 0 ? 90f : -90f));
                 }
             }
-        }
-
-        private bool TryHouse(CityStyle style, float x, float z, float width, float depth, float yaw)
-        {
-            if (!IsFree(x, z, width, depth, yaw))
-                return false;
-            GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
-            if (highest - lowest > 7f || lowest < 1f)
-                return false;
-
-            int floors = Random.Range(style.MinFloors, style.MaxFloors + 1);
-            if (highest - lowest < 0.7f && width >= 12f && depth >= 11f && Random.Chance(style.Open))
-                OpenHouse(style, x, z, width, depth, yaw, floors);
-            else
-                House(style, x, z, width, depth, yaw, floors);
-            return true;
-        }
-
-        /// <summary>
-        /// A closed house. Its front looks towards negative Z when `yaw` is 0.
-        /// </summary>
-        public void House(CityStyle style, float x, float z, float width, float depth, float yaw, int floors)
-        {
-            Mark(x, z, width, depth, yaw, BUILT);
-            GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
-            int wall = Random.Pick(style.Walls), roof = Random.Pick(style.Roofs);
-            float height = floors * style.FloorHeight, y = highest;
-
-            At(x, y, z, yaw, () =>
-            {
-                float under = highest - lowest + 1.5f;
-                Box(0f, -under, 0f, width - 0.1f, under + 0.4f, depth - 0.1f, style.Trim);
-                float bottom = 0f;
-                if (style.Shops != null)
-                {
-                    bottom = 3.8f;
-                    Box(0f, 0f, 0f, width, bottom, depth, Random.Pick(style.Shops));
-                    Box(0f, bottom, 0f, width + 0.5f, 0.3f, depth + 0.5f, style.Trim, -1, 0f, false);
-                    height -= style.FloorHeight;
-                }
-                if (height > 0f)
-                    Box(0f, bottom, 0f, width, height, depth, wall, roof);
-                Top(style, roof, wall, width, depth, bottom + height);
-            });
-        }
-
-        private void Top(CityStyle style, int roof, int wall, float width, float depth, float y)
-        {
-            switch (style.Roof)
-            {
-                case CityRoof.Gable:
-                    Box(0f, y, 0f, width + 0.8f, 0.25f, depth + 0.8f, style.Trim, -1, 0f, false);
-                    Gable(0f, y + 0.25f, 0f, width + 0.8f, depth + 0.8f, depth * 0.34f, roof, style.Trim);
-                    break;
-                case CityRoof.Hip:
-                    Box(0f, y, 0f, width + 1f, 0.25f, depth + 1f, style.Trim, -1, 0f, false);
-                    Taper(0f, y + 0.25f, 0f, width + 1f, depth + 1f, depth * 0.3f, Math.Max(0f, width - depth), 0f, roof);
-                    break;
-                case CityRoof.Mansard:
-                    Box(0f, y, 0f, width + 0.6f, 0.35f, depth + 0.6f, style.Trim, -1, 0f, false);
-                    Taper(0f, y + 0.35f, 0f, width, depth, 3.4f, width - 2.4f, depth - 2.4f, roof);
-                    for (float x = -width / 2f + 2.6f; x < width / 2f - 2f; x += 3.6f)
-                    {
-                        Box(x, y + 0.5f, -depth / 2f + 0.9f, 1.3f, 2.1f, 1.4f, style.Trim, roof, 0f, false);
-                        Box(x, y + 0.9f, -depth / 2f + 0.17f, 0.9f, 1.3f, 0.06f, Paint(0x33424A), -1, 0f, false);
-                    }
-                    Box(-width / 2f + 1.6f, y + 3f, 0f, 0.9f, 2.4f, 2.6f, Paint(0xB08A6C));
-                    break;
-                default:
-                {
-                    // A low wall around the roof, and some machines.
-                    foreach (int s in new[] { -1, 1 })
-                    {
-                        Box(0f, y, s * (depth / 2f - 0.15f), width, 0.9f, 0.3f, style.Trim, -1, 0f, false);
-                        Box(s * (width / 2f - 0.15f), y, 0f, 0.3f, 0.9f, depth, style.Trim, -1, 0f, false);
-                    }
-                    if (Random.Chance(0.7f))
-                        Box(Random.Range(-width / 4f, width / 4f), y, Random.Range(-depth / 5f, depth / 5f), Random.Range(2.5f, 4.5f), Random.Range(1.6f, 3f), Random.Range(2.5f, 4f), style.Trim, -1, 0f, false);
-                    if (Random.Chance(0.4f))
-                        Box(Random.Range(-width / 3f, width / 3f), y, depth / 4f, 1.6f, 1.2f, 1.6f, Paint(0xC9CCCB), -1, 0f, false);
-                    break;
-                }
-            }
-        }
-
-        /// <summary>
-        /// A wall along X with holes. Each hole has its middle, width, bottom and top.
-        /// </summary>
-        private void Wall(float x, float y, float z, float length, float height, float thickness, int surface, float yaw, params float[] holes)
-        {
-            At(x, y, z, yaw, () =>
-            {
-                float from = -length / 2f;
-                for (int i = 0; i + 3 < holes.Length; i += 4)
-                {
-                    float left = holes[i] - holes[i + 1] / 2f, right = holes[i] + holes[i + 1] / 2f;
-                    Piece(from, left, 0f, height);
-                    Piece(left, right, 0f, holes[i + 2]);
-                    Piece(left, right, holes[i + 3], height);
-                    from = right;
-                }
-                Piece(from, length / 2f, 0f, height);
-
-                void Piece(float a, float b, float bottom, float top)
-                {
-                    if (b - a > 0.02f && top - bottom > 0.02f)
-                        Box((a + b) / 2f, bottom, 0f, b - a, top - bottom, thickness, surface);
-                }
-            });
-        }
-
-        /// <summary>
-        /// A house with rooms on its two lowest floors. Has doors at the front and the back.
-        /// </summary>
-        public void OpenHouse(CityStyle style, float x, float z, float width, float depth, float yaw, int floors)
-        {
-            Mark(x, z, width, depth, yaw, BUILT);
-            GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
-            int roof = Random.Pick(style.Roofs), wall = Random.Pick(style.Walls);
-            const float FLOOR = 3.6f, THICK = 0.35f;
-            float w = width / 2f, d = depth / 2f;
-
-            At(x, highest, z, yaw, () =>
-            {
-                float under = highest - lowest + 1.5f;
-                Box(0f, -under, 0f, width, under + 0.12f, depth, style.Trim, Planks(0x9A7B58));
-
-                var front = new List<float>();
-                var windows = new List<float>();
-                int bays = Math.Max(3, (int)(width / 3.8f));
-                int door = Random.Range(1, bays);
-                for (int i = 0; i < bays; i++)
-                {
-                    float middle = -w + width * (i + 0.5f) / bays;
-                    front.AddRange(i == door ? new[] { middle, 2.2f, 0.12f, 2.7f } : new[] { middle, 1.7f, 1.05f, 2.5f });
-                    windows.AddRange(new[] { middle, 1.7f, 0.95f, 2.4f });
-                }
-                Wall(0f, 0f, -d + THICK / 2f, width, FLOOR, THICK, style.Inside, 0f, front.ToArray());
-                Wall(0f, 0f, d - THICK / 2f, width, FLOOR, THICK, style.Inside, 180f, front.ToArray());
-                var end = new[] { -depth / 4f, 1.6f, 1.05f, 2.5f, depth / 4f, 1.6f, 1.05f, 2.5f };
-                Wall(-w + THICK / 2f, 0f, 0f, depth - THICK * 2f, FLOOR, THICK, style.Inside, 90f, end);
-                Wall(w - THICK / 2f, 0f, 0f, depth - THICK * 2f, FLOOR, THICK, style.Inside, 90f, end);
-
-                // The stairs go along the right wall, and the floor above is open there.
-                const float STAIRS = 2.4f, LENGTH = 7.2f;
-                float stairsX = w - THICK - STAIRS / 2f, stairsZ = -d + THICK + 2.2f + LENGTH / 2f;
-                Ramp(stairsX, 0.12f, stairsZ, STAIRS, FLOOR + 0.18f - 0.12f, LENGTH, style.Trim);
-                int floor = Planks(0x9A7B58);
-                float open = stairsZ + LENGTH / 2f;
-                Box(-STAIRS / 2f - THICK / 2f, FLOOR - 0.12f, 0f, width - STAIRS - THICK, 0.3f, depth, floor);
-                Box(w - (STAIRS + THICK) / 2f, FLOOR - 0.12f, (open + d) / 2f, STAIRS + THICK, 0.3f, d - open, floor);
-                Box(stairsX - STAIRS / 2f - 0.08f, FLOOR + 0.18f, stairsZ - 0.6f, 0.12f, 0.95f, LENGTH - 1.2f, style.Trim);
-
-                Wall(0f, FLOOR, -d + THICK / 2f, width, FLOOR, THICK, style.Inside, 0f, windows.ToArray());
-                Wall(0f, FLOOR, d - THICK / 2f, width, FLOOR, THICK, style.Inside, 180f, windows.ToArray());
-                Wall(-w + THICK / 2f, FLOOR, 0f, depth - THICK * 2f, FLOOR, THICK, style.Inside, 90f, end);
-                Wall(w - THICK / 2f, FLOOR, 0f, depth - THICK * 2f, FLOOR, THICK, style.Inside, 90f, end);
-
-                // Something to hide behind.
-                Box(-w * 0.4f, 0.12f, d * 0.2f, 2.6f, 1.05f, 0.9f, Planks(0x7A5C3E));
-                Box(-w * 0.55f, FLOOR + 0.18f, -d * 0.25f, 1.1f, 1.05f, 1.1f, Planks(0x7A5C3E));
-
-                float y = FLOOR * 2f;
-                Box(0f, y, 0f, width + 0.4f, 0.3f, depth + 0.4f, style.Trim, roof);
-                y += 0.3f;
-                if (floors > 2)
-                {
-                    float height = (floors - 2) * style.FloorHeight;
-                    Box(0f, y, 0f, width, height, depth, wall, roof);
-                    y += height;
-                }
-                Top(style, roof, wall, width, depth, y);
-            });
         }
 
         #endregion
