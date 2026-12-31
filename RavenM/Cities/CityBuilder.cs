@@ -208,7 +208,11 @@ namespace RavenM.Cities
             Move(x, z, reach, (px, pz, h) => new V3(height,
                 1f - CityMath.Smooth(0.8f, blend, OutsideOf(px, pz, x, z, width, depth, yaw)), 0f));
             if (material >= 0)
+            {
                 CoverNear(x, z, reach, material, (px, pz) => OutsideOf(px, pz, x, z, width, depth, yaw) <= 0f);
+                if (Map.Materials[material].Texture == CityTexture.Grass)
+                    lawns.Add(new Lawn { X = x, Z = z, Width = width, Depth = depth, Yaw = yaw });
+            }
             return height;
         }
 
@@ -265,6 +269,11 @@ namespace RavenM.Cities
         /// Keeps houses and objects away.
         /// </summary>
         public void Reserve(float x, float z, float width, float depth, float yaw = 0f) => Mark(x, z, width, depth, yaw, RESERVED);
+
+        /// <summary>
+        /// Keeps obstacles away from a door or another way through.
+        /// </summary>
+        public void KeepClear(float x, float z, float width, float depth, float yaw = 0f) => Mark(x, z, width, depth, yaw, ROAD | RESERVED);
 
         public void ReserveCircle(float x, float z, float radius)
         {
@@ -365,6 +374,23 @@ namespace RavenM.Cities
             if (detail == CityDetail.Always)
                 anchor = origin;
             detail = when;
+            build();
+            detail = oldDetail;
+            anchor = oldAnchor;
+        }
+
+        /// <summary>
+        /// Builds something small in the world that can't be seen from far away.
+        /// </summary>
+        private void Small(float x, float z, Action build)
+        {
+            var oldDetail = detail;
+            var oldAnchor = anchor;
+            if (detail == CityDetail.Always)
+            {
+                detail = CityDetail.Near;
+                anchor = new V3(x, 0f, z);
+            }
             build();
             detail = oldDetail;
             anchor = oldAnchor;
@@ -537,6 +563,11 @@ namespace RavenM.Cities
             Face(surface, Low(1, 1), High(1, 1), High(-1, 1), Low(-1, 1), solid);
             Face(surface, Low(-1, 1), High(-1, 1), High(-1, -1), Low(-1, -1), solid);
         }
+
+        /// <summary>
+        /// A single flat piece: bottom left, top left, top right and bottom right, as seen from its front.
+        /// </summary>
+        public void Panel(V3 a, V3 b, V3 c, V3 d, int surface) => Face(surface, World(a), World(b), World(c), World(d), false);
 
         /// <summary>
         /// A box whose top has another size than its bottom, for roofs, pyramids and leaning legs.

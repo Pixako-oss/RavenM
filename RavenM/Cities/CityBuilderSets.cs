@@ -10,7 +10,8 @@ namespace RavenM.Cities
     {
         #region Ground
 
-        public int Asphalt => Material(CityTexture.Asphalt, 0x55565A, 0, 6f);
+        public int Asphalt => Material(CityTexture.Asphalt, 0x58595C, 0, 12f);
+        public int Cobbles(int color = 0x7F7B75) => Material(CityTexture.Cobbles, color, 0, 2.4f);
         public int Paving(int color = 0xBDB7AB) => Material(CityTexture.Paving, color, 0, 6f);
         public int Grass(int color = 0x6F8F45, int patches = 0x587A3A) => Material(CityTexture.Grass, color, patches, 9f);
         public int Sand(int color = 0xDCC79A, int patches = 0xCBB283) => Material(CityTexture.Sand, color, patches, 12f);
@@ -315,7 +316,9 @@ namespace RavenM.Cities
         /// </summary>
         public void Streets(float parked, params int[] cars)
         {
+            PaveStreets();
             RoadMarkings();
+            LawnBorders();
             Lamps();
             if (parked > 0f)
                 ParkedCars(parked, cars.Length > 0 ? cars : new[] { 0x2E3F5C, 0x8C2F2B, 0xD9D7CF, 0x3B3D40, 0x5E7A6B, 0xA9ABAC });

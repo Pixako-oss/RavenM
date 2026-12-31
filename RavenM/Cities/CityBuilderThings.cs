@@ -266,6 +266,7 @@ namespace RavenM.Cities
             { 'N', "X..XXX.XX.XXX..XX..X" }, { 'O', ".XX.X..XX..XX..X.XX." }, { 'P', "XXX.X..XXXX.X...X..." }, { 'R', "XXX.X..XXXX.X.X.X..X" },
             { 'S', ".XXXX....XX....XXXX." }, { 'T', "XXX..X...X...X...X.." }, { 'U', "X..XX..XX..XX..X.XX." }, { 'V', "X..XX..XX..XX..X.XX." },
             { 'W', "X..XX..XXXXXXXXXX..X" }, { 'Y', "X..XX..X.XX..X...X.." }, { ' ', "...................." },
+            { 'J', "..XX...X...XX..X.XX." }, { 'Q', ".XX.X..XX..XX.XX.XXX" }, { 'X', "X..XX..X.XX.X..XX..X" }, { 'Z', "XXXX...X.XX.X...XXXX" },
         };
 
         /// <summary>
@@ -500,7 +501,7 @@ namespace RavenM.Cities
             {
                 // Vehicles still need to get through.
                 if (IsFree(x, z, 5f, 4f, yaw, ROAD | BUILT | PROP, 1.2f))
-                    Random.Pick(things)(x, z, yaw);
+                    Small(x, z, () => Random.Pick(things)(x, z, yaw));
             }
         }
 

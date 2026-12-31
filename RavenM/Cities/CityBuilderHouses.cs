@@ -168,7 +168,7 @@ namespace RavenM.Cities
         /// <summary>
         /// The models around one window.
         /// </summary>
-        private void Window(CityStyle style, float x, float y, float width, float height, bool isStreet, int accent)
+        private void Window(CityStyle style, float x, float y, float width, float height, bool isStreet, int accent, bool hasRail = true)
         {
             int trim = style.Trim;
             float l = x - width / 2f, r = x + width / 2f;
@@ -185,20 +185,14 @@ namespace RavenM.Cities
             {
                 case CityWindow.French:
                 {
-                    int iron = Paint(0x25272B);
                     Slab(l - 0.09f, y, 0f, 0.18f, height, 0.1f, trim, true, false);
                     Slab(r + 0.09f, y, 0f, 0.18f, height, 0.1f, trim, true, false);
                     Slab(x, y + height, 0f, width + 0.5f, 0.2f, 0.22f, trim);
-                    // The balcony with its bars
-                    Slab(x, y - 0.16f, 0f, width + 0.5f, 0.14f, 0.5f, trim);
-                    Slab(x, y + 0.9f, -0.42f, width + 0.44f, 0.06f, 0.06f, iron, false);
-                    Only(CityDetail.Close, () =>
-                    {
-                        for (float bar = l - 0.18f; bar <= r + 0.2f; bar += 0.27f)
-                            Card(bar, y - 0.02f, -0.46f, 0.04f, 0.94f, iron);
-                    });
-                    foreach (float side in new[] { l - 0.21f, r + 0.21f })
-                        Slab(side, y + 0.9f, 0f, 0.05f, 0.06f, 0.46f, iron);
+                    // Its small stone on top, and the iron in front
+                    Slab(x, y + height + 0.2f, 0f, 0.34f, 0.3f, 0.2f, trim, true, false);
+                    if (!hasRail)
+                        break;
+                    Rail(x, y, width + 0.44f, -0.2f, true);
                     break;
                 }
                 case CityWindow.Shutters:
@@ -248,6 +242,28 @@ namespace RavenM.Cities
                         Cooler(x, y - 0.05f);
                     break;
             }
+        }
+
+        /// <summary>
+        /// A railing of iron bars with some ornaments, as part of a balcony.
+        /// </summary>
+        private void Rail(float x, float y, float length, float z, bool hasEnds)
+        {
+            int iron = Paint(0x25272B);
+            Slab(x, y + 0.9f, z + 0.03f, length, 0.07f, 0.07f, iron, false);
+            Card(x, y + 0.08f, z, length, 0.05f, iron);
+            Card(x, y + 0.7f, z, length, 0.04f, iron);
+            if (hasEnds)
+            {
+                foreach (float side in new[] { -length / 2f, length / 2f })
+                    Slab(x + side, y + 0.9f, 0f, 0.05f, 0.07f, -z, iron);
+            }
+            Only(CityDetail.Close, () =>
+            {
+                int bars = Math.Max(2, (int)(length / 0.24f));
+                for (int i = 0; i <= bars; i++)
+                    Card(x - length / 2f + length * i / bars, y, z - 0.005f, i % 4 == 0 ? 0.07f : 0.035f, 0.92f, iron);
+            });
         }
 
         private void Cooler(float x, float y)
@@ -350,6 +366,8 @@ namespace RavenM.Cities
 
         private bool TryHouse(CityStyle style, float x, float z, float width, float depth, float yaw)
         {
+            if (style.Others != null && Random.Chance(style.Mix))
+                style = Random.Pick(style.Others);
             if (!IsFree(x, z, width, depth, yaw))
                 return false;
             GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
@@ -420,7 +438,7 @@ namespace RavenM.Cities
                         for (int side = 0; side < (x * x + z * z < 230f * 230f ? 4 : 1); side++)
                         {
                             float length = side % 2 == 0 ? width : depth, away = side % 2 == 0 ? depth : width;
-                            At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => Dress(style, wall, shop, length, floors, height, side == 0, accent, FloorHeight)));
+                            At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => Dress(style, wall, shop, length, floors, open, height, side == 0, accent, FloorHeight)));
                         }
                     });
                 }
@@ -440,32 +458,69 @@ namespace RavenM.Cities
         /// <summary>
         /// The models on one side of a house, with the wall at Z = 0.
         /// </summary>
-        private void Dress(CityStyle style, int wall, int shop, float length, int floors, float height, bool isStreet, int accent, Func<int, float> floorHeight)
+        private void Dress(CityStyle style, int wall, int shop, float length, int floors, int open, float height, bool isStreet, int accent, Func<int, float> floorHeight)
         {
             var hole = HoleOf(wall);
             int parts = Parts(length, hole.Width);
             float cell = length / parts, width = (hole.Right - hole.Left) * cell;
 
+            bool hasPicture = PlainOf(wall) != wall;
             // Corners, and lines between the floors
             Slab(-length / 2f + 0.25f, 0f, 0f, 0.5f, height, 0.08f, style.Trim, true, false);
             Slab(length / 2f - 0.25f, 0f, 0f, 0.5f, height, 0.08f, style.Trim, true, false);
             Slab(0f, height - 0.35f, 0f, length + 0.3f, 0.35f, 0.3f, style.Trim, true);
-            if (floors > 2 && style.Window != CityWindow.Lines)
+            bool isFrench = style.Window == CityWindow.French && isStreet;
+            if (floors > 2 && style.Window != CityWindow.Lines && !isFrench)
                 Slab(0f, floorHeight(floors - 1) - 0.1f, 0f, length, 0.16f, 0.14f, style.Trim, false);
+            if (style.Window != CityWindow.Lines && isStreet)
+            {
+                // Small blocks below the edge of the roof
+                for (float along = -length / 2f + 0.4f; along < length / 2f - 0.2f; along += 0.8f)
+                    Slab(along, height - 0.65f, 0f, 0.24f, 0.32f, 0.24f, style.Trim, true, false);
+            }
+            if (isFrench)
+            {
+                // Long balconies on the second floor and below the roof, and lines between the others
+                for (int floor = 1; floor < floors && floor < 10; floor++)
+                {
+                    float y = floorHeight(floor);
+                    if (!IsLong(floor))
+                    {
+                        Slab(0f, y - 0.06f, 0f, length, 0.14f, 0.1f, style.Trim, false);
+                        continue;
+                    }
+                    Slab(0f, y + 0.02f, 0f, length - 0.5f, 0.2f, 0.85f, style.Trim);
+                    Rail(0f, y + 0.22f, length - 0.6f, -0.8f, true);
+                    for (int i = 0; i <= parts; i++)
+                    {
+                        float at = CityMath.Clamp(-length / 2f + i * cell, -length / 2f + 0.6f, length / 2f - 0.6f);
+                        Slab(at, y - 0.42f, 0f, 0.2f, 0.44f, 0.5f, style.Trim, true, false);
+                    }
+                }
+            }
+            bool IsLong(int floor) => floor == 1 || floors > 3 && floor == floors - 1;
 
             for (int floor = shop == -1 ? 0 : 1; floor < floors; floor++)
             {
-                if (floor > 7 && !isStreet)
+                if (floor > (isStreet ? 9 : 5))
                     break;
                 for (int i = 0; i < parts; i++)
                 {
                     float x = -length / 2f + (i + (hole.Left + hole.Right) / 2f) * cell, y = floorHeight(floor);
+                    if (floor >= open && !hasPicture)
+                    {
+                        // Closed windows, which the wall has no picture of
+                        float low = y + hole.Bottom * style.FloorHeight, tall = (hole.Top - hole.Bottom) * style.FloorHeight;
+                        Card(x, low, -0.015f, width, tall, Paint(0xE4DFD2));
+                        foreach (float half in new[] { -1f, 1f })
+                            Card(x + half * width * 0.24f, low + 0.08f, -0.025f, width * 0.42f, tall - 0.16f, Paint(0x3A4850));
+                    }
                     if (floor == 0 && isStreet && IsDoor(i, parts))
                         Door(style, x, width, hole.Top * style.FloorHeight, accent);
                     else if (floor == 0 && style.Window != CityWindow.Shutters)
                         Slab(x, y + hole.Bottom * style.FloorHeight - 0.14f, 0f, width + 0.3f, 0.14f, 0.18f, style.Trim);
                     else
-                        Window(style, x, y + hole.Bottom * style.FloorHeight, width, (hole.Top - hole.Bottom) * style.FloorHeight, isStreet, accent);
+                        Window(style, x, y + hole.Bottom * style.FloorHeight, width, (hole.Top - hole.Bottom) * style.FloorHeight, isStreet, accent, !isFrench || !IsLong(floor));
                 }
             }
 
@@ -524,6 +579,32 @@ namespace RavenM.Cities
                         float cell = length / parts;
                         Holes(real, length, cell, hole, hole.Bottom * style.FloorHeight, hole.Top * style.FloorHeight, high, outside, paper,
                             floor == 0 && isFront ? i => IsDoor(i, parts) : (Func<int, bool>)null);
+                        // Both halves of each window are open towards the room.
+                        int frame = Paint(0xE4DFD2), pane = Paint(0x8FA3AB);
+                        for (int i = 0; i < parts; i++)
+                        {
+                            if (floor == 0 && isFront && IsDoor(i, parts))
+                                continue;
+                            float low = hole.Bottom * style.FloorHeight, tall = (hole.Top - hole.Bottom) * style.FloorHeight;
+                            foreach (bool isLeft in new[] { true, false })
+                            {
+                                float edge = -length / 2f + (i + (isLeft ? hole.Left : hole.Right)) * cell, leaf = (hole.Right - hole.Left) * cell * 0.46f;
+                                if (Math.Abs(edge) > real / 2f - 0.1f)
+                                    continue;
+                                At(edge, low, THICK / 2f, isLeft ? -98f : 98f, () => Only(CityDetail.Close, () =>
+                                {
+                                    float m = isLeft ? leaf / 2f : -leaf / 2f;
+                                    foreach (float turnedBy in new[] { 0f, 180f })
+                                    {
+                                        At(m, 0f, 0f, turnedBy, () =>
+                                        {
+                                            Card(0f, 0f, -0.02f, leaf, tall, frame);
+                                            Card(0f, 0.12f, -0.03f, leaf - 0.2f, tall - 0.24f, pane);
+                                        });
+                                    }
+                                }));
+                            }
+                        }
                     }));
                 }
 
@@ -747,7 +828,9 @@ namespace RavenM.Cities
                     break;
                 case CityRoof.Mansard:
                     Box(0f, y, 0f, width + 0.6f, 0.35f, depth + 0.6f, style.Trim, -1, 0f, false);
-                    Taper(0f, y + 0.35f, 0f, width, depth, 3.4f, width - 2.4f, depth - 2.4f, roof);
+                    Taper(0f, y + 0.35f, 0f, width, depth, 3.4f, width - 1f, depth - 2.4f, roof);
+                    Taper(0f, y + 3.75f, 0f, width - 1f, depth - 2.4f, 0.75f, width - 1.4f, 0.6f, Paint(0x8A949C));
+                    Box(0f, y + 3.65f, 0f, width - 0.8f, 0.14f, depth - 2.2f, style.Trim, -1, 0f, false);
                     for (int side = 0; side < 2; side++)
                     {
                         At(0f, y, 0f, side * 180f, () =>
@@ -765,12 +848,35 @@ namespace RavenM.Cities
                             }
                         });
                     }
-                    Box(-width / 2f + 1.6f, y + 3f, 0f, 0.9f, 2.4f, 2.6f, Brick(0xB08A6C));
-                    Only(CityDetail.Near, () =>
                     {
-                        for (float z = -0.9f; z <= 1f; z += 0.6f)
-                            Round(-width / 2f + 1.6f, y + 5.4f, z, 6, Paint(0xB5603C), false, 0.16f, 0f, 0.12f, 0.6f);
-                    });
+                        // Walls of chimneys at the ends, with a row of clay pots
+                        bool isBrick = Random.Chance(0.5f);
+                        foreach (float end in new[] { -1f, 1f })
+                        {
+                            if (end > 0f && Random.Chance(0.35f))
+                                continue;
+                            float at = end * (width / 2f - 0.5f), deep = depth * Random.Range(0.3f, 0.5f), high = Random.Range(1.4f, 2.4f), z = depth * Random.Range(-0.12f, 0.12f);
+                            Box(at, y, z, 0.8f, 3.6f + high, deep, isBrick ? Brick(0xB08A6C) : PlainOf(wall));
+                            Box(at, y + 3.6f + high, z, 1f, 0.14f, deep + 0.2f, style.Trim, -1, 0f, false);
+                            Only(CityDetail.Near, () =>
+                            {
+                                for (float along = -deep / 2f + 0.35f; along < deep / 2f - 0.2f; along += 0.52f)
+                                    Round(at, y + 3.7f + high, z + along, 5, Paint(0xB5603C), false, 0.16f, 0f, 0.12f, 0.6f);
+                            });
+                        }
+                        // The lines between the sheets of zinc
+                        Only(CityDetail.Near, () =>
+                        {
+                            foreach (float side in new[] { 0f, 180f })
+                            {
+                                At(0f, y, 0f, side, () =>
+                                {
+                                    for (float x = -width / 2f + 2f; x < width / 2f - 1.4f; x += 1.2f)
+                                        Beam(new V3(x, 3.82f, -depth / 2f + 1.3f), new V3(x, 4.5f, -0.35f), 0.06f, 0.06f, style.Trim, false);
+                                });
+                            }
+                        });
+                    }
                     break;
                 default:
                 {
