@@ -326,6 +326,13 @@ namespace RavenM.Cities
         private float turn, turnSin, turnCos = 1f;
 
         /// <summary>
+        /// Where a spot of the thing that is being built is on the map.
+        /// </summary>
+        public V3 WorldSpot(float x, float y, float z) => World(x, y, z);
+
+        public float Turn => turn;
+
+        /// <summary>
         /// Builds something around its own middle. Its front looks towards negative Z.
         /// </summary>
         public void At(float x, float y, float z, float yaw, Action build)
