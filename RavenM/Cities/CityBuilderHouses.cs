@@ -579,31 +579,13 @@ namespace RavenM.Cities
                         float cell = length / parts;
                         Holes(real, length, cell, hole, hole.Bottom * style.FloorHeight, hole.Top * style.FloorHeight, high, outside, paper,
                             floor == 0 && isFront ? i => IsDoor(i, parts) : (Func<int, bool>)null);
-                        // Both halves of each window are open towards the room.
-                        int frame = Paint(0xE4DFD2), pane = Paint(0x8FA3AB);
                         for (int i = 0; i < parts; i++)
                         {
                             if (floor == 0 && isFront && IsDoor(i, parts))
                                 continue;
                             float low = hole.Bottom * style.FloorHeight, tall = (hole.Top - hole.Bottom) * style.FloorHeight;
-                            foreach (bool isLeft in new[] { true, false })
-                            {
-                                float edge = -length / 2f + (i + (isLeft ? hole.Left : hole.Right)) * cell, leaf = (hole.Right - hole.Left) * cell * 0.46f;
-                                if (Math.Abs(edge) > real / 2f - 0.1f)
-                                    continue;
-                                At(edge, low, THICK / 2f, isLeft ? -98f : 98f, () => Only(CityDetail.Close, () =>
-                                {
-                                    float m = isLeft ? leaf / 2f : -leaf / 2f;
-                                    foreach (float turnedBy in new[] { 0f, 180f })
-                                    {
-                                        At(m, 0f, 0f, turnedBy, () =>
-                                        {
-                                            Card(0f, 0f, -0.02f, leaf, tall, frame);
-                                            Card(0f, 0.12f, -0.03f, leaf - 0.2f, tall - 0.24f, pane);
-                                        });
-                                    }
-                                }));
-                            }
+                            float a = Math.Max(-length / 2f + (i + hole.Left) * cell, -real / 2f), c = Math.Min(-length / 2f + (i + hole.Right) * cell, real / 2f);
+                            Casement((a + c) / 2f, low, c - a, tall);
                         }
                     }));
                 }
@@ -643,6 +625,28 @@ namespace RavenM.Cities
                 Only(CityDetail.Close, () => Furniture(y, -innerW, innerW - STAIRS * 2f - 0.6f, innerD, isShop, paper));
                 Map.Rooms.Add(World(-innerW * 0.35f, y + 0.1f, 0f));
             }
+        }
+
+        /// <summary>
+        /// The frame of a window with glass in both halves.
+        /// </summary>
+        private void Casement(float x, float y, float width, float height)
+        {
+            int frame = Paint(0xE4DFD2);
+            const float BAR = 0.08f;
+            foreach (float turnedBy in new[] { 0f, 180f })
+            {
+                At(x, y, 0f, turnedBy, () =>
+                {
+                    Card(0f, 0f, -0.04f, BAR * 1.3f, height, frame);
+                    foreach (float side in new[] { -1f, 1f })
+                        Card(side * (width - BAR) / 2f, 0f, -0.04f, BAR, height, frame);
+                    foreach (float up in new[] { 0f, 0.62f * height, height - BAR })
+                        Card(0f, up, -0.035f, width, BAR, frame);
+                });
+            }
+            foreach (float side in new[] { -1f, 1f })
+                Glazing(x + side * width / 4f, y, 0f, width / 2f, height);
         }
 
         /// <summary>
@@ -693,6 +697,11 @@ namespace RavenM.Cities
                 float a = left + (i + 0.05f) * cell, b = left + (i + 0.54f) * cell, c = left + (i + 0.6f) * cell, e = left + (i + 0.97f) * cell;
                 WallPiece(from, a, LOW, TOP, outside, inside, true);
                 WallPiece(b, c, LOW, TOP, outside, inside, true);
+                for (int part = 0; part < 3; part++)
+                {
+                    float third = (Math.Min(b, -start) - Math.Max(a, start)) / 3f;
+                    Glazing(Math.Max(a, start) + (part + 0.5f) * third, LOW, 0f, third, TOP - LOW);
+                }
                 from = Math.Min(e, -start);
                 if (hasDoors)
                 {

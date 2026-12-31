@@ -2554,6 +2554,9 @@ namespace RavenM
                         typeof(DetectionUi).GetMethod("StartDetection", BindingFlags.Static | BindingFlags.Public).Invoke(null, new object[] { controller });
                     }
                     break;
+                case PacketType.BreakGlass:
+                    Cities.CityGlass.Receive(dataStream);
+                    break;
                 case PacketType.Trigger:
                     {
                         var triggerPacket = dataStream.ReadTriggerPacket();
