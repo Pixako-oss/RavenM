@@ -374,6 +374,7 @@ namespace RavenM
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
+            CampaignBoardSync.OnLeaveLobby();
             ChatManager.instance.ResetChat();
         }
     }
@@ -1100,7 +1101,10 @@ namespace RavenM
         private void Update()
         {
             if (GameManager.instance != null && !GameManager.IsInLoadingScreen())
+            {
                 CampaignBattle.UpdatePendingStart();
+                CampaignBoardSync.UpdateHost();
+            }
 
             if (GameManager.instance == null || GameManager.IsIngame(out _) || GameManager.IsInLoadingScreen())
                 return;

@@ -1,8 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.IO.Compression;
-using System.Text;
 using SimpleJSON;
 
 namespace RavenM
@@ -13,11 +10,6 @@ namespace RavenM
     /// </summary>
     public class CampaignBattlePacket
     {
-        /// <summary>
-        /// Steam refuses lobby values over 8192 bytes. Stay well below that.
-        /// </summary>
-        public const int MAX_CHUNK_LENGTH = 4000;
-
         public string MatchId = string.Empty;
 
         /// <summary>
@@ -83,20 +75,7 @@ namespace RavenM
                 mutators.Add(new JSONString(mutator));
             json["mutators"] = mutators;
 
-            using var output = new MemoryStream();
-            using (var deflate = new DeflateStream(output, CompressionLevel.Optimal, true))
-            {
-                byte[] raw = Encoding.UTF8.GetBytes(json.ToString());
-                deflate.Write(raw, 0, raw.Length);
-            }
-            string text = Convert.ToBase64String(output.ToArray());
-
-            var chunks = new List<string>();
-            for (int i = 0; i < text.Length; i += MAX_CHUNK_LENGTH)
-                chunks.Add(text.Substring(i, Math.Min(MAX_CHUNK_LENGTH, text.Length - i)));
-
-            header = $"{MatchId}:{chunks.Count}:{Checksum(text)}";
-            return chunks;
+            return LobbyBlob.Encode(MatchId, json.ToString(), out header);
         }
 
         /// <summary>
@@ -106,27 +85,10 @@ namespace RavenM
         {
             packet = null;
 
-            string[] headerParts = (header ?? string.Empty).Split(':');
-            if (headerParts.Length != 3 || !int.TryParse(headerParts[1], out int chunkCount) || chunkCount <= 0)
+            if (!LobbyBlob.TryDecode(header, getChunk, out string id, out string content))
                 return false;
 
-            var builder = new StringBuilder();
-            for (int i = 0; i < chunkCount; i++)
-            {
-                string chunk = getChunk(i);
-                if (string.IsNullOrEmpty(chunk))
-                    return false;
-                builder.Append(chunk);
-            }
-
-            string text = builder.ToString();
-            if (Checksum(text) != headerParts[2])
-                return false;
-
-            using var input = new MemoryStream(Convert.FromBase64String(text));
-            using var deflate = new DeflateStream(input, CompressionMode.Decompress);
-            using var reader = new StreamReader(deflate, Encoding.UTF8);
-            var json = JSON.Parse(reader.ReadToEnd());
+            var json = JSON.Parse(content);
 
             var result = new CampaignBattlePacket
             {
@@ -151,25 +113,11 @@ namespace RavenM
             foreach (KeyValuePair<string, JSONNode> mutator in json["mutators"].AsArray)
                 result.Mutators.Add(mutator.Value.Value);
 
-            if (result.MatchId != headerParts[0])
+            if (result.MatchId != id)
                 return false;
 
             packet = result;
             return true;
-        }
-
-        /// <summary>
-        /// FNV-1a. `string.GetHashCode()` is not guaranteed to match between players.
-        /// </summary>
-        private static string Checksum(string text)
-        {
-            uint hash = 2166136261;
-            unchecked
-            {
-                foreach (char c in text)
-                    hash = (hash ^ c) * 16777619;
-            }
-            return hash.ToString("x8");
         }
     }
 }

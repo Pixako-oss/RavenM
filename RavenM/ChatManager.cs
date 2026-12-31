@@ -152,6 +152,9 @@ namespace RavenM
             FullChatLinkLastRealIndex = (int)pCallback.m_iChatID;
             string chat = DecodeLobbyChat(buf, len);
 
+            if (CampaignBoardSync.OnLobbyMessage(user, chat))
+                return;
+
             if (steamId != SteamId.m_SteamID)
             {
                 if (chat.StartsWith("/") && user == LobbySystem.instance.OwnerID)
