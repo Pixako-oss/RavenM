@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+
+namespace RavenM.Cities
+{
+    public enum CityTexture
+    {
+        /// <summary>One color for each cell. All small objects share it.</summary>
+        Palette,
+        Windows,
+        Shops,
+        Glass,
+        Haussmann,
+        Brick,
+        Stone,
+        Plaster,
+        Concrete,
+        Corrugated,
+        RoofTiles,
+        Asphalt,
+        Paving,
+        Grass,
+        Sand,
+        Dirt,
+        Snow,
+        Rock,
+        Planks,
+    }
+
+    /// <summary>
+    /// A surface. The texture is drawn while the map loads.
+    /// </summary>
+    public class CityMaterial
+    {
+        public CityTexture Texture;
+        /// <summary>The main color as 0xRRGGBB</summary>
+        public int Color;
+        /// <summary>Windows, joints or patches, depending on the texture</summary>
+        public int Accent;
+        /// <summary>The size of one repetition in meters</summary>
+        public float Width = 1f;
+        public float Height = 1f;
+        public float Gloss;
+    }
+
+    /// <summary>
+    /// Triangles of one material in one part of the map.
+    /// </summary>
+    public class CityMesh
+    {
+        public int Material;
+        public List<V3> Vertices = new List<V3>();
+        public List<V3> Normals = new List<V3>();
+        /// <summary>Two values for each vertex</summary>
+        public List<float> UV = new List<float>();
+        public List<int> Triangles = new List<int>();
+    }
+
+    /// <summary>
+    /// Something that stops people and bullets.
+    /// </summary>
+    public struct CityBox
+    {
+        public V3 Center;
+        public V3 Size;
+        /// <summary>Clockwise from above, in degrees</summary>
+        public float Yaw;
+        /// <summary>Above 0 when the front points down, in degrees</summary>
+        public float Pitch;
+    }
+
+    public class CityPoint
+    {
+        public string Name;
+        /// <summary>The team that starts with it, or -1</summary>
+        public int Owner = -1;
+        public V3 Position;
+        public float CaptureRange = 18f;
+        public float ProtectRange = 65f;
+        public List<V3> Spawns = new List<V3>();
+        public List<int> Links = new List<int>();
+        /// <summary>The links that boats can take</summary>
+        public List<int> WaterLinks = new List<int>();
+    }
+
+    public enum CityVehicleType
+    {
+        Jeep,
+        ArmedJeep,
+        Quad,
+        Tank,
+        AttackHelicopter,
+        Jet,
+        Dinghy,
+        AttackBoat,
+        Bomber,
+        TransportHelicopter,
+        Apc,
+    }
+
+    public struct CityVehicle
+    {
+        public CityVehicleType Type;
+        public V3 Position;
+        public float Yaw;
+        public float RespawnTime;
+    }
+
+    public enum CityTurretType
+    {
+        MachineGun,
+        AntiTank,
+        AntiAir,
+    }
+
+    public struct CityTurret
+    {
+        public CityTurretType Type;
+        public V3 Position;
+        public float Yaw;
+    }
+
+    public class CitySky
+    {
+        public int Sun = 0xFFF2DC;
+        public float SunPitch = 48f;
+        public float SunYaw = 145f;
+        public int Sky = 0x8FA9C4;
+        public int Equator = 0x9A9C98;
+        public int Ground = 0x5C5850;
+        public int Fog = 0xC3D0DB;
+        public float FogDensity = 0.0012f;
+        public int Tint = 0x808080;
+        /// <summary>How thick the air looks. Higher values make the sky warmer.</summary>
+        public float Thickness = 1f;
+        /// <summary>One of the game's color presets</summary>
+        public int Grading;
+    }
+
+    /// <summary>
+    /// Everything that makes up a map. Knows nothing about the game, so that it can be checked on its own.
+    /// </summary>
+    public class CityMap
+    {
+        /// <summary>The number of meters along each side of the ground. The middle is at 0, 0.</summary>
+        public const int SIZE = 768;
+        public const int HEIGHT_POINTS = 513;
+        public const int GROUND_POINTS = 1024;
+        /// <summary>The water is always at 0.</summary>
+        public const float LOWEST = -14f;
+        public const float HIGHEST = 146f;
+        public const int CHUNK = 128;
+
+        public string Id;
+        public string Name;
+        /// <summary>From the middle to where the battle ends, in meters</summary>
+        public float Radius = 280f;
+        public bool HasBoats;
+        public bool HasAircraft;
+        public CitySky Sky = new CitySky();
+        /// <summary>Where the camera is before the player spawns, and what it looks at</summary>
+        public V3 Eye = new V3(-230f, 95f, -230f), Target = new V3(0f, 5f, 0f);
+
+        /// <summary>In meters, by north and then east, from the south west corner</summary>
+        public float[,] Heights = new float[HEIGHT_POINTS, HEIGHT_POINTS];
+        /// <summary>The index in `GroundMaterials`, in the same order as the heights</summary>
+        public byte[,] Ground = new byte[GROUND_POINTS, GROUND_POINTS];
+        public List<int> GroundMaterials = new List<int>();
+
+        public List<CityMaterial> Materials = new List<CityMaterial>();
+        /// <summary>The colors of `CityTexture.Palette`, as 0xRRGGBB</summary>
+        public List<int> Palette = new List<int>();
+        public List<CityMesh> Meshes = new List<CityMesh>();
+        public List<CityBox> Boxes = new List<CityBox>();
+        /// <summary>Solid shapes that aren't boxes. Only have vertices and triangles.</summary>
+        public List<CityMesh> Solids = new List<CityMesh>();
+
+        public List<CityPoint> Points = new List<CityPoint>();
+        public List<CityVehicle> Vehicles = new List<CityVehicle>();
+        public List<CityTurret> Turrets = new List<CityTurret>();
+
+        public float HeightAt(float x, float z)
+        {
+            float scale = (HEIGHT_POINTS - 1) / (float)SIZE;
+            float column = CityMath.Clamp((x + SIZE / 2f) * scale, 0f, HEIGHT_POINTS - 1.001f);
+            float row = CityMath.Clamp((z + SIZE / 2f) * scale, 0f, HEIGHT_POINTS - 1.001f);
+            int c = (int)column, r = (int)row;
+            float fc = column - c, fr = row - r;
+            return CityMath.Lerp(
+                CityMath.Lerp(Heights[r, c], Heights[r, c + 1], fc),
+                CityMath.Lerp(Heights[r + 1, c], Heights[r + 1, c + 1], fc), fr);
+        }
+
+        /// <summary>
+        /// The index of the point that a vehicle belongs to.
+        /// </summary>
+        public int ClosestPoint(V3 position)
+        {
+            int best = 0;
+            float closest = float.MaxValue;
+            for (int i = 0; i < Points.Count; i++)
+            {
+                float x = Points[i].Position.X - position.X, z = Points[i].Position.Z - position.Z;
+                if (x * x + z * z < closest)
+                {
+                    closest = x * x + z * z;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Tells apart maps that came out differently. They would make players on two computers walk through walls.
+        /// </summary>
+        public uint Checksum()
+        {
+            unchecked
+            {
+                uint hash = 2166136261;
+                void Add(float value) => hash = (hash ^ (uint)(int)Math.Floor(value * 100f + 0.5f)) * 16777619;
+
+                foreach (float height in Heights)
+                    Add(height);
+                foreach (var box in Boxes)
+                {
+                    Add(box.Center.X);
+                    Add(box.Center.Y);
+                    Add(box.Center.Z);
+                    Add(box.Size.X);
+                    Add(box.Size.Y);
+                    Add(box.Size.Z);
+                    Add(box.Yaw);
+                }
+                foreach (var solid in Solids)
+                    Add(solid.Vertices.Count);
+                foreach (var point in Points)
+                {
+                    Add(point.Position.X);
+                    Add(point.Position.Z);
+                }
+                return hash;
+            }
+        }
+    }
+}
