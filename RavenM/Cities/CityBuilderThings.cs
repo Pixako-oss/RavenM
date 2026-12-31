@@ -265,7 +265,7 @@ namespace RavenM.Cities
             { 'I', "XXX..X...X...X..XXX." }, { 'K', "X..XX.X.XX..X.X.X..X" }, { 'L', "X...X...X...X...XXXX" }, { 'M', "X..XXXXXXXXXX..XX..X" },
             { 'N', "X..XXX.XX.XXX..XX..X" }, { 'O', ".XX.X..XX..XX..X.XX." }, { 'P', "XXX.X..XXXX.X...X..." }, { 'R', "XXX.X..XXXX.X.X.X..X" },
             { 'S', ".XXXX....XX....XXXX." }, { 'T', "XXX..X...X...X...X.." }, { 'U', "X..XX..XX..XX..X.XX." }, { 'V', "X..XX..XX..XX..X.XX." },
-            { 'W', "X..XX..XXXXXXXXXX..X" }, { 'Y', "X..XX..X.XX..X...X.." }, { ' ', "...................." },
+            { 'W', "X..XX..XX..XXXXXX..X" }, { 'Y', "X..XX..X.XX..X...X.." }, { ' ', "...................." },
             { 'J', "..XX...X...XX..X.XX." }, { 'Q', ".XX.X..XX..XX.XX.XXX" }, { 'X', "X..XX..X.XX.X..XX..X" }, { 'Z', "XXXX...X.XX.X...XXXX" },
         };
 
@@ -595,7 +595,7 @@ namespace RavenM.Cities
                         Face(distantWater, Sea(a), Sea(b), Sea(c), Sea(d), false);
                     }
                     float away = (float)Math.Sqrt(x * x + z * z);
-                    if (distantStyle == null || lowest < 1.5f || away > 1250f)
+                    if (distantStyle == null || lowest < 1.5f || away > 1250f || NoDistantHouses != null && NoDistantHouses(x + STEP / 2f, z + STEP / 2f))
                         continue;
                     int count = away < 700f ? 4 : 2;
                     for (int i = 0; i < count; i++)
@@ -610,6 +610,11 @@ namespace RavenM.Cities
                 }
             }
         }
+
+        /// <summary>
+        /// Where the land behind the edge of the map is empty.
+        /// </summary>
+        public Func<float, float, bool> NoDistantHouses;
 
         private int distantLand;
         private CityStyle distantStyle;

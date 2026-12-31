@@ -35,7 +35,7 @@ namespace RavenM.Cities
         {
             float height = Plaza(x, z, width + 2f, depth + 2f, yaw, ground);
             At(x, height, z, yaw, build);
-            Reserve(x, z, width, depth, yaw);
+            Mark(x, z, width, depth, yaw, RESERVED | BUILT);
         }
 
         #endregion
@@ -50,11 +50,36 @@ namespace RavenM.Cities
             Landmark(x, z, yaw, width, depth, () =>
             {
                 Box(0f, -1.5f, 0f, width, 6.5f, depth, trim);
+                for (int side = 0; side < 4; side++)
+                {
+                    // A lobby with tall windows
+                    float length = side % 2 == 0 ? width : depth, away = (side % 2 == 0 ? depth : width) / 2f;
+                    At(0f, 0f, 0f, side * 90f, () =>
+                    {
+                        for (float along = -length / 2f + 2.2f; along < length / 2f - 1.5f; along += 3.2f)
+                            Card(along, 0.3f, -away - 0.03f, 2.3f, 3.7f, Paint(0x2F3E47));
+                        Slab(0f, 4.2f, -away, length * 0.4f, 0.3f, 2f, Paint(0x3C4043));
+                    });
+                }
                 float y = 5f, w = width - 1f, d = depth - 1f;
                 for (int i = 0; i < steps; i++)
                 {
                     float part = (height - 5f) * (i == 0 && steps > 1 ? 0.5f : steps > 1 ? 0.5f / (steps - 1) : 1f);
                     Box(0f, y, 0f, w, part, d, wall, trim);
+                    if (wall < PALETTE_OFFSET && Map.Materials[wall].Texture == CityTexture.Windows)
+                    {
+                        // Lines of stone between the windows make it look taller.
+                        for (int side = 0; side < 4; side++)
+                        {
+                            float length = side % 2 == 0 ? w : d, away = (side % 2 == 0 ? d : w) / 2f, bottom = y;
+                            int fins = Math.Max(1, (int)(length / 3.5f + 0.5f));
+                            At(0f, 0f, 0f, side * 90f, () =>
+                            {
+                                for (int fin = 0; fin <= fins; fin++)
+                                    Slab(-length / 2f + length * fin / fins, bottom, -away, 0.7f, part + 0.4f, 0.4f, trim, true, false);
+                            });
+                        }
+                    }
                     y += part;
                     Box(0f, y, 0f, w + 0.5f, 0.8f, d + 0.5f, trim);
                     w *= 0.74f;

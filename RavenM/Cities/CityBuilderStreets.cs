@@ -56,6 +56,10 @@ namespace RavenM.Cities
         public string[] Signs = { "SHOP", "BAR", "CAFE", "HOTEL", "FOOD" };
         /// <summary>How often a window has a machine for cool air below it</summary>
         public float Coolers;
+        /// <summary>How often there are iron stairs in front of the windows</summary>
+        public float FireEscapes;
+        /// <summary>How often an upright sign with the name of a shop hangs on a house</summary>
+        public float Banners;
         /// <summary>How often a flat roof has a water tank</summary>
         public float Tanks;
         /// <summary>How often there are chairs and tables in front of a shop</summary>

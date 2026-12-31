@@ -66,7 +66,7 @@ namespace RavenM.Cities
         /// <summary>
         /// A box on a wall that has no back. Its back is at `z`, and it comes out by `depth`.
         /// </summary>
-        private void Slab(float x, float y, float z, float width, float height, float depth, int surface, bool sides = true, bool ends = true)
+        public void Slab(float x, float y, float z, float width, float height, float depth, int surface, bool sides = true, bool ends = true)
         {
             float l = x - width / 2f, r = x + width / 2f, t = y + height, f = z - depth;
             Face(surface, World(l, y, f), World(l, t, f), World(r, t, f), World(r, y, f), false);
@@ -85,7 +85,7 @@ namespace RavenM.Cities
         /// <summary>
         /// A flat piece in front of a wall.
         /// </summary>
-        private void Card(float x, float y, float z, float width, float height, int surface)
+        public void Card(float x, float y, float z, float width, float height, int surface)
         {
             float l = x - width / 2f, r = x + width / 2f;
             Face(surface, World(l, y, z), World(l, y + height, z), World(r, y + height, z), World(r, y, z), false);
@@ -364,11 +364,16 @@ namespace RavenM.Cities
 
         #endregion
 
+        /// <summary>
+        /// Where houses can't be, although trees and other things can.
+        /// </summary>
+        public Func<float, float, bool> NoHouses;
+
         private bool TryHouse(CityStyle style, float x, float z, float width, float depth, float yaw)
         {
             if (style.Others != null && Random.Chance(style.Mix))
                 style = Random.Pick(style.Others);
-            if (!IsFree(x, z, width, depth, yaw))
+            if (NoHouses != null && NoHouses(x, z) || !IsFree(x, z, width, depth, yaw))
                 return false;
             GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
             if (highest - lowest > 7f || lowest < 1f)
@@ -422,11 +427,29 @@ namespace RavenM.Cities
                     if (to - y > 0.1f)
                         Box(0f, y, 0f, width, to - y, depth, wall, roof, 0f, solid);
                 }
+                void EachSide(int first, Action<float> build)
+                {
+                    for (int side = first; side < 4; side++)
+                    {
+                        float length = side % 2 == 0 ? width : depth, away = side % 2 == 0 ? depth : width;
+                        At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => build(length)));
+                    }
+                }
+
                 if (from < height)
                     Closed(from, height, true);
                 if (open > 0)
                 {
                     Only(CityDetail.Far, () => Closed(0f, from, false));
+                }
+                if (PlainOf(wall) == wall)
+                {
+                    Only(CityDetail.Far, () => EachSide(0, length => FlatWindows(style, wall, shop, length, 0, floors, FloorHeight)));
+                    if (x * x + z * z >= 230f * 230f)
+                        Only(CityDetail.Near, () => EachSide(x * x + z * z < 310f * 310f ? 1 : 0, length => FlatWindows(style, wall, shop, length, open, floors, FloorHeight)));
+                }
+                if (open > 0)
+                {
                     Only(CityDetail.Near, () => Inside(style, width, depth, wall, shop, open, toRoof, FloorHeight));
                 }
 
@@ -452,6 +475,21 @@ namespace RavenM.Cities
                     for (float along = -width / 2f + 1.4f; along < width / 2f - 1f; along += 6f)
                         CafeTable(along, -depth / 2f - 2.4f);
                 }));
+            }
+        }
+
+        /// <summary>
+        /// Windows for a wall that has no picture of them, as simple as possible.
+        /// </summary>
+        private void FlatWindows(CityStyle style, int wall, int shop, float length, int first, int floors, Func<int, float> floorHeight)
+        {
+            var hole = HoleOf(wall);
+            int parts = Parts(length, hole.Width), glass = Paint(0x3A4850);
+            float cell = length / parts;
+            for (int floor = Math.Max(first, shop == -1 ? 0 : 1); floor < floors; floor++)
+            {
+                for (int i = 0; i < parts; i++)
+                    Card(-length / 2f + (i + (hole.Left + hole.Right) / 2f) * cell, floorHeight(floor) + hole.Bottom * style.FloorHeight, -0.06f, (hole.Right - hole.Left) * cell, (hole.Top - hole.Bottom) * style.FloorHeight, glass);
             }
         }
 
@@ -495,6 +533,48 @@ namespace RavenM.Cities
                     {
                         float at = CityMath.Clamp(-length / 2f + i * cell, -length / 2f + 0.6f, length / 2f - 0.6f);
                         Slab(at, y - 0.42f, 0f, 0.2f, 0.44f, 0.5f, style.Trim, true, false);
+                    }
+                }
+            }
+            if (isStreet && floors > 2 && style.Banners > 0f)
+            {
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    if (!Random.Chance(style.Banners))
+                        continue;
+                    string word = Random.Pick(style.Signs);
+                    int board = Paint(Random.Pick(0xC8352B, 0x1F6FA8, 0xE6B429, 0x2E8B57, 0xD84F8A, 0xF0EEE6, 0x2B2D33)), text = board == Paint(0xF0EEE6) || board == Paint(0xE6B429) ? Paint(0x2B2D33) : Paint(0xF6F4EC);
+                    float space = height - floorHeight(1) - 1f, size = Math.Min(1.5f, space / (word.Length + 0.6f)), at = side * (length / 2f - size * 0.75f - 0.2f), tall = size * (word.Length + 0.5f);
+                    // Both on the wall, and across the sidewalk
+                    Slab(at, floorHeight(1), 0f, size * 1.4f, tall, 0.45f, board);
+                    for (int i = 0; i < word.Length; i++)
+                        Letters(word[i].ToString(), at, floorHeight(1) + (word.Length - i - 0.75f) * size, -0.48f, size * 0.8f, text);
+                    if (Random.Chance(0.5f))
+                    {
+                        float low = floorHeight(1) + Random.Range(0f, Math.Max(0f, space - tall)), x = at - side * size * 1.6f;
+                        Slab(x, low, 0f, 0.25f, tall, 1.5f, text);
+                        foreach (float edge in new[] { -1f, 1f })
+                            At(x + edge * 0.13f, low, -0.8f, edge * -90f, () =>
+                            {
+                                for (int i = 0; i < word.Length; i++)
+                                    Letters(word[i].ToString(), 0f, (word.Length - i - 0.75f) * size, -0.03f, size * 0.7f, board);
+                            });
+                    }
+                }
+            }
+            if (isStreet && floors > 2 && style.FireEscapes > 0f && Random.Chance(style.FireEscapes))
+            {
+                int iron = Paint(Random.Pick(0x2C2E30, 0x4A2F28, 0x3A4038));
+                float at = -length / 2f + (parts / 2 + 0.5f) * cell, wide = Math.Min(length - 1f, cell * 1.7f);
+                for (int floor = 1; floor < Math.Min(floors, 9); floor++)
+                {
+                    float y = floorHeight(floor);
+                    Slab(at, y, 0f, wide, 0.08f, 1.15f, iron);
+                    At(at, 0f, 0f, 0f, () => Rail(0f, y + 0.08f, wide, -1.12f, true));
+                    if (floor + 1 < Math.Min(floors, 9))
+                    {
+                        float side = floor % 2 == 0 ? 1f : -1f;
+                        Beam(new V3(at - side * wide * 0.36f, y, -0.75f), new V3(at + side * wide * 0.2f, floorHeight(floor + 1), -0.75f), 0.6f, 0.12f, iron, false);
                     }
                 }
             }

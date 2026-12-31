@@ -34,6 +34,10 @@ namespace RavenM.Cities
         private static readonly City[] CITIES =
         {
             Add("paris", "Paris", Paris.Build, true, false),
+            Add("new_york", "New York", NewYork.Build, true, true),
+            Add("london", "London", London.Build, true, false),
+            Add("tokyo", "Tokyo", Tokyo.Build, true, false),
+            Add("cairo", "Cairo", Cairo.Build, true, true, MapMetaData.MapBiome.Desert),
         };
 
         private static City Add(string id, string name, Func<CityMap> build, bool boats, bool aircraft, MapMetaData.MapBiome biome = MapMetaData.MapBiome.Grass)

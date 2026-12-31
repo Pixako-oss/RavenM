@@ -275,6 +275,11 @@ namespace RavenM.Cities
         /// </summary>
         public void KeepClear(float x, float z, float width, float depth, float yaw = 0f) => Mark(x, z, width, depth, yaw, ROAD | RESERVED);
 
+        /// <summary>
+        /// Tells that a small object stands here.
+        /// </summary>
+        public void MarkProp(float x, float z, float width, float depth, float yaw = 0f) => Mark(x, z, width, depth, yaw, PROP);
+
         public void ReserveCircle(float x, float z, float radius)
         {
             EachCell(x, z, radius * 2f, radius * 2f, 0f, (row, column) =>

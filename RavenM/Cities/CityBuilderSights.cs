@@ -118,6 +118,34 @@ namespace RavenM.Cities
                 Box(0f, -1.5f, 1.5f, width - 1f, height + 1.5f, depth - 5f, wall, trim);
                 Box(0f, height, 1.5f, width, 0.9f, depth - 4f, trim);
                 float porch = width * 0.42f;
+                int pane = Paint(0x3E4A50);
+                // Tall windows between flat pillars, on all sides
+                for (int side = 0; side < 4; side++)
+                {
+                    float length = side % 2 == 0 ? width - 1f : depth - 5f, middle = side == 0 ? -1.5f : side == 2 ? 1.5f : 0f, away = (side % 2 == 0 ? depth - 5f : width - 1f) / 2f;
+                    int bays = Math.Max(2, (int)(length / 4.4f));
+                    bool isFront = side == 0;
+                    At(0f, 0f, 1.5f, side * 90f, () =>
+                    {
+                        for (int bay = 0; bay <= bays; bay++)
+                        {
+                            float along = -length / 2f + length * bay / bays;
+                            Slab(along, 0f, -away, 0.9f, height, 0.35f, trim, true, false);
+                            float at = along + length / bays / 2f;
+                            if (bay == bays || isFront && Math.Abs(at) < porch / 2f + 1f)
+                                continue;
+                            Slab(at, height * 0.16f - 0.3f, -away, 2.6f, 0.3f, 0.4f, trim);
+                            Card(at, height * 0.16f, -away - 0.05f, 2f, height * 0.52f, pane);
+                            Disc(at, height * 0.68f, -away - 0.05f, 1f, pane, 12);
+                            Arch(at, height * 0.68f, -away - 0.1f, 1.05f, 1.05f, 0.3f, 0.3f, trim, 0f, 8, false);
+                            foreach (float bar in new[] { 0.3f, 0.5f })
+                                Slab(at, height * bar, -away - 0.05f, 2f, 0.12f, 0.08f, trim, false, false);
+                        }
+                        Slab(0f, 0f, -away, length, 0.9f, 0.45f, trim, false);
+                        Slab(0f, height - 1f, -away, length, 0.3f, 0.3f, trim, false);
+                    });
+                }
+                Slab(0f, 0.4f, -depth / 2f + 4f, 2.6f, height * 0.5f, 0.1f, Paint(0x4A3526));
                 Box(0f, -1.5f, -depth / 2f + 1.5f, porch + 1.5f, 1.9f, 6f, trim);
                 Ramp(0f, -0.1f, -depth / 2f - 2.4f, porch, 0.5f, 2f, trim);
                 Columns(0f, 0.4f, -depth / 2f, porch - 1f, 6, 0.6f, height * 0.82f, trim);
@@ -212,6 +240,91 @@ namespace RavenM.Cities
                 }
                 Beam(new V3(0f, hub, -2.4f), new V3(0f, hub, 2.4f), 2f, 2f, frame, false);
             });
+        }
+
+        /// <summary>
+        /// A tower that is covered with bright signs.
+        /// </summary>
+        public void Screens(float x, float z, float yaw, float width, float height, params string[] words)
+        {
+            Skyscraper(x, z, width, width, height, Glass(0x3C4A55), Paint(0x4A4D52), 1, 0f, yaw);
+            int[] colors = { 0xE2433B, 0x2F9BD9, 0xF2C230, 0xD94FA0, 0x43B871, 0xF0F0EC };
+            int white = Paint(0xFFFFFF), start = Random.Range(0, 6);
+            At(x, Height(x, z), z, yaw, () =>
+            {
+                for (int side = 0; side < 4; side++)
+                {
+                    int s = side;
+                    At(0f, 0f, 0f, side * 90f, () =>
+                    {
+                        float away = -width / 2f - 0.1f;
+                        string word = words[s % words.Length];
+                        Slab(0f, 5.6f, away, width - 1f, 7f, 0.5f, Paint(colors[(start + s) % 5]));
+                        float size = Math.Min(4.6f, (width - 3f) / word.Length);
+                        Letters(word, 0f, 9.1f - size / 2f, away - 0.55f, size, white);
+                        Slab(-width * 0.2f, 13.4f, away, width * 0.52f, height * 0.26f, 0.6f, Paint(colors[(start + s + 2) % 6]));
+                        Disc(-width * 0.2f, 13.4f + height * 0.13f, away - 0.65f, width * 0.17f, Paint(colors[(start + s + 4) % 6]), 16);
+                        Slab(width * 0.3f, 13.4f, away, width * 0.34f, height * 0.17f, 0.5f, Paint(colors[(start + s + 3) % 6]));
+                        for (int row = 0; row < 4; row++)
+                            Slab(width * 0.3f, 14f + height * 0.17f + row * 1.7f, away, width * 0.34f, 1.1f, 0.4f, Paint(colors[(start + s + row) % 6]));
+                        Slab(0f, 15f + height * 0.27f, away, width * 0.9f, height * 0.16f, 0.5f, Paint(colors[(start + s + 1) % 6]));
+                        for (int k = 0; k < 5; k++)
+                            Card(-width * 0.36f + k * width * 0.18f, 16.4f + height * 0.27f, away - 0.55f, width * 0.1f, height * 0.16f - 3f, k % 2 == 0 ? white : Paint(colors[(start + s + 5) % 6]));
+                    });
+                }
+            });
+        }
+
+        /// <summary>
+        /// A red pillar for the fire department, in the colors of the city.
+        /// </summary>
+        public void Hydrant(float x, float z, float yaw)
+        {
+            OnGround(x, z, yaw, () =>
+            {
+                int red = Paint(0xB8352A);
+                Round(0f, 0f, 0f, 8, red, false, 0.2f, 0f, 0.2f, 0.08f, 0.13f, 0.1f, 0.13f, 0.6f, 0.18f, 0.62f, 0.16f, 0.76f, 0.05f, 0.9f);
+                Box(0f, 0.4f, 0f, 0.5f, 0.14f, 0.14f, red, -1, 0f, false);
+                Solid(0f, 0f, 0f, 0.35f, 0.85f, 0.35f);
+            });
+            Mark(x, z, 0.9f, 0.9f, yaw, PROP);
+        }
+
+        /// <summary>
+        /// A round pillar for letters.
+        /// </summary>
+        public void PostBox(float x, float z)
+        {
+            OnGround(x, z, 0f, () =>
+            {
+                Round(0f, -0.1f, 0f, 10, Paint(0xB3201C), true, 0.36f, 0f, 0.36f, 0.3f, 0.32f, 0.3f, 0.32f, 1.5f, 0.4f, 1.5f, 0.4f, 1.62f, 0f, 1.8f);
+                Box(0f, 1.2f, -0.31f, 0.34f, 0.07f, 0.04f, Paint(0x1C1D1F), -1, 0f, false);
+            });
+            Mark(x, z, 1f, 1f, 0f, PROP);
+        }
+
+        /// <summary>
+        /// A small cart that sells food below an umbrella.
+        /// </summary>
+        public void FoodCart(float x, float z, float yaw)
+        {
+            OnGround(x, z, yaw, () =>
+            {
+                int steel = Paint(0xB4B8BA), cloth = Paint(Random.Pick(0xC23B30, 0x2F6B9A, 0xE0A92E, 0x3F7D4C)), white = Paint(0xEFEBE0);
+                Box(0f, 0.35f, 0f, 2.1f, 0.85f, 1f, steel);
+                Box(0f, 1.2f, 0.1f, 1.9f, 0.4f, 0.6f, Paint(0x9DB6BE), -1, 0f, false);
+                foreach (float side in new[] { -0.8f, 0.8f })
+                    Wheel(side, 0.33f, 0f, 0.33f, side > 0f ? 1f : -1f, Paint(0x232425), steel);
+                Box(0f, 1.2f, 0f, 0.06f, 1.3f, 0.06f, steel, -1, 0f, false);
+                for (int i = 0; i < 8; i++)
+                {
+                    V3 On(float angle) => World(CityMath.Sin(angle) * 1.5f, 2.3f, CityMath.Cos(angle) * 1.5f);
+                    V3 top = World(0f, 2.8f, 0f), a = On(i * 45f), c = On(i * 45f + 45f);
+                    Face(i % 2 == 0 ? cloth : white, a, top, top, c, false);
+                    Face(i % 2 == 0 ? cloth : white, c, top, top, a, false);
+                }
+            });
+            Mark(x, z, 3f, 2.4f, yaw, PROP);
         }
 
         /// <summary>
