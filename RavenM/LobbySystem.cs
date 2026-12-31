@@ -407,7 +407,7 @@ namespace RavenM
                 return;
 
             // Exit the lobby if we actually want to leave.
-            if (new StackFrame(2).GetMethod().Name == "Menu")
+            if (new StackFrame(2).GetMethod()?.Name == "Menu")
                 SteamMatchmaking.LeaveLobby(LobbySystem.instance.ActualLobbyID);
         }
 
