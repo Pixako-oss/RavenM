@@ -174,6 +174,42 @@ namespace RavenM.UI
             return value;
         }
 
+        private static readonly int SLIDER_HASH = "RavenM.Slider".GetHashCode();
+
+        /// <param name="step">what the value is rounded to</param>
+        public static float Slider(Rect rect, float value, float min, float max, float step)
+        {
+            const float KNOB = 12f;
+            int id = GUIUtility.GetControlID(SLIDER_HASH, FocusType.Passive);
+            var current = Event.current;
+            bool isHeld = GUIUtility.hotControl == id;
+
+            if (current.type == EventType.MouseDown && current.button == 0 && IsHovered(rect))
+            {
+                GUIUtility.hotControl = id;
+                isHeld = true;
+            }
+            else if (current.type == EventType.MouseUp && isHeld)
+            {
+                GUIUtility.hotControl = 0;
+                isHeld = false;
+                current.Use();
+            }
+            if (isHeld && (current.type == EventType.MouseDown || current.type == EventType.MouseDrag))
+            {
+                float position = Mathf.Clamp01((current.mousePosition.x / Scale - rect.x - KNOB / 2f) / (rect.width - KNOB));
+                value = Mathf.Clamp(Mathf.Round(Mathf.Lerp(min, max, position) / step) * step, min, max);
+                current.Use();
+            }
+
+            float x = rect.x + Mathf.InverseLerp(min, max, value) * (rect.width - KNOB);
+            float y = rect.y + rect.height / 2f;
+            Fill(new Rect(rect.x, y - 3f, rect.width, 6f), new Color(1f, 1f, 1f, 0.2f));
+            Fill(new Rect(rect.x, y - 3f, x - rect.x, 6f), DIM);
+            Fill(new Rect(x, y - 11f, KNOB, 22f), isHeld || IsHovered(rect) ? TEXT : new Color(0.8f, 0.8f, 0.8f));
+            return value;
+        }
+
         public static string TextField(Rect rect, string text, int maxLength, string hint = "", string controlName = null, bool multiline = false)
         {
             // Also resets the style after the screen size has changed.

@@ -112,6 +112,7 @@ namespace RavenM
                     hasDetectedException = true;
             };
 
+            Voice.VoiceLibrary.Register();
             Settings.Init();
 
 
@@ -263,6 +264,7 @@ namespace RavenM
                 coreComponentInstances.Add(lobbyObject);
                 lobbyObject.AddComponent<LobbySystem>();
                 lobbyObject.AddComponent<CampaignBoardUI>();
+                lobbyObject.AddComponent<Voice.VoiceChat>();
                 lobbyObject.AddComponent<UI.MultiplayerScreen>();
                 DontDestroyOnLoad(lobbyObject);
 

@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RavenM.Voice;
 using UnityEngine;
 
 namespace RavenM.UI
 {
-    public enum MultiplayerPage { Servers, Host, Lobby, Help }
+    public enum MultiplayerPage { Servers, Host, Lobby, Voice, Help }
 
     /// <summary>
     /// One lobby in the server browser.
@@ -84,6 +85,7 @@ namespace RavenM.UI
         public LobbyEntry Lobby = new LobbyEntry();
         public List<MemberEntry> Members = new List<MemberEntry>();
         public HostSettings Settings = new HostSettings();
+        public IVoiceControls Voice;
         public string[] TeamNames = { "EAGLE", "RAVEN" };
         public string LobbyCode = string.Empty;
         public string LobbyStatus = string.Empty;
@@ -124,6 +126,10 @@ namespace RavenM.UI
         private Vector2 chatScroll;
         private readonly Vector2[] teamScroll = new Vector2[2];
         private string shownChat;
+        private bool shownVoice;
+        private Vector2 inputScroll;
+        private Vector2 outputScroll;
+        private Vector2 voiceScroll;
 
         private static float Left => (MenuGui.Width - CONTENT_WIDTH) / 2f;
         private static float Bottom => MenuGui.Height - 110f;
@@ -141,7 +147,7 @@ namespace RavenM.UI
             MenuGui.Label(new Rect(MenuGui.Width - 516f, 20f, 500f, 30f), model.Version, 18, MenuGui.DIM, TextAnchor.MiddleRight);
 
             bool isInLobby = model.IsInLobby || model.IsConnecting;
-            if (isInLobby && Page != MultiplayerPage.Help)
+            if (isInLobby && Page != MultiplayerPage.Help && Page != MultiplayerPage.Voice)
                 Page = MultiplayerPage.Lobby;
             else if (!isInLobby && Page == MultiplayerPage.Lobby)
                 Page = MultiplayerPage.Servers;
@@ -156,7 +162,10 @@ namespace RavenM.UI
                 DrawTab(ref x, "FIND GAME", MultiplayerPage.Servers);
                 DrawTab(ref x, "HOST GAME", MultiplayerPage.Host);
             }
+            DrawTab(ref x, "VOICE", MultiplayerPage.Voice);
             DrawTab(ref x, "HELP", MultiplayerPage.Help);
+            if (Page != MultiplayerPage.Voice)
+                shownVoice = false;
 
             if (model.Warning != string.Empty)
                 MenuGui.Label(new Rect(x, 100f, Left + CONTENT_WIDTH - x, 50f), model.Warning, 20, MenuGui.YELLOW, TextAnchor.MiddleRight);
@@ -169,6 +178,7 @@ namespace RavenM.UI
                 case MultiplayerPage.Servers: DrawServers(model); break;
                 case MultiplayerPage.Host: DrawHost(model); break;
                 case MultiplayerPage.Lobby: DrawLobby(model); break;
+                case MultiplayerPage.Voice: DrawVoice(model); break;
                 case MultiplayerPage.Help: DrawHelp(model); break;
             }
         }
@@ -452,21 +462,22 @@ namespace RavenM.UI
             MenuGui.Label(new Rect(rect.x + 16f, rect.y, rect.width - 100f, 52f), model.TeamNames[team], 26, MenuGui.TEXT);
             MenuGui.Label(new Rect(rect.xMax - 96f, rect.y, 80f, 52f), members.Count.ToString(), 26, MenuGui.DIM, TextAnchor.MiddleRight);
 
-            teamScroll[team] = MenuGui.BeginScroll(new Rect(rect.x, rect.y + 60f, rect.width, rect.height - 60f), teamScroll[team], members.Count * 62f);
+            teamScroll[team] = MenuGui.BeginScroll(new Rect(rect.x, rect.y + 60f, rect.width, rect.height - 60f), teamScroll[team], members.Count * MEMBER_ROW);
             for (int i = 0; i < members.Count; i++)
             {
                 var member = members[i];
-                float y = i * 62f;
+                float y = i * MEMBER_ROW;
                 float width = rect.width - 24f;
-                MenuGui.Fill(new Rect(0f, y, width, 58f), new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f));
-                Avatar(new Rect(8f, y + 7f, 44f, 44f), member.Avatar);
+                MenuGui.Fill(new Rect(0f, y, width, MEMBER_ROW - 4f), new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f));
+                DrawVoiceAvatar(model.Voice, member, new Rect(10f, y + 11f, 50f, 50f));
 
                 bool canKick = model.IsHost && !member.IsUs;
-                MenuGui.Label(new Rect(66f, y, width - 66f - 260f, 58f), member.Name, 22, MenuGui.TEXT);
-                MenuGui.Label(new Rect(width - 260f - (canKick ? 90f : 0f), y, 246f, 58f), member.IsHost ? "HOST" : member.Status, 18,
+                MenuGui.Label(new Rect(74f, y + 2f, 300f, 38f), member.Name, 22, MenuGui.TEXT);
+                DrawMemberVolume(model.Voice, member, new Rect(74f, y + 38f, 300f, 26f));
+                MenuGui.Label(new Rect(width - 160f, y + 2f, 146f, canKick ? 32f : 68f), member.IsHost ? "HOST" : member.Status, 18,
                     member.IsHost ? MenuGui.YELLOW : member.IsReady ? MenuGui.GREEN : MenuGui.DIM, TextAnchor.MiddleRight);
 
-                if (canKick && MenuGui.Button(new Rect(width - 88f, y + 11f, 80f, 36f), confirmKick == member.Id ? "SURE?" : "KICK", 16))
+                if (canKick && MenuGui.Button(new Rect(width - 94f, y + 34f, 80f, 32f), confirmKick == member.Id ? "SURE?" : "KICK", 16))
                 {
                     if (confirmKick == member.Id)
                         model.KickMember(member.Id);
@@ -475,6 +486,44 @@ namespace RavenM.UI
             }
             MenuGui.EndScroll();
         }
+
+        private const float MEMBER_ROW = 76f;
+
+        /// <summary>
+        /// With a green border while they are speaking.
+        /// </summary>
+        private static void DrawVoiceAvatar(IVoiceControls voice, MemberEntry member, Rect rect)
+        {
+            if (voice.IsSpeaking(member.Id))
+                MenuGui.Fill(new Rect(rect.x - 4f, rect.y - 4f, rect.width + 8f, rect.height + 8f), MenuGui.GREEN);
+            MenuGui.Fill(rect, new Color(0.15f, 0.15f, 0.155f));
+            Avatar(rect, member.Avatar);
+        }
+
+        private static void DrawMemberVolume(IVoiceControls voice, MemberEntry member, Rect rect)
+        {
+            if (member.IsUs)
+            {
+                string text = voice.Mode == VoiceMode.Off ? "Microphone off"
+                    : voice.Mode == VoiceMode.OpenMic ? "Open microphone"
+                    : $"Hold {voice.TalkKeyName} to talk";
+                MenuGui.Label(rect, text, 18, MenuGui.DIM);
+            }
+            else if (!voice.HasVoice(member.Id))
+            {
+                MenuGui.Label(rect, "No voice chat", 18, MenuGui.DIM);
+            }
+            else
+            {
+                float volume = voice.GetVolume(member.Id);
+                float changed = MenuGui.Slider(new Rect(rect.x, rect.y, rect.width - 80f, rect.height), volume, 0f, VoiceVolumes.MAX, 0.05f);
+                if (changed != volume)
+                    voice.SetVolume(member.Id, changed);
+                MenuGui.Label(new Rect(rect.xMax - 68f, rect.y, 68f, rect.height), Percent(changed), 18, changed == 0f ? MenuGui.RED : MenuGui.DIM);
+            }
+        }
+
+        private static string Percent(float volume) => volume == 0f ? "MUTED" : $"{Mathf.RoundToInt(volume * 100f)}%";
 
         private void DrawChat(MultiplayerModel model, Rect rect)
         {
@@ -578,6 +627,133 @@ namespace RavenM.UI
 
         #endregion
 
+        #region Voice
+
+        private void DrawVoice(MultiplayerModel model)
+        {
+            var voice = model.Voice;
+            if (!shownVoice)
+                voice.ListDevices();
+            shownVoice = true;
+
+            float x = Left;
+            float y = TOP;
+            float listHeight = Mathf.Max(150f, Bottom - TOP - 480f);
+
+            MenuGui.Label(new Rect(x, y, 550f, 36f), "MICROPHONE", 24, MenuGui.TEXT);
+            string input = DrawDevices(new Rect(x, y + 44f, 550f, listHeight), ref inputScroll, voice.Inputs, voice.InputDevice);
+            if (input != voice.InputDevice)
+                voice.InputDevice = input;
+
+            MenuGui.Label(new Rect(x + 590f, y, 550f, 36f), "SPEAKERS OR HEADPHONES", 24, MenuGui.TEXT);
+            string output = DrawDevices(new Rect(x + 590f, y + 44f, 550f, listHeight), ref outputScroll, voice.Outputs, voice.OutputDevice);
+            if (output != voice.OutputDevice)
+                voice.OutputDevice = output;
+
+            y += listHeight + 64f;
+            float left = y;
+            voice.InputVolume = VolumeSlider(x, ref left, "MICROPHONE VOLUME", voice.InputVolume, VoiceEngine.MAX_GAIN);
+
+            MenuGui.Label(new Rect(x, left, 550f, 30f), "YOUR VOICE", 18, MenuGui.DIM);
+            var meter = new Rect(x, left + 34f, 550f, 14f);
+            bool isOpenMic = voice.Mode == VoiceMode.OpenMic;
+            MenuGui.Fill(meter, MenuGui.BAR);
+            MenuGui.Fill(new Rect(meter.x, meter.y, meter.width * voice.Level, meter.height), !isOpenMic || voice.Level >= voice.Threshold ? MenuGui.GREEN : MenuGui.DIM);
+            left += 66f;
+            if (isOpenMic)
+            {
+                MenuGui.Label(new Rect(x, left, 550f, 30f), "SEND YOUR VOICE WHEN IT IS LOUDER THAN", 18, MenuGui.DIM);
+                voice.Threshold = MenuGui.Slider(new Rect(x, left + 32f, 550f, 30f), voice.Threshold, 0f, 1f, 0.01f);
+            }
+
+            float right = y;
+            voice.OutputVolume = VolumeSlider(x + 590f, ref right, "VOICE VOLUME", voice.OutputVolume, VoiceVolumes.MAX);
+            if (MenuGui.Button(new Rect(x + 590f, right + 8f, 550f, 54f), voice.IsTesting ? "STOP THE TEST" : "HEAR YOURSELF", 22))
+                voice.IsTesting = !voice.IsTesting;
+            string error = voice.InputError != string.Empty ? voice.InputError : voice.OutputError;
+            MenuGui.Label(new Rect(x + 590f, right + 72f, 550f, 60f), error, 20, MenuGui.YELLOW, TextAnchor.UpperLeft, wrap: true);
+
+            y += 226f;
+            MenuGui.Label(new Rect(x, y, 550f, 36f), "WHEN CAN OTHERS HEAR YOU?", 24, MenuGui.TEXT);
+            y += 44f;
+            ModeButton(voice, new Rect(x, y, 370f, 54f), VoiceMode.PushToTalk, $"HOLD {voice.TalkKeyName}");
+            ModeButton(voice, new Rect(x + 385f, y, 370f, 54f), VoiceMode.OpenMic, "WHENEVER YOU SPEAK");
+            ModeButton(voice, new Rect(x + 770f, y, 370f, 54f), VoiceMode.Off, "NEVER");
+            string help = "In the lobby, everyone hears everyone. In a match, only players close to you hear you, on both sides.";
+            MenuGui.Label(new Rect(x, y + 62f, 1140f, 34f), help, 20, MenuGui.DIM);
+
+            DrawVoiceMembers(model, new Rect(x + 1200f, TOP, 500f, Bottom - TOP));
+        }
+
+        private static void ModeButton(IVoiceControls voice, Rect rect, VoiceMode mode, string text)
+        {
+            if (MenuGui.Button(rect, text, 22, color: voice.Mode == mode ? SELECTED : MenuGui.BAR))
+                voice.Mode = mode;
+        }
+
+        private static float VolumeSlider(float x, ref float y, string title, float volume, float max)
+        {
+            MenuGui.Label(new Rect(x, y, 400f, 30f), title, 18, MenuGui.DIM);
+            MenuGui.Label(new Rect(x + 400f, y, 150f, 30f), Percent(volume), 18, MenuGui.TEXT, TextAnchor.MiddleRight);
+            volume = MenuGui.Slider(new Rect(x, y + 32f, 550f, 30f), volume, 0f, max, 0.05f);
+            y += 74f;
+            return volume;
+        }
+
+        private static readonly Color SELECTED = new Color(0.2f, 0.45f, 1f, 0.45f);
+
+        /// <returns>the ID of the selected device</returns>
+        private static string DrawDevices(Rect rect, ref Vector2 scroll, List<VoiceDevice> devices, string selected)
+        {
+            MenuGui.Fill(rect, MenuGui.PANEL);
+            var shown = new List<VoiceDevice> { new VoiceDevice { Name = "System default" } };
+            shown.AddRange(devices);
+            if (shown.All(device => device.Id != selected))
+                shown.Add(new VoiceDevice { Id = selected, Name = "Not connected, using the default" });
+
+            scroll = MenuGui.BeginScroll(rect, scroll, shown.Count * 46f);
+            for (int i = 0; i < shown.Count; i++)
+            {
+                var row = new Rect(0f, i * 46f, rect.width - 24f, 44f);
+                MenuGui.Fill(row, shown[i].Id == selected ? SELECTED : new Color(0f, 0f, 0f, 0.5f));
+                if (MenuGui.Clickable(row))
+                    selected = shown[i].Id;
+                MenuGui.Label(new Rect(14f, row.y, row.width - 28f, row.height), shown[i].Name, 20, MenuGui.TEXT);
+            }
+            MenuGui.EndScroll();
+            return selected;
+        }
+
+        /// <summary>
+        /// Also has those who are not on a side.
+        /// </summary>
+        private void DrawVoiceMembers(MultiplayerModel model, Rect rect)
+        {
+            MenuGui.Fill(rect, MenuGui.PANEL);
+            MenuGui.Fill(new Rect(rect.x, rect.y, rect.width, 52f), MenuGui.BAR);
+            MenuGui.Label(new Rect(rect.x + 16f, rect.y, rect.width - 32f, 52f), "PLAYERS", 26, MenuGui.TEXT);
+            var area = new Rect(rect.x, rect.y + 60f, rect.width, rect.height - 60f);
+            if (!model.IsInLobby)
+            {
+                MenuGui.Label(area, "Everyone in your lobby\nwill be listed here.", 22, MenuGui.DIM, TextAnchor.MiddleCenter);
+                return;
+            }
+
+            voiceScroll = MenuGui.BeginScroll(area, voiceScroll, model.Members.Count * MEMBER_ROW);
+            for (int i = 0; i < model.Members.Count; i++)
+            {
+                var member = model.Members[i];
+                float y = i * MEMBER_ROW;
+                MenuGui.Fill(new Rect(0f, y, rect.width - 24f, MEMBER_ROW - 4f), new Color(0f, 0f, 0f, member.IsUs ? 0.75f : 0.4f));
+                DrawVoiceAvatar(model.Voice, member, new Rect(10f, y + 11f, 50f, 50f));
+                MenuGui.Label(new Rect(74f, y + 2f, 386f, 38f), member.Name, 22, MenuGui.TEXT);
+                DrawMemberVolume(model.Voice, member, new Rect(74f, y + 38f, 386f, 26f));
+            }
+            MenuGui.EndScroll();
+        }
+
+        #endregion
+
         private void DrawHelp(MultiplayerModel model)
         {
             float x = Left;
@@ -588,7 +764,7 @@ namespace RavenM.UI
                 + "3. The host sets up Instant Action or a campaign. Everyone else joins each battle automatically.\n"
                 + "4. In a Conquest campaign, everyone sees the campaign board, and one player on the enemy side moves the enemy's troops.\n\n"
                 + "Everyone needs the same version of RavenM and the game. Missing Workshop mods are downloaded when you join.\n"
-                + "Press M in the menu to show or hide this screen.";
+                + "Press M in the menu to show or hide this screen. Choose your microphone on the VOICE page.";
             MenuGui.Label(new Rect(x, y, 1060f, 420f), help, 24, MenuGui.TEXT, TextAnchor.UpperLeft, wrap: true);
 
             if (model.Tips != string.Empty)

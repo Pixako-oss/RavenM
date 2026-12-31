@@ -17,7 +17,6 @@
         SpawnProjectile,
         UpdateProjectile,
         Chat,
-        Voip,
         VehicleDamage,
         CreateCustomGameObject,
         NetworkGameObjectsHashes,
