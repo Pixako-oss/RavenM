@@ -18,6 +18,8 @@ namespace RavenM.Cities
         Corrugated,
         RoofTiles,
         Asphalt,
+        /// <summary>Small square stones</summary>
+        Cobbles,
         Paving,
         Grass,
         Sand,

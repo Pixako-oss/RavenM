@@ -42,7 +42,7 @@ namespace RavenM.Cities
         public void Lamp(float x, float z)
         {
             int kind = LampKind;
-            OnGround(x, z, Random.Range(0, 4) * 90f, () =>
+            Small(x, z, () => OnGround(x, z, Random.Range(0, 4) * 90f, () =>
             {
                 int metal = Paint(kind == 0 ? 0x26302C : 0x55595B), light = Paint(0xF6EBC4);
                 if (kind == 0)
@@ -64,7 +64,7 @@ namespace RavenM.Cities
                 Beam(new V3(0f, 5.9f, 0f), new V3(0f, 6.35f, -1.5f), 0.1f, 0.1f, metal, false);
                 Box(0f, 6.25f, -1.75f, 0.32f, 0.12f, 0.75f, metal, -1, 0f, false);
                 Box(0f, 6.2f, -1.75f, 0.24f, 0.06f, 0.6f, light, -1, 0f, false);
-            });
+            }));
             Mark(x, z, 1f, 1f, 0f, PROP);
         }
 
@@ -257,7 +257,7 @@ namespace RavenM.Cities
                     float away = side * (road.Width / 2f + 1.9f), x = road.Path[i].X + CityMath.Cos(yaw) * away, z = road.Path[i].Z - CityMath.Sin(yaw) * away;
                     if (x * x + z * z < 330f * 330f && IsFree(x, z, 3.2f, 3.6f, yaw, RESERVED | BUILT | PROP | ROAD))
                         // Its front looks at the road.
-                        Random.Pick(things)(x, z, yaw + (side > 0 ? 90f : -90f));
+                        Small(x, z, () => Random.Pick(things)(x, z, yaw + (side > 0 ? 90f : -90f)));
                 }
             }
         }
@@ -280,7 +280,7 @@ namespace RavenM.Cities
                     float side = OnOtherRoad(road.Path[i + 1], index) ? 1f : -1f;
                     float away = side * (road.Width / 2f + 0.8f), x = road.Path[i].X + CityMath.Cos(yaw) * away, z = road.Path[i].Z - CityMath.Sin(yaw) * away;
                     if (IsFree(x, z, 0.6f, 0.6f, 0f, BUILT | PROP | ROAD))
-                        TrafficLight(x, z, yaw + (side > 0f ? 0f : 180f));
+                        Small(x, z, () => TrafficLight(x, z, yaw + (side > 0f ? 0f : 180f)));
                 }
             }
         }

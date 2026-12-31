@@ -204,7 +204,8 @@ namespace RavenM.Cities
             }
 
             terrain.basemapDistance = 600f;
-            terrain.heightmapPixelError = 4f;
+            // The streets lie on it, so it has to keep its shape.
+            terrain.heightmapPixelError = 2f;
             FixBundleShaders.ApplyTerrainFallbackMaterial(terrain);
             terrain.Flush();
         }

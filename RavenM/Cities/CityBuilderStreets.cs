@@ -64,6 +64,10 @@ namespace RavenM.Cities
         public float Sidewalk = 4f;
         /// <summary>How much of the space behind the first houses is used</summary>
         public float Behind = 0.6f;
+        /// <summary>Other kinds of houses that stand between these</summary>
+        public CityStyle[] Others;
+        /// <summary>How many of the houses are of another kind</summary>
+        public float Mix = 0.3f;
     }
 
     public class CityRoad
@@ -71,6 +75,8 @@ namespace RavenM.Cities
         public List<V3> Path = new List<V3>();
         public float Width;
         public CityStyle Style;
+        /// <summary>What is on it, and next to it</summary>
+        public int Surface = -1, Edge = -1;
     }
 
     public partial class CityBuilder
@@ -86,7 +92,7 @@ namespace RavenM.Cities
         /// <param name="edge">The surface next to the road, or -1</param>
         public CityRoad Road(float width, CityStyle style, int surface, int edge, params float[] spots)
         {
-            var road = new CityRoad { Width = width, Style = style };
+            var road = new CityRoad { Width = width, Style = style, Surface = surface, Edge = edge };
             for (int i = 0; i + 3 < spots.Length; i += 2)
             {
                 float ax = spots[i], az = spots[i + 1], bx = spots[i + 2], bz = spots[i + 3];
@@ -177,46 +183,6 @@ namespace RavenM.Cities
             return InMap(row, column) ? used[row, column] : (byte)0;
         }
 
-        /// <summary>
-        /// Dashes along the middle of all roads that are wide enough.
-        /// </summary>
-        public void RoadMarkings(int color = 0xE6E3D8)
-        {
-            int paint = Paint(color);
-            for (int index = 0; index < Roads.Count; index++)
-            {
-                var road = Roads[index];
-                if (road.Width < 9f)
-                    continue;
-                for (int i = 2; i + 3 < road.Path.Count; i += 2)
-                {
-                    var a = road.Path[i];
-                    var b = road.Path[i + 1];
-                    var middle = V3.Lerp(a, b, 0.5f);
-                    if (OnOtherRoad(middle, index))
-                        continue;
-                    float yaw = Direction(a.X, a.Z, b.X, b.Z);
-                    void Stripe(float side, float length, float width) => At(middle.X, 0f, middle.Z, yaw, () =>
-                    {
-                        V3 On(float x, float z)
-                        {
-                            var spot = World(x, 0f, z);
-                            spot.Y = Height(spot.X, spot.Z) + 0.04f;
-                            return spot;
-                        }
-                        Face(paint, On(side - width / 2f, -length / 2f), On(side - width / 2f, length / 2f),
-                            On(side + width / 2f, length / 2f), On(side + width / 2f, -length / 2f), false);
-                    });
-                    Stripe(0f, 3f, 0.25f);
-                    if (road.Width >= 18f)
-                    {
-                        Stripe(-road.Width / 4f, 3f, 0.2f);
-                        Stripe(road.Width / 4f, 3f, 0.2f);
-                    }
-                }
-            }
-        }
-
         private bool OnOtherRoad(V3 spot, int index)
         {
             for (int i = 0; i < Roads.Count; i++)
@@ -250,10 +216,50 @@ namespace RavenM.Cities
                 return new V3(CityMath.Lerp(ax, bx, t), height + 0.06f, CityMath.Lerp(az, bz, t));
             }
 
+            // The street goes on towards the bridge, and over it.
+            int street = Asphalt, curb = Material(CityTexture.Stone, 0xBFBBB0, 0, 4f), line = Paint(0xE3E0D6);
+            float lane = width - 4.4f;
+            V3 way = new V3(CityMath.Sin(yaw), 0f, CityMath.Cos(yaw)), across = new V3(CityMath.Cos(yaw), 0f, -CityMath.Sin(yaw));
+            if (piers)
+            {
+                foreach (int end in new[] { -1, 1 })
+                {
+                    V3 at = end < 0 ? Spot(0f) : Spot(1f), away = at + way * (end * 11f);
+                    bridgeEnds.Add(at);
+                    int edge = Map.GroundMaterials[Map.Ground[(int)CityMath.Clamp((away.Z + CityMap.SIZE / 2f) * 4f / 3f, 0f, CityMap.GROUND_POINTS - 1), (int)CityMath.Clamp((away.X + CityMap.SIZE / 2f) * 4f / 3f, 0f, CityMap.GROUND_POINTS - 1)]];
+                    var approach = new CityRoad { Width = lane, Surface = street, Edge = edge };
+                    approach.Path.Add(at + way * (end * lane / 2f));
+                    approach.Path.Add(away);
+                    approaches.Add(approach);
+                    Mark((at.X + away.X) / 2f, (at.Z + away.Z) / 2f, lane, 11f, yaw, ROAD);
+                }
+            }
+
             for (int i = 0; i < parts; i++)
             {
                 V3 a = Spot(i / (float)parts), b = Spot((i + 1) / (float)parts);
                 Beam(a, b, width, 1.2f, deck, true, true);
+                if (piers)
+                {
+                    void Strip(float x, float wide, float above, int surface)
+                    {
+                        V3 l = across * (x - wide / 2f), r = across * (x + wide / 2f), up = new V3(0f, above, 0f);
+                        Face(surface, a + l + up, b + l + up, b + r + up, a + r + up, false);
+                    }
+                    Strip(0f, lane, 0.03f, street);
+                    if (i % 2 == 0)
+                        Strip(0f, 0.16f, 0.06f, line);
+                    foreach (float s in new[] { -1f, 1f })
+                    {
+                        Strip(s * (lane / 2f + 0.17f), 0.34f, 0.12f, curb);
+                        Strip(s * (lane / 2f + 0.34f + 0.9f), 1.8f, 0.12f, deck);
+                        V3 foot = across * (s * lane / 2f), up = new V3(0f, 0.12f, 0f);
+                        if (s > 0f)
+                            Face(curb, a + foot, a + foot + up, b + foot + up, b + foot, false);
+                        else
+                            Face(curb, b + foot, b + foot + up, a + foot + up, a + foot, false);
+                    }
+                }
                 foreach (float edge in new[] { -1f, 1f })
                 {
                     var shift = new V3(CityMath.Cos(yaw), 0f, -CityMath.Sin(yaw)) * (edge * (width / 2f - 0.2f));
@@ -325,6 +331,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Houses(float reach = 340f)
         {
+            LowerStreets();
             foreach (var road in Roads)
             {
                 if (road.Style == null)

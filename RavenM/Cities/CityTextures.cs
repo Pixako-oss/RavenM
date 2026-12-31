@@ -39,7 +39,7 @@ namespace RavenM.Cities
 
         private static byte ToByte(float value) => (byte)CityMath.Clamp(value + 0.5f, 0f, 255f);
 
-        public static int SizeOf(CityMaterial material) => material.Texture == CityTexture.Palette ? 64 : 256;
+        public static int SizeOf(CityMaterial material) => material.Texture == CityTexture.Palette ? 64 : material.Texture == CityTexture.Asphalt ? 512 : 256;
 
         /// <summary>
         /// Four bytes for each pixel, starting at the bottom left corner.
@@ -188,12 +188,28 @@ namespace RavenM.Cities
                         return main * 0.8f;
                     return main * (grain - 0.06f * CityMath.Smooth(0.55f, 0.8f, spots));
                 case CityTexture.Asphalt:
-                    return main * (0.86f + 0.2f * fine + 0.1f * rough);
+                {
+                    // Small stones, worn patches and some cracks
+                    float grit = Tiled(u, v, 170, 12), crack = Math.Abs(Tiled(u, v, 9, 21) + 0.25f * Tiled(u, v, 40, 22) - 0.62f), where = Tiled(u, v, 4, 23);
+                    float shade = 0.82f + 0.2f * grit + 0.12f * fine + 0.12f * (rough - 0.5f) + 0.08f * (spots - 0.5f);
+                    if (crack < 0.006f && where > 0.56f)
+                        shade *= 0.68f;
+                    return main * shade;
+                }
+                case CityTexture.Cobbles:
+                {
+                    float y = v * 16f, x = u * 12f + (int)y % 2 * 0.5f, dx = x % 1f, dy = y % 1f;
+                    float tone = CityMath.Noise((int)x % 12 * 3.7f, (int)y * 5.3f, 14);
+                    float round = Math.Min(Math.Min(dx, 1f - dx) * 1.3f, Math.Min(dy, 1f - dy));
+                    return main * ((0.55f + 0.45f * CityMath.Smooth(0.02f, 0.2f, round)) * (0.82f + 0.34f * tone) * grain);
+                }
                 case CityTexture.Paving:
                 {
-                    float x = u * 8f % 1f, y = v * 8f % 1f;
-                    float tone = CityMath.Noise((int)(u * 8f) * 2.7f, (int)(v * 8f) * 3.9f, 6);
-                    return main * ((x < 0.05f || y < 0.05f ? 0.8f : 0.92f + 0.13f * tone) * grain);
+                    // Slabs in rows, with stains
+                    float y = v * 8f, x = u * 6f + (int)y % 2 * 0.5f;
+                    float tone = CityMath.Noise((int)x % 6 * 2.7f, (int)y * 3.9f, 6);
+                    float stain = 1f - 0.1f * CityMath.Smooth(0.5f, 0.8f, rough);
+                    return main * ((x % 1f < 0.025f || y % 1f < 0.035f ? 0.78f : 0.9f + 0.15f * tone) * grain * stain);
                 }
                 case CityTexture.Planks:
                 {

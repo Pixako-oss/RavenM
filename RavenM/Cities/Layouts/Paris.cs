@@ -7,7 +7,7 @@ namespace RavenM.Cities.Layouts
     /// The real Paris at about an eighth of its size: the bend of the Seine, the main streets and the landmarks are where
     /// they are in the city. Only the houses, the streets and the river are wider than they would be at that size.
     /// </summary>
-    public static class Paris
+    public static partial class Paris
     {
         /// <summary>
         /// The Seine from the Austerlitz bridge in the east to the Grenelle bridge in the west
@@ -29,7 +29,7 @@ namespace RavenM.Cities.Layouts
         {
             var b = new CityBuilder("paris", "Paris", 75) { LampKind = 0 };
             int cream = 0xE2D5B8, slate = b.Paint(0x59616B), stone = b.Stone(0xD8CDB4), pale = b.Paint(0xE6DCC5);
-            int asphalt = b.Asphalt, paving = b.Paving(0xC4B9A3), grass = b.Grass();
+            int asphalt = b.Asphalt, paving = b.Paving(0xBFB8AA), cobbles = b.Cobbles(), grass = b.Grass();
             int gravel = b.Dirt(0xCDBD9A, 0xBBAA86), bed = b.Dirt(0x6D6A55, 0x57563F);
             var seine = new CityRiver(SEINE, 3);
 
@@ -56,8 +56,8 @@ namespace RavenM.Cities.Layouts
 
             var houses = new CityStyle
             {
-                Walls = new[] { b.Haussmann(cream), b.Haussmann(0xDCCCAB), b.Haussmann(0xE8DDC6) },
-                Shops = new[] { b.Shops(0x4A2C2A, 0xA33B32), b.Shops(0x23402F, 0x2F6B4A), b.Shops(0x2A3850, 0x3E5F96), b.Shops(0x5A4A30, 0xC79A3C) },
+                Walls = new[] { b.Haussmann(cream), b.Haussmann(0xDCCCAB), b.Haussmann(0xE8DDC6), b.Haussmann(0xD6CBB6) },
+                Shops = new[] { b.Shops(0x4A2C2A, 0xA33B32), b.Shops(0x23402F, 0x2F6B4A), b.Shops(0x2A3850, 0x3E5F96), b.Shops(0x5A4A30, 0xC79A3C), b.Shops(0x26282B, 0xB9A26A), b.Shops(0x6B2F3A, 0xD8CDB4), b.Shops(0x4F6F73, 0x8FB0B0) },
                 Signs = new[] { "CAFE", "HOTEL", "BAR", "TABAC", "LIVRES", "FLEURS", "BISTRO", "VINS", "PAIN", "FROMAGE", "CINEMA", "PARIS" },
                 Window = CityWindow.French,
                 Roof = CityRoof.Mansard,
@@ -66,13 +66,30 @@ namespace RavenM.Cities.Layouts
                 Accents = new[] { b.Paint(0x3C4F46), b.Paint(0x5B3A2E), b.Paint(0x2F3E54) },
                 Inside = b.Plaster(0xDDD0B2),
                 MinFloors = 4,
-                MaxFloors = 6,
+                MaxFloors = 7,
                 MinWidth = 13f,
                 MaxWidth = 19f,
                 Sidewalk = 5f,
                 Behind = 0.95f,
                 Tables = 0.4f,
             };
+            // Older houses with shutters, and newer ones of brick
+            var old = new CityStyle
+            {
+                Walls = new[] { b.Plaster(0xE9E0CC), b.Plaster(0xDCC49C), b.Plaster(0xD9CFC0), b.Plaster(0xE3C9AE) },
+                Shops = houses.Shops, Signs = houses.Signs, Window = CityWindow.Shutters, Roof = CityRoof.Gable,
+                Roofs = new[] { b.RoofTiles(0x8E5B45), slate }, Trim = pale,
+                Accents = new[] { b.Paint(0x8FA3A8), b.Paint(0xF0EDE4), b.Paint(0x6F8577), b.Paint(0x7D6A58) },
+                Inside = b.Plaster(0xDDD0B2), MinFloors = 3, MaxFloors = 5, Tables = 0.4f,
+            };
+            var brick = new CityStyle
+            {
+                Walls = new[] { b.Brick(0xB5714F), b.Brick(0xC79A6E, 0xD8CDB8) },
+                Shops = houses.Shops, Signs = houses.Signs, Window = CityWindow.French, Roof = CityRoof.Mansard, Roofs = houses.Roofs,
+                Trim = pale, Accents = houses.Accents, Inside = b.Plaster(0xDDD0B2), MinFloors = 5, MaxFloors = 7, Tables = 0.4f,
+            };
+            houses.Others = new[] { old, old, brick };
+            houses.Mix = 0.33f;
             b.Horizon(paving, houses);
 
             // The star around the arch
@@ -81,14 +98,14 @@ namespace RavenM.Cities.Layouts
             b.Road(12f, houses, asphalt, paving, -229f, 151f, -286f, 28f);
             b.Road(12f, houses, asphalt, paving, -229f, 151f, -176f, 50f);
             b.Road(12f, houses, asphalt, paving, -229f, 151f, -212f, 280f);
-            b.Road(11f, houses, asphalt, paving, -229f, 151f, -300f, 255f);
+            b.Road(11f, houses, cobbles, paving, -229f, 151f, -300f, 255f);
             // Boulevard Haussmann, and the great boulevards past the Madeleine and the opera
             var haussmann = b.Road(13f, houses, asphalt, paving, -229f, 151f, -100f, 178f, 20f, 184f, 130f, 182f, 262f, 164f);
             b.Road(13f, houses, asphalt, paving, -100f, 178f, -74f, 94f);
             var great = b.Road(14f, houses, asphalt, paving, 16f, 122f, 82f, 114f, 170f, 122f, 285f, 92f);
             b.Road(13f, houses, asphalt, paving, -8f, 70f, 16f, 122f);
             // Rivoli, the avenue of the opera and Sebastopol
-            b.Road(12f, houses, asphalt, paving, -8f, 70f, 55f, 74f, 120f, 56f, 188f, 28f, 240f, -8f, 320f, -62f);
+            b.Road(12f, houses, cobbles, paving, -8f, 70f, 55f, 74f, 120f, 56f, 188f, 28f, 240f, -8f, 320f, -62f);
             b.Road(13f, houses, asphalt, paving, 82f, 114f, 118f, 56f);
             var sebastopol = b.Road(13f, houses, asphalt, paving, 226f, 0f, 224f, 100f, 216f, 164f, 176f, 240f);
             // The left bank: Saint-Germain, Saint-Michel, Rennes and Montparnasse
@@ -96,8 +113,8 @@ namespace RavenM.Cities.Layouts
             b.Road(13f, houses, asphalt, paving, 172f, -166f, 150f, -226f, 140f, -300f);
             b.Road(13f, houses, asphalt, paving, 78f, -122f, 20f, -240f);
             b.Road(14f, houses, asphalt, paving, -160f, -178f, -90f, -196f, 20f, -240f, 140f, -276f);
-            b.Road(12f, houses, asphalt, paving, -36f, -30f, -24f, -100f, -46f, -206f);
-            b.Road(12f, houses, asphalt, paving, -168f, -18f, -132f, -80f, -128f, -186f);
+            b.Road(12f, houses, cobbles, paving, -36f, -30f, -24f, -100f, -46f, -206f);
+            b.Road(12f, houses, cobbles, paving, -168f, -18f, -132f, -80f, -128f, -186f);
             b.Road(12f, houses, asphalt, paving, 235f, -196f, 262f, -290f);
             b.Road(12f, houses, asphalt, paving, -262f, -120f, -214f, -164f, -160f, -178f);
             // Along the river
@@ -256,7 +273,7 @@ namespace RavenM.Cities.Layouts
             b.Gardens(60, grass, CityTree.Round);
 
             b.Map.Radius = 300f;
-            b.Map.Sky = new CitySky { Sun = 0xFFEBCB, SunPitch = 42f, SunYaw = 215f, Fog = 0xCAD3DA, FogDensity = 0.0013f, Grading = 1 };
+            b.Map.Sky = new CitySky { Sun = 0xFFEBCB, SunPitch = 40f, SunYaw = 72f, Fog = 0xCAD3DA, FogDensity = 0.0013f, Grading = 1 };
             b.Map.Eye = new V3(-70f, 62f, 42f);
             b.Map.Target = new V3(-205f, 32f, -78f);
             return b.Finish();
@@ -295,27 +312,6 @@ namespace RavenM.Cities.Layouts
                 b.Box(wx, 11f, wz, width + 0.6f, 0.5f, depth + 0.6f, stone, -1, 0f, false);
                 b.Taper(wx, 11.5f, wz, width, depth, 3f, width - 3f, depth - 4f, slate);
             }
-        }
-
-        private static void Opera(CityBuilder b, float x, float z, int stone)
-        {
-            int gold = b.Paint(0xD9A93A), green = b.Paint(0x6FA08B);
-            b.Landmark(x, z, 0f, 38f, 34f, () =>
-            {
-                b.Box(0f, -1f, 0f, 36f, 2f, 32f, stone);
-                b.Box(0f, 1f, 2f, 32f, 15f, 26f, stone);
-                b.Columns(0f, 6.6f, -13f, 26f, 8, 0.6f, 7f, stone);
-                b.Box(0f, 1f, -13f, 30f, 5.6f, 4f, stone);
-                for (float side = -11.2f; side < 12f; side += 5.6f)
-                    b.Box(side, 1f, -15.05f, 2.6f, 4.4f, 0.1f, b.Paint(0x3A3630), -1, 0f, false);
-                b.Box(0f, 13.6f, -13f, 32f, 2.6f, 4.6f, stone);
-                foreach (float side in new[] { -13.5f, 13.5f })
-                {
-                    b.Taper(side, 16.2f, -13f, 2.4f, 2f, 4.5f, 0.6f, 0.6f, gold, -1, 0f, false);
-                }
-                b.Round(0f, 16f, 1f, 16, green, false, 10f, 0f, 9.6f, 3f, 7f, 5.5f, 2f, 6.8f, 1.2f, 8.4f, 0f, 9f);
-                b.Gable(0f, 16f, 11f, 30f, 8f, 6f, green, stone);
-            });
         }
 
         /// <summary>
@@ -477,69 +473,6 @@ namespace RavenM.Cities.Layouts
             b.Reserve(x, z, 30f, 17f, yaw);
         }
 
-        /// <summary>
-        /// Four curved legs that meet high above the point. Both platforms are real, but there is no way up.
-        /// </summary>
-        private static void Tower(CityBuilder b, float x, float z, float yaw)
-        {
-            int iron = b.Paint(0x7D6248), dark = b.Paint(0x69513B), stone = b.Stone(0xCFC4AC);
-            // How far the legs are from the middle at some heights
-            float[] heights = { 0f, 14f, 29f, 45f, 62f, 85f, 112f }, away = { 25f, 19f, 14f, 9f, 5.4f, 3f, 1.4f }, thick = { 5.4f, 4.6f, 3.8f, 2.8f, 2f, 1.4f, 1f };
-            b.OnGround(x, z, yaw, () =>
-            {
-                for (int corner = 0; corner < 4; corner++)
-                {
-                    float sx = corner % 2 == 0 ? 1f : -1f, sz = corner < 2 ? 1f : -1f;
-                    b.Box(sx * 25f, -1f, sz * 25f, 8f, 2.6f, 8f, stone);
-                    for (int i = 0; i + 1 < heights.Length; i++)
-                    {
-                        float half = thick[i] / 2f, next = thick[i + 1] / 2f;
-                        for (int post = 0; post < 4; post++)
-                        {
-                            float px = post % 2 == 0 ? 1f : -1f, pz = post < 2 ? 1f : -1f;
-                            b.Beam(new V3(sx * away[i] + px * half, heights[i] + 1f, sz * away[i] + pz * half),
-                                new V3(sx * away[i + 1] + px * next, heights[i + 1] + 1f, sz * away[i + 1] + pz * next), 0.7f, 0.7f, iron, i == 0);
-                        }
-                        // Crossed bars between the posts
-                        const int CROSSES = 3;
-                        for (int step = 0; step < CROSSES; step++)
-                        {
-                            float t0 = step / (float)CROSSES, t1 = (step + 1) / (float)CROSSES;
-                            float h0 = CityMath.Lerp(heights[i], heights[i + 1], t0) + 1f, h1 = CityMath.Lerp(heights[i], heights[i + 1], t1) + 1f;
-                            float a0 = CityMath.Lerp(away[i], away[i + 1], t0), a1 = CityMath.Lerp(away[i], away[i + 1], t1);
-                            float w0 = CityMath.Lerp(half, next, t0), w1 = CityMath.Lerp(half, next, t1);
-                            foreach (float s in new[] { -1f, 1f })
-                            {
-                                b.Beam(new V3(sx * a0 - w0, h0, sz * a0 + s * w0), new V3(sx * a1 + w1, h1, sz * a1 + s * w1), 0.3f, 0.3f, dark, false);
-                                b.Beam(new V3(sx * a0 + w0, h0, sz * a0 + s * w0), new V3(sx * a1 - w1, h1, sz * a1 + s * w1), 0.3f, 0.3f, dark, false);
-                                b.Beam(new V3(sx * a0 + s * w0, h0, sz * a0 - w0), new V3(sx * a1 + s * w1, h1, sz * a1 + w1), 0.3f, 0.3f, dark, false);
-                                b.Beam(new V3(sx * a0 + s * w0, h0, sz * a0 + w0), new V3(sx * a1 + s * w1, h1, sz * a1 - w1), 0.3f, 0.3f, dark, false);
-                            }
-                        }
-                    }
-                }
-                for (int side = 0; side < 4; side++)
-                {
-                    b.At(0f, 0f, 0f, side * 90f, () =>
-                    {
-                        b.Arch(0f, 9f, -20.5f, 17.5f, 15f, 0.8f, 0.8f, iron, 0f, 14, false);
-                        b.Box(0f, 27.5f, -15.4f, 34f, 3f, 1f, iron);
-                        b.Box(0f, 58f, -6.6f, 15f, 2f, 0.8f, iron);
-                    });
-                }
-                b.Box(0f, 30f, 0f, 35f, 0.8f, 35f, dark);
-                b.Box(0f, 60f, 0f, 16f, 0.8f, 16f, dark);
-                b.Box(0f, 112f, 0f, 6f, 3f, 6f, dark);
-                b.Dome(0f, 115f, 0f, 2.4f, 3f, iron, 8, false);
-                b.Box(0f, 118f, 0f, 0.5f, 12f, 0.5f, iron, -1, 0f, false);
-            });
-            foreach (float sx in new[] { -25f, 25f })
-            {
-                foreach (float sz in new[] { -25f, 25f })
-                    b.Reserve(x + sx * CityMath.Cos(yaw) + sz * CityMath.Sin(yaw), z - sx * CityMath.Sin(yaw) + sz * CityMath.Cos(yaw), 10f, 10f, yaw);
-            }
-        }
-
         private static void Obelisk(CityBuilder b, float x, float z, int stone)
         {
             b.OnGround(x, z, 0f, () =>
@@ -550,58 +483,6 @@ namespace RavenM.Cities.Layouts
                 b.Taper(0f, 18.4f, 0f, 1.2f, 1.2f, 1.6f, 0f, 0f, b.Paint(0xD9A93A));
             });
             b.Reserve(x, z, 6f, 6f);
-        }
-
-        /// <summary>
-        /// Its nave is open, with doors at the front and at both sides.
-        /// </summary>
-        private static void Cathedral(CityBuilder b, float x, float z, int stone, int slate)
-        {
-            float ground = b.Plaza(x, z, 24f, 46f, ISLAND_YAW);
-            int glass = b.Paint(0x35436B), rose = b.Paint(0x7B4B86);
-            b.At(x, ground, z, ISLAND_YAW, () =>
-            {
-                // Two towers with a gate between them
-                foreach (float side in new[] { -1f, 1f })
-                {
-                    b.Box(side * 7f, -1f, -20f, 7f, 33f, 7f, stone);
-                    b.Box(side * 7f, 32f, -20f, 7.8f, 0.8f, 7.8f, stone);
-                    b.Box(side * 7f, 19f, -23.55f, 1.4f, 9f, 0.1f, glass, -1, 0f, false);
-                    b.Box(side * 9f, 19f, -23.55f, 1f, 9f, 0.1f, glass, -1, 0f, false);
-                    b.Box(side * 5f, 19f, -23.55f, 1f, 9f, 0.1f, glass, -1, 0f, false);
-                    // The walls of the nave have a door on each side.
-                    b.Box(side * 7f, 0f, -9f, 1.2f, 14f, 15f, stone);
-                    b.Box(side * 7f, 0f, 10.5f, 1.2f, 14f, 18f, stone);
-                    b.Box(side * 7f, 4f, 0f, 1.2f, 10f, 3f, stone);
-                    for (float along = -13f; along <= 16f; along += 5.8f)
-                    {
-                        b.Box(side * 7.65f, 5f, along, 0.1f, 6f, 1.6f, glass, -1, 0f, false);
-                        if (Math.Abs(along + 1.4f) > 2f)
-                            b.Beam(new V3(side * 10f, 0f, along + 2.9f), new V3(side * 7.4f, 11f, along + 2.9f), 0.8f, 0.8f, stone, false);
-                    }
-                    for (float along = -11f; along <= 14f; along += 5f)
-                        b.Cylinder(side * 3.6f, 0f, along, 0.5f, 13f, stone, 8);
-                }
-                b.Box(0f, 5f, -20f, 7f, 19f, 5f, stone);
-                b.Disc(0f, 16f, -22.56f, 3.3f, stone);
-                b.Disc(0f, 16f, -22.6f, 2.9f, glass);
-                b.Disc(0f, 16f, -22.64f, 1.7f, rose);
-                b.Disc(0f, 16f, -22.68f, 0.8f, b.Paint(0xC9A24A), 8);
-                // The kings above the gates
-                b.Box(0f, 11.4f, -23.6f, 21f, 0.3f, 0.5f, stone, -1, 0f, false);
-                for (float king = -9.6f; king <= 9.7f; king += 1.6f)
-                    b.Box(king, 9.6f, -23.6f, 0.6f, 1.7f, 0.3f, b.Paint(0xB3A98F), -1, 0f, false);
-                b.Box(0f, 9.2f, -23.6f, 21f, 0.3f, 0.6f, stone, -1, 0f, false);
-                foreach (float side in new[] { -7f, 7f })
-                {
-                    b.Box(side, 0f, -23.6f, 3f, 4.6f, 0.2f, b.Paint(0x3B2C22), -1, 0f, false);
-                    b.Disc(side, 4.6f, -23.72f, 1.5f, b.Paint(0x3B2C22), 10);
-                }
-                b.Box(0f, 0f, 19.5f, 14f, 14f, 1.2f, stone);
-                b.Gable(0f, 14f, 1.4f, 37.5f, 16f, 7.5f, slate, stone, 90f);
-                b.Taper(0f, 19f, 3f, 2.4f, 2.4f, 20f, 0f, 0f, slate, -1, 0f, false);
-            });
-            b.Reserve(x, z, 21f, 48f, ISLAND_YAW);
         }
 
         private static void DomeChurch(CityBuilder b, float x, float z, int stone)
