@@ -254,11 +254,17 @@ namespace RavenM.Voice
 
         private class Output : IVoiceOutput
         {
-            private const int BUFFERS = 4;
+            private const int BUFFERS = 10;
+            private const int START_QUEUE = 4;
 
             private readonly IntPtr handle;
             private readonly List<IntPtr> buffers = new List<IntPtr>();
             private int next;
+            private int queued;
+            /// How many buffers to fill in advance. More if the game stops us for longer than they last.
+            private int target = START_QUEUE;
+
+            public int Underruns { get; private set; }
 
             public Output(uint id)
             {
@@ -279,14 +285,29 @@ namespace RavenM.Voice
                 }
             }
 
-            public bool NeedsFrame => !HasFlag(buffers[next], WHDR_INQUEUE);
+            public bool NeedsFrame
+            {
+                get
+                {
+                    bool wasPlaying = queued > 0;
+                    while (queued > 0 && !HasFlag(buffers[(next - queued + BUFFERS) % BUFFERS], WHDR_INQUEUE))
+                        queued--;
+                    if (wasPlaying && queued == 0)
+                    {
+                        Underruns++;
+                        target = Math.Min(target + 2, BUFFERS);
+                    }
+                    return queued < target;
+                }
+            }
 
             public void Write(short[] frame)
             {
                 var buffer = buffers[next];
                 Marshal.Copy(frame, 0, buffer + HEADER_SIZE, frame.Length);
                 Check(waveOutWrite(handle, buffer, HEADER_SIZE), "play on");
-                next = (next + 1) % buffers.Count;
+                next = (next + 1) % BUFFERS;
+                queued++;
             }
 
             public void Close()

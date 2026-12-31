@@ -37,6 +37,10 @@ namespace RavenM.Voice
             private readonly Queue<short[]> frames = new Queue<short[]>();
             private short[] current;
             private int position;
+            private bool hasFrame;
+            private volatile int underruns;
+
+            public int Underruns => underruns;
 
             public bool NeedsFrame { get { lock (frames) return frames.Count < MAX_QUEUED; } }
 
@@ -54,6 +58,9 @@ namespace RavenM.Voice
                     {
                         if (current == null && frames.Count > 0)
                             current = frames.Dequeue();
+                        if (hasFrame && current == null)
+                            underruns++;
+                        hasFrame = current != null;
                         data[i] = current != null ? current[position++] / 32768f : 0f;
                         if (current != null && position == current.Length)
                         {

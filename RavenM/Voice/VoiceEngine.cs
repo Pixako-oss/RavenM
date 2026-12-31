@@ -36,9 +36,19 @@ namespace RavenM.Voice
         private const int HOLD_KEY = 8;
         private const int MAX_OUTGOING = 25;
         private const int DEVICE_TIMEOUT = 2000;
+        /// How much louder than the noise a voice is, about 8 dB
+        private const float ABOVE_NOISE = 0.13f;
+        /// The noise drops with every pause between two words, but only slowly gets louder
+        private const float NOISE_FALL = 0.2f;
+        private const float NOISE_RISE = 0.0004f;
+        /// It is not known yet when the microphone was just opened
+        private const float NOISE_RISE_START = 0.02f;
+        private const int NOISE_START = 50;
+        private const int REPORT_INTERVAL = 30000;
 
         private readonly IVoiceDevices devices;
         private readonly Action<string> log;
+        private readonly Action exchangePackets;
         private readonly Thread thread;
         private volatile bool isStopping;
 
@@ -51,7 +61,7 @@ namespace RavenM.Voice
         public volatile string OutputDevice = string.Empty;
         public volatile float InputGain = 1f;
         public volatile float OutputGain = 1f;
-        public volatile float Threshold = 0.4f;
+        public volatile float Threshold = 0.25f;
 
         /// Set by our thread
         public volatile float Level;
@@ -62,6 +72,7 @@ namespace RavenM.Voice
         public volatile List<VoiceDevice> Outputs = new List<VoiceDevice>();
 
         private volatile bool shouldListDevices;
+        private bool hasPacketError;
         private readonly Queue<byte[]> outgoing = new Queue<byte[]>();
         private readonly Dictionary<ulong, VoiceSpeaker> speakers = new Dictionary<ulong, VoiceSpeaker>();
 
@@ -80,9 +91,14 @@ namespace RavenM.Voice
         private short[] previous = new short[FRAME];
         private ushort number;
         private int hold;
+        private float noise;
+        private int noiseFrames;
+        private int lastRun, longestPause, nextReport, reportedUnderruns;
 
-        public VoiceEngine(IVoiceDevices devices, Action<string> log)
+        /// <param name="exchangePackets">sends and receives, called by our thread all the time</param>
+        public VoiceEngine(IVoiceDevices devices, Action<string> log, Action exchangePackets = null)
         {
+            this.exchangePackets = exchangePackets;
             this.devices = devices;
             this.log = log;
             encoder = OpusEncoder.Create(RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP);
@@ -162,10 +178,13 @@ namespace RavenM.Voice
                     if (shouldListDevices)
                     {
                         shouldListDevices = false;
-                        UpdateDevices();
+                        // Takes long enough to be heard.
+                        ThreadPool.QueueUserWorkItem(_ => UpdateDevices());
                     }
                     UpdateInput();
+                    ExchangePackets();
                     UpdateOutput();
+                    Report();
                     Thread.Sleep(input != null || output != null ? 4 : 50);
                 }
             }
@@ -179,6 +198,56 @@ namespace RavenM.Voice
                 CloseInput();
                 CloseOutput();
             }
+        }
+
+        private void ExchangePackets()
+        {
+            try
+            {
+                exchangePackets?.Invoke();
+            }
+            catch (Exception e)
+            {
+                if (!hasPacketError)
+                    log($"Could not exchange voices: {e}");
+                hasPacketError = true;
+            }
+        }
+
+        /// <summary>
+        /// Writes to the log why there may have been gaps.
+        /// </summary>
+        private void Report()
+        {
+            if (output == null)
+            {
+                lastRun = 0;
+                reportedUnderruns = 0;
+                nextReport = Now + REPORT_INTERVAL;
+                return;
+            }
+            if (lastRun != 0)
+                longestPause = Math.Max(longestPause, Now - lastRun);
+            lastRun = Now;
+            if (Now - nextReport < 0)
+                return;
+            nextReport = Now + REPORT_INTERVAL;
+
+            int lost = 0, late = 0, dropped = 0;
+            lock (speakers)
+            {
+                foreach (var speaker in speakers.Values)
+                {
+                    lost += Interlocked.Exchange(ref speaker.Lost, 0);
+                    late += Interlocked.Exchange(ref speaker.Late, 0);
+                    dropped += Interlocked.Exchange(ref speaker.Dropped, 0);
+                }
+            }
+            int underruns = output.Underruns - reportedUnderruns;
+            reportedUnderruns = output.Underruns;
+            if (underruns + lost + late + dropped > 0)
+                log($"Voice gaps in the last {REPORT_INTERVAL / 1000} s: {underruns} times nothing to play, {lost} packets lost, {late} late, {dropped} dropped. Longest pause: {longestPause} ms.");
+            longestPause = 0;
         }
 
         private void UpdateDevices()
@@ -202,6 +271,8 @@ namespace RavenM.Voice
             input = null;
             Level = 0f;
             hold = 0;
+            noise = 0f;
+            noiseFrames = 0;
             // The others would wait for the next packet otherwise.
             if (IsTransmitting)
                 Send(new byte[0], 0, true);
@@ -265,11 +336,13 @@ namespace RavenM.Voice
             // From -60 dB to 0 dB
             float level = 1f + 20f * (float)Math.Log10(Math.Sqrt(power / FRAME) + 1e-6) / 60f;
             Level = Math.Max(0f, Math.Min(1f, level));
+            bool isLoud = Level >= Math.Max(Threshold, Math.Min(noise + ABOVE_NOISE, 0.9f));
+            noise = Level < noise ? noise + (Level - noise) * NOISE_FALL : Math.Min(Level, noise + (noiseFrames++ < NOISE_START ? NOISE_RISE_START : NOISE_RISE));
 
             var transmit = Transmit;
             if (transmit == VoiceTransmit.Always)
                 hold = HOLD_KEY;
-            else if (transmit == VoiceTransmit.WhenLoud && Level >= Threshold)
+            else if (transmit == VoiceTransmit.WhenLoud && isLoud)
                 hold = HOLD_LOUD;
             else if (hold > 0)
                 hold--;

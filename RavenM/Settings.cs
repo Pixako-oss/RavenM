@@ -57,11 +57,13 @@ public static class Settings
         voiceChatVolume = config.Bind("RavenM.Keybinds.Chat", "Voice chat volume", 1f, "");
         useClassicKeybindHook = config.Bind("RavenM.Keybinds.Chat", "Use classic keybind hook", false, "");
         voiceChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Voice chat keybind", new KeyboardShortcut(KeyCode.CapsLock), "");
-        voiceMode = config.Bind("RavenM.Voice", "Microphone mode", VoiceMode.PushToTalk, "When others can hear you.");
+        // Builds that had "Microphone mode" and "Open microphone threshold" saved push-to-talk and a threshold that is too high
+        // for quiet microphones for everyone, even if they never chose them.
+        voiceMode = config.Bind("RavenM.Voice", "When others hear you", VoiceMode.OpenMic, "OpenMic whenever you speak, PushToTalk while you hold the voice chat keybind.");
         voiceInputDevice = config.Bind("RavenM.Voice", "Input device", "", "ID of the microphone. Empty for the default one.");
         voiceOutputDevice = config.Bind("RavenM.Voice", "Output device", "", "ID of the device that plays the voices. Empty for the default one.");
         voiceInputVolume = config.Bind("RavenM.Voice", "Microphone volume", 1f, "");
-        voiceThreshold = config.Bind("RavenM.Voice", "Open microphone threshold", 0.45f, "How loud you have to be with an open microphone, from 0 to 1.");
+        voiceThreshold = config.Bind("RavenM.Voice", "Lowest volume to send", 0.25f, "How loud you at least have to be with an open microphone, from 0 to 1. You also have to be louder than the noise around you.");
         voicePlayerVolumes = config.Bind("RavenM.Voice", "Player volumes", "", "Volume in percent for each Steam ID, such as 76561190000000000:50,76561190000000001:150");
         globalChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Global chat keybind", new KeyboardShortcut(KeyCode.Y), "");
         teamChatKeybind = config.Bind("RavenM.Keybinds.Chat", "Team chat keybind", new KeyboardShortcut(KeyCode.U), "");

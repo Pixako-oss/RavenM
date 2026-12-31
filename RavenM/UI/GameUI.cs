@@ -345,6 +345,7 @@ namespace RavenM.UI
                         kv.usingDriverTag = false;
                     }
                 }
+                tag.color = Voice.VoiceChat.instance.IsSpeaking(actor) ? MenuGui.YELLOW : kv.teamColor;
                 kv.parentTransform.position = wtsVector;
                 if (shouldDraw)
                 {

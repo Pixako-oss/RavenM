@@ -18,7 +18,7 @@ namespace RavenM.Voice
         float InputVolume { get; set; }
         float OutputVolume { get; set; }
         /// <summary>
-        /// How loud we have to be for the open microphone, on the same scale as `Level`.
+        /// How loud we at least have to be for the open microphone, on the same scale as `Level`.
         /// </summary>
         float Threshold { get; set; }
         /// <summary>
@@ -31,6 +31,10 @@ namespace RavenM.Voice
         string InputError { get; }
         string OutputError { get; }
         float Level { get; }
+        /// <summary>
+        /// Is our voice being sent right now, or would it be if somebody was there?
+        /// </summary>
+        bool IsSending { get; }
         string TalkKeyName { get; }
 
         void ListDevices();

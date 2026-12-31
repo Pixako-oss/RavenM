@@ -22,6 +22,7 @@ namespace RavenM.UI
         public static readonly Color YELLOW = new Color(1f, 0.8f, 0.3f);
 
         public const float ROW = 50f;
+        private const float SCROLL_STEP = 60f;
 
         private static readonly Dictionary<int, GUIStyle> styles = new Dictionary<int, GUIStyle>();
         private static GUIStyle fieldStyle;
@@ -240,13 +241,21 @@ namespace RavenM.UI
         /// </summary>
         public static Vector2 BeginScroll(Rect rect, Vector2 position, float contentHeight)
         {
+            // Unity's own handling of the mouse wheel went the wrong way, so use the value that the game's menus use.
+            // There is one repaint in each frame.
+            if (Event.current.type == EventType.Repaint && Input.mouseScrollDelta.y != 0f && IsHovered(rect))
+            {
+                float end = Mathf.Max(0f, (contentHeight - rect.height) * Scale);
+                position.y = Mathf.Clamp(Mathf.Clamp(position.y, 0f, end) - Input.mouseScrollDelta.y * SCROLL_STEP * Scale, 0f, end);
+            }
+
             var content = ToPixels(new Rect(0f, 0f, rect.width - 24f, contentHeight));
             return GUI.BeginScrollView(ToPixels(rect), position, content);
         }
 
         public static void EndScroll()
         {
-            GUI.EndScrollView();
+            GUI.EndScrollView(false);
         }
 
         /// <summary>
