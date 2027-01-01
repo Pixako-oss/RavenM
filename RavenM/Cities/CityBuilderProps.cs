@@ -172,6 +172,22 @@ namespace RavenM.Cities
         /// </summary>
         public void Metro(float x, float z, float yaw, string name = "METRO")
         {
+            // Not on a road: the nearest free spot next to it
+            const float WIDTH = 3.6f, LENGTH = 6f;
+            if (!IsFree(x, z, WIDTH, LENGTH, yaw, ROAD))
+            {
+                float fromX = x, fromZ = z;
+                bool isFound = false;
+                for (float away = 1f; away < 16f && !isFound; away++)
+                    for (float angle = 0f; angle < 360f && !isFound; angle += 30f)
+                    {
+                        x = fromX + CityMath.Sin(angle) * away;
+                        z = fromZ + CityMath.Cos(angle) * away;
+                        isFound = IsFree(x, z, WIDTH, LENGTH, yaw);
+                    }
+                if (!isFound)
+                    return;
+            }
             OnGround(x, z, yaw, () =>
             {
                 int iron = Paint(0x3E6B52), stone = Paint(0xBDB6A6), dark = Paint(0x1C1E1F);

@@ -238,7 +238,7 @@ namespace RavenM.Strategy
         // Where the map of the city has enough deep water on both sides.
         private static readonly HashSet<string> DESTROYER_CITIES = new HashSet<string>
         {
-            "cape_town", "dubai", "hong_kong", "istanbul", "lagos", "mumbai", "new_york", "singapore", "sydney", "tokyo",
+            "cape_town", "dubai", "hong_kong", "istanbul", "lagos", "mumbai", "new_york", "shanghai", "singapore", "sydney", "tokyo",
         };
         private static readonly HashSet<string> CARRIER_CITIES = new HashSet<string> { "cape_town", "new_york" };
 
