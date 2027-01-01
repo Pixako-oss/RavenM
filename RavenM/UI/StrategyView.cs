@@ -773,7 +773,7 @@ namespace RavenM.UI
         private void DrawTop(StrategyModel model)
         {
             var state = model.State;
-            MenuGui.Label(new Rect(24f, 14f, 500f, 56f), "EARTH STRATEGY", 42, MenuGui.TEXT);
+            MenuGui.Label(new Rect(24f, 14f, 500f, 56f), "STRATEGY", 42, MenuGui.TEXT);
             int selection = selected.Aggregate(selectedCity, (key, id) => key * 31 + id);
             isHelpOpen &= selection == helpSelection;
             if (MenuGui.Button(new Rect(map.xMax - 44f, 20f, 44f, 44f), "?", 24, true, isHelpOpen ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null))
@@ -785,8 +785,8 @@ namespace RavenM.UI
                 return;
 
             int time = (int)StrategyState.ToRealTime(state.Time);
-            MenuGui.Label(new Rect(420f, 14f, 160f, 56f), $"{time / 60}:{time % 60:00}", 30, MenuGui.DIM);
-            float x = 560f;
+            MenuGui.Label(new Rect(270f, 14f, 160f, 56f), $"{time / 60}:{time % 60:00}", 30, MenuGui.DIM);
+            float x = 410f;
             string[] names = { "PAUSE", "1x", "2x", "4x", "8x" };
             for (int i = 0; i < StrategyState.SPEEDS.Length; i++)
             {
