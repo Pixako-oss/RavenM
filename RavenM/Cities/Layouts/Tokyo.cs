@@ -49,7 +49,7 @@ namespace RavenM.Cities.Layouts
             };
             var glass = new CityStyle
             {
-                Walls = new[] { b.Glass(0x5B7B88), b.Glass(0x7FA0AA), b.Glass(0x47565E) }, Shops = null, Roofs = roofs, Trim = b.Paint(0xAEB4B6), Inside = b.Plaster(0xDDDCD6), MinFloors = 8, MaxFloors = 17, Window = CityWindow.Lines, Signs = signs, Open = 0.7f,
+                Walls = new[] { b.Glass(0x5B7B88), b.Glass(0x7FA0AA), b.Glass(0x47565E) }, Shops = null, Roofs = roofs, Trim = b.Paint(0xAEB4B6), Inside = b.Plaster(0xDDDCD6), MinFloors = 8, MaxFloors = 17, Window = CityWindow.Lines, Signs = signs,
             };
             var wood = new CityStyle
             {
@@ -206,7 +206,7 @@ namespace RavenM.Cities.Layouts
             {
                 b.Box(0f, -1.5f, 1f, 26f, 2.1f, 16f, stone);
                 b.Ramp(0f, 0f, -7.8f, 7f, 0.6f, 2f, stone);
-                b.Box(0f, 0.6f, 4f, 20f, 5f, 8f, white);
+                b.Hall(0f, 0.6f, 4f, 20f, 5f, 8f, white);
                 for (int i = 0; i < 6; i++)
                     b.Cylinder(-10f + i * 4f, 0.6f, -4.6f, 0.35f, 5f, wood, 8);
                 foreach (float side in new[] { -1f, 1f })
@@ -228,7 +228,7 @@ namespace RavenM.Cities.Layouts
                 b.Box(0f, 77f, 0f, 6.1f, 1.2f, 6.1f, pane, -1, 0f, false);
                 b.Round(0f, 104f, 0f, 6, red, false, 0.7f, 0f, 0.4f, 16f, 0f, 22f);
                 // The low house between its legs
-                b.Box(0f, -1f, 0f, 17f, 7f, 15f, b.Windows(0xD9D6CC), b.Paint(0x8E8D88));
+                b.Hall(0f, -1f, 0f, 17f, 7f, 15f, b.Windows(0xD9D6CC), b.Paint(0x8E8D88));
                 foreach (float side in new[] { -1f, 1f })
                 {
                     foreach (float end in new[] { -1f, 1f })
@@ -289,11 +289,11 @@ namespace RavenM.Cities.Layouts
             int brick = b.Brick(0xA3523C, 0xC9B7A2), white = b.Paint(0xE8E1D2), slate = b.Paint(0x4A535A), pane = b.Paint(0x35414A);
             b.Landmark(x, z, 90f, 62f, 17f, () =>
             {
-                b.Box(0f, -1f, 1f, 60f, 12f, 12f, brick);
+                b.Hall(0f, -1f, 1f, 60f, 12f, 12f, brick);
                 b.Taper(0f, 11f, 1f, 60.6f, 12.6f, 3.4f, 57f, 8f, slate);
                 foreach (float part in new[] { -22f, 0f, 22f })
                 {
-                    b.Box(part, -1f, 0.4f, part == 0f ? 10f : 13f, 14f, 14f, brick);
+                    b.Hall(part, -1f, 0.4f, part == 0f ? 10f : 13f, 14f, 14f, brick);
                     b.Box(part, 13f, 0.4f, part == 0f ? 10.6f : 13.6f, 0.7f, 14.6f, white);
                     if (part == 0f)
                         b.Gable(part, 13.7f, 0.4f, 14f, 10f, 4f, slate, brick, 90f);
@@ -330,7 +330,7 @@ namespace RavenM.Cities.Layouts
             {
                 b.Box(0f, -1.5f, 1f, 28f, 3f, 19f, stone);
                 b.Ramp(0f, 0f, -10.4f, 9f, 1.5f, 4f, stone);
-                b.Box(0f, 1.5f, 3f, 22f, 6f, 12f, red);
+                b.Hall(0f, 1.5f, 3f, 22f, 6f, 12f, red);
                 for (float along = -9.4f; along <= 9.5f; along += 3.1f)
                 {
                     b.Cylinder(along, 1.5f, -6f, 0.4f, 6f, red, 8);

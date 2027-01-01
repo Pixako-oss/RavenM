@@ -192,7 +192,7 @@ namespace RavenM.Cities.Layouts
         {
             b.Landmark(x, z, 270f, 30f, 14f, () =>
             {
-                b.Box(0f, -1f, 2f, 28f, 8f, 9f, stone, lead);
+                b.Hall(0f, -1f, 2f, 28f, 8f, 9f, stone, lead);
                 foreach (float side in new[] { -1f, 1f })
                 {
                     b.Round(side * 6f, -1f, -4f, 8, stone, true, 2.6f, 0f, 2.6f, 13f);

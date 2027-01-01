@@ -208,6 +208,7 @@ namespace RavenM.Cities
                 foreach (float side in new[] { -1.6f, 1.6f })
                 {
                     Box(side, -0.1f, 0f, 0.3f, 1.15f, 5f, stone);
+                    Solid(side, 1f, -2.4f, 0.2f, 2.6f, 0.2f);
                     Round(side, 1f, -2.4f, 6, iron, false, 0.12f, 0f, 0.07f, 1f, 0.06f, 2.4f);
                     Round(side, 3.4f, -2.4f, 6, Paint(0xE8843A), false, 0.1f, 0f, 0.24f, 0.2f, 0.1f, 0.5f);
                 }
@@ -230,9 +231,9 @@ namespace RavenM.Cities
                 int metal = Paint(0x4A5054), glass = Paint(0x9DB6BE);
                 Box(0f, 0.15f, 0.7f, 3.8f, 2.05f, 0.06f, glass);
                 foreach (float side in new[] { -1.9f, 1.9f })
-                    Box(side, 0f, 0.7f, 0.1f, 2.4f, 0.1f, metal, -1, 0f, false);
-                Box(0f, 2.35f, 0.1f, 4.2f, 0.12f, 1.7f, metal, -1, 0f, false);
-                Box(-0.4f, 0.42f, 0.45f, 2.2f, 0.08f, 0.4f, metal, -1, 0f, false);
+                    Box(side, 0f, 0.7f, 0.1f, 2.4f, 0.1f, metal);
+                Box(0f, 2.35f, 0.1f, 4.2f, 0.12f, 1.7f, metal);
+                Box(-0.4f, 0.42f, 0.45f, 2.2f, 0.08f, 0.4f, metal);
                 Box(1.85f, 0.2f, 0.1f, 0.14f, 1.9f, 1.1f, Paint(0xD9A93A));
             });
             Mark(x, z, 4.6f, 2.4f, yaw, PROP);

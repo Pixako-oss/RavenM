@@ -43,13 +43,13 @@ namespace RavenM.Cities.Layouts
             };
             var glass = new CityStyle
             {
-                Walls = new[] { b.Glass(0x5F93A6), b.Glass(0x8FB3BE), b.Glass(0x4A6F80), b.Glass(0xB9A77C, 0xD6C9A8) }, Signs = signs, Roofs = roofs, Trim = b.Paint(0xD6D9D9), Inside = b.Plaster(0xE9E6DE), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, Open = 0.8f, MinWidth = 15f, MaxWidth = 21f,
+                Walls = new[] { b.Glass(0x5F93A6), b.Glass(0x8FB3BE), b.Glass(0x4A6F80), b.Glass(0xB9A77C, 0xD6C9A8) }, Signs = signs, Roofs = roofs, Trim = b.Paint(0xD6D9D9), Inside = b.Plaster(0xE9E6DE), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, MinWidth = 15f, MaxWidth = 21f,
             };
             town.Others = new[] { glass };
             town.Mix = 0.35f;
             var road = new CityStyle
             {
-                Walls = glass.Walls, Signs = signs, Roofs = roofs, Trim = glass.Trim, Inside = glass.Inside, Window = CityWindow.Lines, MinFloors = 12, MaxFloors = 26, Open = 0.8f, MinWidth = 16f, MaxWidth = 21f, MinDepth = 15f, MaxDepth = 18f, Sidewalk = 12f, Behind = 0f, Alleys = 0.8f,
+                Walls = glass.Walls, Signs = signs, Roofs = roofs, Trim = glass.Trim, Inside = glass.Inside, Window = CityWindow.Lines, MinFloors = 12, MaxFloors = 26, MinWidth = 16f, MaxWidth = 21f, MinDepth = 15f, MaxDepth = 18f, Sidewalk = 12f, Behind = 0f, Alleys = 0.8f,
             };
             b.Horizon(sand, glass, 0.4f);
             b.NoDistantHouses = (x, z) => z < -420f || z > 120f || Math.Abs(x) > 760f;
@@ -120,7 +120,7 @@ namespace RavenM.Cities.Layouts
                 b.Landmark(76f + side * 13f, -20f, 0f, 17f, 15f, () =>
                 {
                     float height = side < 0f ? 98f : 80f;
-                    b.Box(0f, -1f, 0f, 16f, height, 14f, b.Glass(0x9DB6C0));
+                    b.Hall(0f, -1f, 0f, 16f, height, 14f, b.Glass(0x9DB6C0));
                     b.Taper(0f, height - 1f, 0f, 16f, 14f, 24f, 0.3f, 14f, b.Glass(0x9DB6C0));
                     b.Cylinder(0f, height + 22f, 0f, 0.3f, 18f, white, 6, false);
                 });
@@ -159,7 +159,7 @@ namespace RavenM.Cities.Layouts
                 if (Math.Abs(x + 96f) > 12f)
                     b.OnGround(x, 164f, 0f, () =>
                     {
-                        b.Cylinder(0f, 0f, 0f, 0.05f, 2.2f, white, 5, false);
+                        b.Cylinder(0f, 0f, 0f, 0.05f, 2.2f, white, 5);
                         b.Round(0f, 2f, 0f, 8, b.Paint(b.Random.Pick(0xC23B30, 0xE0A92E, 0x2F8FB0, 0xF1EEE6)), false, 1.5f, 0f, 0f, 0.6f);
                         b.Box(1.2f, 0f, 0.6f, 0.7f, 0.35f, 1.8f, white, -1, 0f, false);
                     });
@@ -180,7 +180,7 @@ namespace RavenM.Cities.Layouts
             int glass = b.Glass(0x9DB8C4, 0xC9D3D6);
             b.Landmark(x, z, 0f, 44f, 44f, () =>
             {
-                b.Round(0f, -1f, 0f, 24, white, true, 20f, 0f, 20f, 2f);
+                b.Round(0f, -1f, 0f, 24, white, true, 20f, 0f, 20f, 1.4f);
                 for (int wing = 0; wing < 3; wing++)
                 {
                     int w = wing;
@@ -196,10 +196,11 @@ namespace RavenM.Cities.Layouts
                         }
                     });
                 }
-                b.Round(0f, 1f, 0f, 12, glass, true, 6f, 0f, 6f, 190f, 4.4f, 190f, 4.2f, 214f, 2.6f, 214f, 2.2f, 236f, 1f, 236f, 0.3f, 280f);
+                b.Hall(0f, 0.4f, 0f, 12.5f, 190f, 12.5f, glass, steel);
+                b.Round(0f, 1f, 0f, 12, glass, false, 4.4f, 189f, 4.2f, 214f, 2.6f, 214f, 2.2f, 236f, 1f, 236f, 0.3f, 280f);
                 // Three doors below small roofs
                 for (int i = 0; i < 3; i++)
-                    b.At(0f, 0f, 0f, i * 120f + 60f, () => b.Round(0f, 1f, -9f, 14, white, false, 4f, 5f, 3f, 5.6f));
+                    b.At(0f, 0f, 0f, i * 120f + 60f, () => b.Round(0f, 1f, -9f, 14, white, false, 4f, 3.4f, 3f, 4f));
             });
         }
 
@@ -208,14 +209,14 @@ namespace RavenM.Cities.Layouts
             int glass = b.Glass(0x6FA3B8, 0xDDE3E3), cloth = b.Paint(0xF6F5EF);
             b.Landmark(x, z, 180f, 34f, 26f, () =>
             {
-                b.Box(0f, -4f, 0f, 32f, 9f, 22f, b.Windows(0xEDE6D4), white);
+                b.Hall(0f, -4f, 0f, 32f, 9f, 22f, b.Windows(0xEDE6D4), white);
                 const int PARTS = 12;
                 const float HEIGHT = 92f;
                 float Out(float t) => 15f * (1f - t * t * 0.86f);
                 for (int i = 0; i < PARTS; i++)
                 {
                     float t0 = i / (float)PARTS, t1 = (i + 1) / (float)PARTS, y = 5f + t0 * HEIGHT, tall = HEIGHT / PARTS;
-                    b.Taper(0f, y, 7f, Out(t0) * 1.1f, 6f, tall, Out(t1) * 1.1f, 6f, glass);
+                    b.Taper(0f, y, 10f, Out(t0) * 1.1f, 3f, tall, Out(t1) * 1.1f, 3f, glass);
                     foreach (float side in new[] { -1f, 1f })
                     {
                         b.Beam(new V3(side * Out(t0), y, -6f), new V3(side * Out(t1), y + tall, -6f), 2.4f, 2.4f, white, false);
@@ -233,7 +234,7 @@ namespace RavenM.Cities.Layouts
                     if (i % 2 == 1)
                         b.Beam(new V3(-Out(t1), y + tall, -6f), new V3(Out(t1), y + tall, -6f), 0.5f, 0.5f, white, false);
                 }
-                b.Box(0f, 5f, 4f, 12f, 86f, 9f, glass);
+                b.Hall(0f, 5f, 4f, 12f, 86f, 9f, glass);
                 // The round place for helicopters, and the mast
                 b.Round(0f, 82f, 14f, 18, white, false, 3f, 0f, 7f, 1.6f, 7f, 2.4f);
                 b.Cylinder(0f, 90f, 2f, 0.8f, 28f, white, 8, false);
@@ -342,7 +343,7 @@ namespace RavenM.Cities.Layouts
             int wall = b.Plaster(0xD6B884), wood = b.Paint(0x6B4A30), pane = b.Paint(0x3F3A32);
             b.Landmark(x, z, 0f, 13f, 13f, () =>
             {
-                b.Box(0f, -1f, 0f, 12f, 7f, 12f, wall);
+                b.Hall(0f, -1f, 0f, 12f, 7f, 12f, wall);
                 b.Box(0f, 6f, 0f, 12.4f, 0.8f, 12.4f, wall);
                 b.Box(-3f, 6f, -3f, 4f, 7f, 4f, wall);
                 for (int side = 0; side < 4; side++)

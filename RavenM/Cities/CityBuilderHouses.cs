@@ -12,8 +12,6 @@ namespace RavenM.Cities
         private const float THICK = 0.35f, SLAB = 0.3f, SHOP_HEIGHT = 3.8f;
         /// <summary>The width of the stairs and how long they are</summary>
         private const float STAIRS = 2.4f, FLIGHT = 5.4f;
-        /// <summary>Houses further away from the middle are closed.</summary>
-        private const float OPEN_REACH = 245f;
 
         /// <summary>
         /// Where the hole is in each part of a wall, from 0 to 1. It has to fit the picture.
@@ -130,14 +128,20 @@ namespace RavenM.Cities
         }
 
         /// <summary>
-        /// A piece of a wall with a picture that goes on in the next piece.
+        /// A piece of a wall with a picture that goes on in the next piece. Either of its sides can be -1 to leave it out.
         /// </summary>
         private void WallPiece(float left, float right, float bottom, float top, int outside, int inside, bool isPost)
         {
             if (right - left < 0.02f || top - bottom < 0.02f)
                 return;
             float f = -THICK / 2f, b = THICK / 2f;
-            Planar(outside, World(left, bottom, f), World(left, top, f), World(right, top, f), World(right, bottom, f), left, bottom, right, top);
+            if (outside != -1)
+            {
+                Planar(outside, World(left, bottom, f), World(left, top, f), World(right, top, f), World(right, bottom, f), left, bottom, right, top);
+                AddBox(new CityBox { Center = World((left + right) / 2f, (bottom + top) / 2f, 0f), Size = new V3(right - left, top - bottom, THICK), Yaw = turn });
+            }
+            if (inside == -1)
+                return;
             Planar(inside, World(right, bottom, b), World(right, top, b), World(left, top, b), World(left, bottom, b), left, bottom, right, top);
             if (isPost)
             {
@@ -149,11 +153,12 @@ namespace RavenM.Cities
                 Face(inside, World(left, top, f), World(left, top, b), World(right, top, b), World(right, top, f), false);
                 Face(inside, World(left, bottom, b), World(left, bottom, f), World(right, bottom, f), World(right, bottom, b), false);
             }
-            Map.Boxes.Add(new CityBox { Center = World((left + right) / 2f, (bottom + top) / 2f, 0f), Size = new V3(right - left, top - bottom, THICK), Yaw = turn });
         }
 
         private void Planar(int surface, V3 a, V3 b, V3 c, V3 d, float left, float bottom, float right, float top)
         {
+            if (stage == Stage.Plan)
+                return;
             var mesh = MeshFor(surface, a);
             int first = mesh.Vertices.Count;
             Face(surface, a, b, c, d, false);
@@ -355,10 +360,11 @@ namespace RavenM.Cities
             int metal = Paint(0x3A3D40), wood = Planks(0x8E6A42), top = Paint(0xE6E0D0);
             Round(x, 0f, z, 6, metal, false, 0.28f, 0f, 0.05f, 0.08f, 0.05f, 0.74f);
             Round(x, 0.74f, z, 8, top, false, 0.42f, 0f, 0.42f, 0.05f);
+            Solid(x, 0f, z, 0.7f, 0.79f, 0.7f);
             foreach (float side in new[] { -0.8f, 0.8f })
             {
-                Box(x + side, 0f, z, 0.42f, 0.45f, 0.42f, wood, -1, 0f, false);
-                Box(x + side * 1.22f, 0.45f, z, 0.06f, 0.45f, 0.42f, wood, -1, 0f, false);
+                Box(x + side, 0f, z, 0.42f, 0.45f, 0.42f, wood);
+                Box(x + side * 1.22f, 0.45f, z, 0.06f, 0.45f, 0.42f, wood);
             }
         }
 
@@ -389,8 +395,6 @@ namespace RavenM.Cities
         public void House(CityStyle style, float x, float z, float width, float depth, float yaw, int floors)
         {
             GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
-            bool isOpen = x * x + z * z < OPEN_REACH * OPEN_REACH && highest - lowest < 3.5f && width >= 10f && depth >= 9.6f && Random.Chance(style.Open);
-            if (isOpen)
             {
                 // The door has to be at the height of the street.
                 float sin = CityMath.Sin(yaw), cos = CityMath.Cos(yaw);
@@ -405,47 +409,17 @@ namespace RavenM.Cities
             int shop = style.Shops == null ? -1 : Random.Pick(style.Shops);
             int accent = style.Accents == null ? style.Trim : Random.Pick(style.Accents);
             float bottom = shop == -1 ? style.FloorHeight : SHOP_HEIGHT, height = bottom + (floors - 1) * style.FloorHeight;
-            int open = isOpen ? Math.Min(floors, style.OpenFloors) : 0;
-            bool toRoof = open == floors && style.Roof == CityRoof.Flat;
+            bool toRoof = style.Roof == CityRoof.Flat;
             // The lowest floor is a bit above the ground.
             float under = highest - lowest + 1.5f;
 
             At(x, highest + 0.1f, z, yaw, () =>
             {
                 Box(0f, -under, 0f, width + 0.2f, under - 0.02f, depth + 0.2f, style.Trim);
-                float from = open == 0 ? 0f : FloorHeight(open);
 
                 float FloorHeight(int floor) => floor == 0 ? 0f : bottom + (floor - 1) * style.FloorHeight;
 
-                void Closed(float y, float to, bool solid)
-                {
-                    if (shop != -1 && y < 1f)
-                    {
-                        Box(0f, 0f, 0f, width, bottom, depth, shop, -1, 0f, solid);
-                        y = bottom;
-                    }
-                    if (to - y > 0.1f)
-                        Box(0f, y, 0f, width, to - y, depth, WithWindows(wall, style.FloorHeight), roof, 0f, solid);
-                }
-                void EachSide(int first, Action<float> build)
-                {
-                    for (int side = first; side < 4; side++)
-                    {
-                        float length = side % 2 == 0 ? width : depth, away = side % 2 == 0 ? depth : width;
-                        At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => build(length)));
-                    }
-                }
-
-                if (from < height)
-                    Closed(from, height, true);
-                if (open > 0)
-                {
-                    Only(CityDetail.Far, () => Closed(0f, from, false));
-                }
-                if (open > 0)
-                {
-                    Only(CityDetail.Near, () => Inside(style, width, depth, wall, shop, open, toRoof, FloorHeight));
-                }
+                Storeys(width, depth, wall, shop, roof, style.Trim, style.Inside, floors, bottom, style.FloorHeight, toRoof);
 
                 if (x * x + z * z < 310f * 310f)
                 {
@@ -455,14 +429,14 @@ namespace RavenM.Cities
                         for (int side = 0; side < (x * x + z * z < 230f * 230f ? 4 : 1); side++)
                         {
                             float length = side % 2 == 0 ? width : depth, away = side % 2 == 0 ? depth : width;
-                            At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => Dress(style, wall, shop, length, floors, open, height, side == 0, accent, FloorHeight)));
+                            At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away / 2f, 0f, () => Dress(style, wall, shop, length, floors, height, side == 0, accent, FloorHeight)));
                         }
                     });
                 }
                 Top(style, roof, wall, width, depth, height, toRoof);
             });
 
-            if (shop != -1 && isOpen && Random.Chance(style.Tables))
+            if (shop != -1 && Random.Chance(style.Tables))
             {
                 At(x, highest, z, yaw, () => Only(CityDetail.Close, () =>
                 {
@@ -475,7 +449,7 @@ namespace RavenM.Cities
         /// <summary>
         /// The models on one side of a house, with the wall at Z = 0.
         /// </summary>
-        private void Dress(CityStyle style, int wall, int shop, float length, int floors, int open, float height, bool isStreet, int accent, Func<int, float> floorHeight)
+        private void Dress(CityStyle style, int wall, int shop, float length, int floors, float height, bool isStreet, int accent, Func<int, float> floorHeight)
         {
             var hole = HoleOf(wall);
             int parts = Parts(length, hole.Width);
@@ -597,69 +571,200 @@ namespace RavenM.Cities
 
         #region Inside
 
-        private void Inside(CityStyle style, float width, float depth, int wall, int shop, int open, bool toRoof, Func<int, float> floorHeight)
+        /// <summary>
+        /// A box with rooms on all floors, which has its front towards negative Z and stands on its spot.
+        /// From far away it's only a picture.
+        /// </summary>
+        /// <param name="shop">What the ground floor looks like, or -1 for the same as the others</param>
+        /// <param name="toRoof">Do stairs lead to the roof?</param>
+        public void Storeys(float width, float depth, int wall, int shop, int roof, int trim, int paper, int floors, float bottom, float floorHeight, bool toRoof)
         {
-            float w = width / 2f, d = depth / 2f, innerW = w - THICK, innerD = d - THICK;
-            int planks = Planks(0x9A7B58), outside = PlainOf(wall);
-            int[] papers = { style.Inside, Plaster(0xC9BFA6), Plaster(0xA9B5A4), Plaster(0xB9A08A), Plaster(0xA3AEB8) };
+            var size = new Storey { Width = width, Depth = depth, Wall = wall, Shop = shop, Trim = trim, Paper = paper, Floors = floors, Bottom = bottom, FloorHeight = floorHeight, ToRoof = toRoof };
+            Only(CityDetail.Far, () =>
+            {
+                float from = shop != -1 || bottom > floorHeight + 0.5f ? bottom : 0f;
+                if (from > 0f)
+                    Box(0f, 0f, 0f, width, bottom, depth, shop != -1 ? shop : PlainOf(wall), -1, 0f, false);
+                if (size.Height - from > 0.1f)
+                    Box(0f, from, 0f, width, size.Height - from, depth, WithWindows(wall, floorHeight), roof, 0f, false);
+            });
+            Only(CityDetail.Near, () => Walls(size));
+            Only(CityDetail.Hollow, () => Hollow(size));
+            Only(CityDetail.Close, () => Inside(() => Rooms(size)));
+        }
+
+        private class Storey
+        {
+            public float Width, Depth, Bottom, FloorHeight;
+            public int Wall, Shop, Trim, Paper, Floors;
+            public bool ToRoof;
+
+            /// <summary>The height of a floor above the ground</summary>
+            public float At(int floor) => floor == 0 ? 0f : Bottom + (floor - 1) * FloorHeight;
+
+            public float Height => At(Floors);
+        }
+
+        /// <summary>
+        /// Builds something on each side of a house, with the middle of its wall at Z = 0. The side walls end at the others.
+        /// </summary>
+        private void EachWall(float width, float depth, Action<bool, float, float> build)
+        {
+            for (int side = 0; side < 4; side++)
+            {
+                bool isFront = side % 2 == 0;
+                float length = isFront ? width : depth, away = (isFront ? depth : width) / 2f;
+                At(0f, 0f, 0f, side * 90f, () => At(0f, 0f, -away + THICK / 2f, 0f, () => build(isFront, length, isFront ? length : length - THICK * 2f)));
+            }
+        }
+
+        /// <summary>
+        /// The walls from outside, and all that they stop.
+        /// </summary>
+        private void Walls(Storey size)
+        {
+            int wall = size.Wall, shop = size.Shop, floors = size.Floors;
+            float height = size.Height;
+            int outside = PlainOf(wall), frame = Paint(0xE4DFD2);
+            var hole = HoleOf(wall);
+            float low = hole.Bottom * size.FloorHeight, top = hole.Top * size.FloorHeight;
+            EachWall(size.Width, size.Depth, (isFront, length, real) =>
+            {
+                int parts = Parts(length, hole.Width);
+                float cell = length / parts, start = -real / 2f;
+                float first = floors == 1 ? height : size.At(1);
+                if (shop != -1)
+                    ShopWall(real, length, first, Paint(Map.Materials[shop].Color), -1, isFront);
+                else
+                    Holes(real, length, cell, hole, low, top, first, outside, -1, isFront ? i => IsDoor(i, parts) : (Func<int, bool>)null);
+
+                // Above that, each wall between two windows is one piece over all floors, and so is each one between two floors.
+                if (floors > 1)
+                {
+                    float from = start;
+                    for (int i = 0; i <= parts; i++)
+                    {
+                        float to = i == parts ? -start : Math.Max(start, -length / 2f + (i + hole.Left) * cell);
+                        WallPiece(from, to, first, height, outside, -1, true);
+                        if (i < parts)
+                            from = Math.Min(-start, -length / 2f + (i + hole.Right) * cell);
+                    }
+                    for (int floor = 1; floor <= floors; floor++)
+                    {
+                        float bottom = floor == 1 ? first : size.At(floor - 1) + top, up = floor == floors ? height : size.At(floor) + low;
+                        if (up - bottom < 0.02f)
+                            continue;
+                        for (int i = 0; i < parts; i++)
+                        {
+                            float a = Math.Max(start, -length / 2f + (i + hole.Left) * cell), b = Math.Min(-start, -length / 2f + (i + hole.Right) * cell), f = -THICK / 2f;
+                            Planar(outside, World(a, bottom, f), World(a, up, f), World(b, up, f), World(b, bottom, f), a, bottom, b, up);
+                        }
+                        AddBox(new CityBox { Center = World(0f, (bottom + up) / 2f, 0f), Size = new V3(real, up - bottom, THICK), Yaw = turn });
+                    }
+                }
+
+                for (int floor = shop == -1 ? 0 : 1; floor < floors; floor++)
+                {
+                    for (int i = 0; i < parts; i++)
+                    {
+                        if (floor == 0 && isFront && IsDoor(i, parts))
+                            continue;
+                        float a = Math.Max(start, -length / 2f + (i + hole.Left) * cell), b = Math.Min(-start, -length / 2f + (i + hole.Right) * cell), y = size.At(floor) + low;
+                        Card((a + b) / 2f, y, -0.04f, 0.1f, top - low, frame);
+                        Card((a + b) / 2f, y + 0.62f * (top - low), -0.04f, b - a, 0.08f, frame);
+                        if (floor > 2)
+                        {
+                            Glazing((a + b) / 2f, y, 0f, b - a, top - low);
+                            continue;
+                        }
+                        foreach (float side in new[] { -1f, 1f })
+                            Glazing((a + b) / 2f + side * (b - a) / 4f, y, 0f, (b - a) / 2f, top - low);
+                    }
+                }
+            });
+        }
+
+        /// <summary>
+        /// Stands in for the rooms while nobody is close: the back of the walls, and the floors.
+        /// </summary>
+        private void Hollow(Storey size)
+        {
+            float w = size.Width / 2f - 0.02f, d = size.Depth / 2f - 0.02f, height = size.Height;
+            int floors = size.Floors;
+            int planks = Paint(0x6E5A44), paper = Paint(0x8C8474), under = Paint(0xA39C8E);
+            Face(paper, World(-w, 0f, d), World(-w, height, d), World(w, height, d), World(w, 0f, d), false);
+            Face(paper, World(w, 0f, -d), World(w, height, -d), World(-w, height, -d), World(-w, 0f, -d), false);
+            Face(paper, World(w, 0f, d), World(w, height, d), World(w, height, -d), World(w, 0f, -d), false);
+            Face(paper, World(-w, 0f, -d), World(-w, height, -d), World(-w, height, d), World(-w, 0f, d), false);
+            for (int floor = 0; floor <= floors; floor++)
+            {
+                float y = floor == floors ? height : size.At(floor);
+                int top = floor == floors ? size.Trim : planks;
+                if (floor < floors || size.ToRoof)
+                    Face(top, World(-w, y, -d), World(-w, y, d), World(w, y, d), World(w, y, -d), false);
+                if (floor > 0)
+                    Face(under, World(-w, y - SLAB, d), World(-w, y - SLAB, -d), World(w, y - SLAB, -d), World(w, y - SLAB, d), false);
+            }
+        }
+
+        /// <summary>
+        /// Everything inside of a house.
+        /// </summary>
+        private void Rooms(Storey size)
+        {
+            int wall = size.Wall, shop = size.Shop, floors = size.Floors;
+            float width = size.Width, depth = size.Depth;
+            bool toRoof = size.ToRoof;
+            float innerW = width / 2f - THICK, innerD = depth / 2f - THICK;
+            int planks = Planks(0x9A7B58);
+            int[] papers = { size.Paper, Plaster(0xC9BFA6), Plaster(0xA9B5A4), Plaster(0xB9A08A), Plaster(0xA3AEB8) };
+            int firstPaper = Random.Range(0, papers.Length);
 
             Box(0f, -0.1f, 0f, width - 0.02f, 0.12f, depth - 0.02f, planks);
-            for (int floor = 0; floor < open; floor++)
+            for (int floor = 0; floor < floors; floor++)
             {
-                float y = floorHeight(floor), next = floor + 1 == open && !toRoof ? floorHeight(open) : floorHeight(floor + 1), high = next - y;
-                int paper = papers[(floor + Random.Range(0, papers.Length)) % papers.Length];
+                float y = size.At(floor), next = size.At(floor + 1), high = next - y;
+                int paper = papers[(floor + firstPaper) % papers.Length];
                 bool isShop = floor == 0 && shop != -1;
                 var hole = isShop ? new Hole() : HoleOf(wall);
 
-                for (int side = 0; side < 4; side++)
+                At(0f, y, 0f, 0f, () => EachWall(width, depth, (isFront, length, real) =>
                 {
-                    bool isFront = side % 2 == 0;
-                    float length = isFront ? width : depth, away = isFront ? d : w;
-                    // The side walls end at the others.
-                    float real = isFront ? length : length - THICK * 2f;
-                    int which = side;
-                    At(0f, y, 0f, side * 90f, () => At(0f, 0f, -away + THICK / 2f, 0f, () =>
+                    if (isShop)
                     {
-                        if (isShop)
-                        {
-                            ShopWall(real, length, high, Paint(Map.Materials[shop].Color), paper, isFront);
-                            return;
-                        }
-                        int parts = Parts(length, hole.Width);
-                        float cell = length / parts;
-                        Holes(real, length, cell, hole, hole.Bottom * style.FloorHeight, hole.Top * style.FloorHeight, high, outside, paper,
-                            floor == 0 && isFront ? i => IsDoor(i, parts) : (Func<int, bool>)null);
-                        for (int i = 0; i < parts; i++)
-                        {
-                            if (floor == 0 && isFront && IsDoor(i, parts))
-                                continue;
-                            float low = hole.Bottom * style.FloorHeight, tall = (hole.Top - hole.Bottom) * style.FloorHeight;
-                            float a = Math.Max(-length / 2f + (i + hole.Left) * cell, -real / 2f), c = Math.Min(-length / 2f + (i + hole.Right) * cell, real / 2f);
-                            Casement((a + c) / 2f, low, c - a, tall);
-                        }
-                    }));
-                }
+                        ShopWall(real, length, high, -1, paper, isFront);
+                        return;
+                    }
+                    int parts = Parts(length, hole.Width);
+                    float cell = length / parts, low = hole.Bottom * size.FloorHeight, tall = (hole.Top - hole.Bottom) * size.FloorHeight;
+                    Holes(real, length, cell, hole, low, low + tall, high, -1, paper, floor == 0 && isFront ? i => IsDoor(i, parts) : (Func<int, bool>)null);
+                    for (int i = 0; i < parts; i++)
+                    {
+                        if (floor == 0 && isFront && IsDoor(i, parts))
+                            continue;
+                        float a = Math.Max(-length / 2f + (i + hole.Left) * cell, -real / 2f), c = Math.Min(-length / 2f + (i + hole.Right) * cell, real / 2f);
+                        Casement((a + c) / 2f, low, c - a, tall);
+                    }
+                }));
 
                 // The ceiling, with a hole for the stairs. Those of the next floor are beside these.
-                bool hasStairs = floor + 1 < open || toRoof;
                 float lane = innerW - STAIRS * (floor % 2 == 0 ? 0.5f : 1.5f), sign = floor % 2 == 0 ? 1f : -1f;
-                float start = -Math.Min(FLIGHT / 2f, innerD - 1.9f) * 1f, end = -start;
-                int under = floor + 1 == open && toRoof ? style.Trim : planks;
-                if (hasStairs)
+                float start = -Math.Min(FLIGHT / 2f, innerD - 1.9f), end = -start;
+                int under = floor + 1 == floors ? size.Trim : planks;
+                if (floor + 1 < floors || toRoof)
                 {
                     float laneLeft = lane - STAIRS / 2f, laneRight = lane + STAIRS / 2f;
                     Flat(-innerW, laneLeft, -innerD, innerD);
                     Flat(laneRight, innerW, -innerD, innerD);
                     Flat(laneLeft, laneRight, -innerD, start);
                     Flat(laneLeft, laneRight, end, innerD);
-                    At(0f, y, 0f, 0f, () => Stairs(lane, start, end, high, sign > 0f, style.Trim, planks));
+                    At(0f, y, 0f, 0f, () => Stairs(lane, start, end, high, sign > 0f, size.Trim, planks));
 
                     // Rails, but not where the stairs arrive
-                    float rail = next;
-                    Box(laneLeft - 0.06f, rail, 0f, 0.1f, 0.95f, end - start, Paint(0x4A3B2E));
+                    Box(laneLeft - 0.06f, next, 0f, 0.1f, 0.95f, end - start, Paint(0x4A3B2E));
                     if (innerW - laneRight > 0.5f)
-                        Box(laneRight + 0.06f, rail, 0f, 0.1f, 0.95f, end - start, Paint(0x4A3B2E));
-                    Box(lane, rail, sign > 0f ? start - 0.06f : end + 0.06f, STAIRS, 0.95f, 0.1f, Paint(0x4A3B2E));
+                        Box(laneRight + 0.06f, next, 0f, 0.1f, 0.95f, end - start, Paint(0x4A3B2E));
+                    Box(lane, next, sign > 0f ? start - 0.06f : end + 0.06f, STAIRS, 0.95f, 0.1f, Paint(0x4A3B2E));
                 }
                 else
                 {
@@ -669,16 +774,17 @@ namespace RavenM.Cities
                 void Flat(float left, float right, float front, float back)
                 {
                     if (right - left > 0.02f && back - front > 0.02f)
-                        Box((left + right) / 2f, next - SLAB, (front + back) / 2f, right - left, SLAB, back - front, style.Trim, under);
+                        Box((left + right) / 2f, next - SLAB, (front + back) / 2f, right - left, SLAB, back - front, size.Trim, under);
                 }
 
-                Only(CityDetail.Close, () => Furniture(y, -innerW, innerW - STAIRS * 2f - 0.6f, innerD, isShop, paper));
-                Map.Rooms.Add(World(-innerW * 0.35f, y + 0.1f, 0f));
+                Furniture(y, -innerW, innerW - STAIRS * 2f - 0.6f, innerD, isShop, paper);
+                if (stage != Stage.Draw)
+                    Map.Rooms.Add(World(-innerW * 0.35f, y + 0.1f, 0f));
             }
         }
 
         /// <summary>
-        /// The frame of a window with glass in both halves.
+        /// The frame of a window.
         /// </summary>
         private void Casement(float x, float y, float width, float height)
         {
@@ -695,8 +801,6 @@ namespace RavenM.Cities
                         Card(0f, up, -0.035f, width, BAR, frame);
                 });
             }
-            foreach (float side in new[] { -1f, 1f })
-                Glazing(x + side * width / 4f, y, 0f, width / 2f, height);
         }
 
         /// <summary>
@@ -747,7 +851,7 @@ namespace RavenM.Cities
                 float a = left + (i + 0.05f) * cell, b = left + (i + 0.54f) * cell, c = left + (i + 0.6f) * cell, e = left + (i + 0.97f) * cell;
                 WallPiece(from, a, LOW, TOP, outside, inside, true);
                 WallPiece(b, c, LOW, TOP, outside, inside, true);
-                for (int part = 0; part < 3; part++)
+                for (int part = 0; outside != -1 && part < 3; part++)
                 {
                     float third = (Math.Min(b, -start) - Math.Max(a, start)) / 3f;
                     Glazing(Math.Max(a, start) + (part + 0.5f) * third, LOW, 0f, third, TOP - LOW);
@@ -795,7 +899,7 @@ namespace RavenM.Cities
             V3 from = World(a), to = World(b), forward = (to - from).Normalized;
             float flat = (float)Math.Sqrt(forward.X * forward.X + forward.Z * forward.Z);
             var up2 = new V3(-forward.X * forward.Y / flat, flat, -forward.Z * forward.Y / flat);
-            Map.Boxes.Add(new CityBox
+            AddBox(new CityBox
             {
                 Center = (from + to) * 0.5f - up2 * 0.15f,
                 Size = new V3(STAIRS - 0.1f, 0.3f, (to - from).Length),
@@ -829,15 +933,15 @@ namespace RavenM.Cities
                     break;
                 case 1:
                     // A table with chairs
-                    Box(left + room * 0.4f, y + 0.7f, back, 1.8f, 0.08f, 1f, wood, -1, 0f, false);
+                    Box(left + room * 0.4f, y + 0.7f, back, 1.8f, 0.08f, 1f, wood);
                     Box(left + room * 0.4f, y, back, 1.5f, 0.7f, 0.7f, dark);
                     foreach (float side in new[] { -0.9f, 0.9f })
-                        Box(left + room * 0.4f + side * 1.5f, y, back, 0.45f, 0.5f, 0.45f, dark, -1, 0f, false);
+                        Box(left + room * 0.4f + side * 1.5f, y, back, 0.45f, 0.5f, 0.45f, dark);
                     break;
                 default:
                     // A sofa
                     Box(left + 0.6f, y, back, 0.9f, 0.45f, 2.2f, cloth);
-                    Box(left + 0.25f, y + 0.45f, back, 0.25f, 0.5f, 2.2f, cloth, -1, 0f, false);
+                    Box(left + 0.25f, y + 0.45f, back, 0.25f, 0.5f, 2.2f, cloth);
                     break;
             }
             if (Random.Chance(0.7f))
@@ -966,7 +1070,7 @@ namespace RavenM.Cities
 
         private void Chimney(float x, float y, float z)
         {
-            Box(x, y, z, 0.8f, 3f, 1.2f, Brick(0xA0654C), -1, 0f, false);
+            Box(x, y, z, 0.8f, 3f, 1.2f, Brick(0xA0654C));
             Box(x, y + 3f, z, 1f, 0.15f, 1.4f, Paint(0xB9B2A4), -1, 0f, false);
             foreach (float side in new[] { -0.3f, 0.3f })
                 Round(x, y + 3.1f, z + side, 6, Paint(0xB5603C), false, 0.16f, 0f, 0.12f, 0.6f);
@@ -981,22 +1085,24 @@ namespace RavenM.Cities
             foreach (float sx in new[] { -1.1f, 1.1f })
             {
                 foreach (float sz in new[] { -1.1f, 1.1f })
-                    Box(x + sx, y, z + sz, 0.2f, 2.6f, 0.2f, steel, -1, 0f, false);
+                    Box(x + sx, y, z + sz, 0.2f, 2.6f, 0.2f, steel);
             }
             Box(x, y + 2.5f, z, 3f, 0.2f, 3f, steel, -1, 0f, false);
+            Solid(x, y + 2.7f, z, 2.8f, 3.2f, 2.8f);
             Round(x, y + 2.7f, z, 10, wood, false, 1.6f, 0f, 1.6f, 3f, 1.7f, 3f, 0f, 4.3f);
         }
 
         private void Antenna(float x, float y, float z)
         {
             int metal = Paint(0x6B6E70);
-            Box(x, y, z, 0.07f, 3.4f, 0.07f, metal, -1, 0f, false);
+            Box(x, y, z, 0.07f, 3.4f, 0.07f, metal);
             for (int i = 0; i < 4; i++)
                 Box(x, y + 2.3f + i * 0.3f, z, 1.3f - i * 0.22f, 0.04f, 0.04f, metal, -1, 0f, false);
         }
 
         private void Dish(float x, float y, float z)
         {
+            Solid(x, y, z, 0.6f, 1.1f, 0.4f);
             Round(x, y, z, 6, Paint(0x8D8F90), false, 0.05f, 0f, 0.05f, 0.5f);
             Beam(new V3(x, y + 0.7f, z), new V3(x, y + 0.75f, z - 0.12f), 0.8f, 0.8f, Paint(0xDADAD5), false);
         }

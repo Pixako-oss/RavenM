@@ -31,7 +31,7 @@ namespace RavenM.Cities
                 void Trunk(float radius, float height)
                 {
                     Round(0f, -0.4f, 0f, 5, bark, false, radius, 0f, radius * 0.7f, height + 0.4f);
-                    Map.Boxes.Add(new CityBox { Center = World(0f, height / 2f, 0f), Size = new V3(radius * 1.8f, height, radius * 1.8f), Yaw = turn });
+                    AddBox(new CityBox { Center = World(0f, height / 2f, 0f), Size = new V3(radius * 1.8f, height, radius * 1.8f), Yaw = turn });
                 }
 
                 switch (kind)
@@ -220,12 +220,12 @@ namespace RavenM.Cities
                 Box(0f, -0.1f, 0f, 3f, 1.15f, 1.1f, Planks());
                 foreach (float side in new[] { -1.5f, 1.5f })
                 {
-                    Box(side, 0f, -0.9f, 0.1f, 2.3f, 0.1f, Paint(0x5B4636), -1, 0f, false);
-                    Box(side, 0f, 0.9f, 0.1f, 2.6f, 0.1f, Paint(0x5B4636), -1, 0f, false);
+                    Box(side, 0f, -0.9f, 0.1f, 2.3f, 0.1f, Paint(0x5B4636));
+                    Box(side, 0f, 0.9f, 0.1f, 2.6f, 0.1f, Paint(0x5B4636));
                 }
                 Beam(new V3(0f, 2.3f, -1.3f), new V3(0f, 2.75f, 1.2f), 3.5f, 0.08f, Paint(cloth), false);
-                Box(-0.7f, 1.05f, 0f, 1f, 0.3f, 0.7f, Paint(0xC7702D), -1, 0f, false);
-                Box(0.6f, 1.05f, 0f, 1f, 0.3f, 0.7f, Paint(0x7F9B3A), -1, 0f, false);
+                Box(-0.7f, 1.05f, 0f, 1f, 0.3f, 0.7f, Paint(0xC7702D));
+                Box(0.6f, 1.05f, 0f, 1f, 0.3f, 0.7f, Paint(0x7F9B3A));
             });
             Mark(x, z, 4f, 3f, yaw, PROP);
         }
@@ -515,6 +515,7 @@ namespace RavenM.Cities
         /// </summary>
         public CityMap Finish()
         {
+            BuildHalls();
             foreach (var point in Map.Points)
             {
                 point.Position.Y = Height(point.Position.X, point.Position.Z);
@@ -530,7 +531,7 @@ namespace RavenM.Cities
                     if (!IsFree(x, z, 2.4f, 2.4f, 0f, BUILT | PROP, 0.9f))
                         continue;
                     GroundUnder(x, z, 2f, 2f, 0f, out float lowest, out float highest);
-                    if (highest - lowest > 0.8f || highest - point.Position.Y > 6f || point.Position.Y - lowest > 6f)
+                    if (highest - lowest > 0.8f || highest - point.Position.Y > 4f || point.Position.Y - lowest > 3.5f || lowest < 0.5f)
                         continue;
                     if (IsInside(boxes, corners, new V3(x, highest, z)))
                         continue;
@@ -649,7 +650,7 @@ namespace RavenM.Cities
                 for (float along = -EDGE; along <= EDGE; along += 8f)
                     highest = Math.Max(highest, Height(x + CityMath.Cos(yaw) * along, z - CityMath.Sin(yaw) * along));
                 float height = highest + 14f - CityMap.LOWEST;
-                Map.Boxes.Add(new CityBox { Center = new V3(x, CityMap.LOWEST + height / 2f, z), Size = new V3(EDGE * 2f, height, 4f), Yaw = yaw });
+                AddBox(new CityBox { Center = new V3(x, CityMap.LOWEST + height / 2f, z), Size = new V3(EDGE * 2f, height, 4f), Yaw = yaw });
             }
         }
 

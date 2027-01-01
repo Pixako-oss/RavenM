@@ -49,46 +49,64 @@ namespace RavenM.Cities
         {
             Landmark(x, z, yaw, width, depth, () =>
             {
-                Box(0f, -1.5f, 0f, width, 6.5f, depth, trim);
-                for (int side = 0; side < 4; side++)
-                {
-                    // A lobby with tall windows
-                    float length = side % 2 == 0 ? width : depth, away = (side % 2 == 0 ? depth : width) / 2f;
-                    At(0f, 0f, 0f, side * 90f, () =>
-                    {
-                        for (float along = -length / 2f + 2.2f; along < length / 2f - 1.5f; along += 3.2f)
-                            Card(along, 0.3f, -away - 0.03f, 2.3f, 3.7f, Paint(0x2F3E47));
-                        Slab(0f, 4.2f, -away, length * 0.4f, 0.3f, 2f, Paint(0x3C4043));
-                    });
-                }
-                float y = 5f, w = width - 1f, d = depth - 1f;
+                const float FLOOR = 3.5f, LOBBY = 5f;
+                int paper = Plaster(0xD9D5CA);
+                Box(0f, -1.5f, 0f, width + 0.4f, 1.63f, depth + 0.4f, trim);
+                float y = 0.15f, w = width, d = depth, middle = 0f;
                 for (int i = 0; i < steps; i++)
                 {
-                    float part = (height - 5f) * (i == 0 && steps > 1 ? 0.5f : steps > 1 ? 0.5f / (steps - 1) : 1f);
-                    Box(0f, y, 0f, w, part, d, wall, trim);
-                    if (wall < PALETTE_OFFSET && Map.Materials[wall].Texture == CityTexture.Windows)
+                    bool isLast = i == steps - 1;
+                    float bottom = i == 0 ? LOBBY : FLOOR, part = (height - LOBBY) * (i == 0 && steps > 1 ? 0.5f : steps > 1 ? 0.5f / (steps - 1) : 1f) + (i == 0 ? LOBBY : 0f);
+                    int floors = Math.Max(1, (int)((part - bottom) / FLOOR + 0.5f) + 1);
+                    // The stairs of each second floor are at the outside, where they lead to the terrace.
+                    if (!isLast && floors % 2 == 0)
+                        floors++;
+                    bool toRoof = !isLast || spire <= 0f;
+                    float low = y, high = bottom + (floors - 1) * FLOOR;
+                    At(middle, low, 0f, 0f, () =>
                     {
-                        // Lines of stone between the windows make it look taller.
-                        for (int side = 0; side < 4; side++)
+                        Storeys(w, d, wall, -1, trim, trim, paper, floors, bottom, FLOOR, toRoof);
+                        float hole = HoleOf(wall).Width;
+                        if (wall < PALETTE_OFFSET && Map.Materials[wall].Texture == CityTexture.Windows)
                         {
-                            float length = side % 2 == 0 ? w : d, away = (side % 2 == 0 ? d : w) / 2f, bottom = y;
-                            int fins = Math.Max(1, (int)(length / 3.5f + 0.5f));
-                            At(0f, 0f, 0f, side * 90f, () =>
+                            // Lines of stone between the windows make it look taller.
+                            for (int side = 0; side < 4; side++)
                             {
-                                for (int fin = 0; fin <= fins; fin++)
-                                    Slab(-length / 2f + length * fin / fins, bottom, -away, 0.7f, part + 0.4f, 0.4f, trim, true, false);
-                            });
+                                float length = side % 2 == 0 ? w : d, away = (side % 2 == 0 ? d : w) / 2f;
+                                int fins = Parts(length, hole);
+                                At(0f, 0f, 0f, side * 90f, () =>
+                                {
+                                    for (int fin = 0; fin <= fins; fin++)
+                                        Slab(-length / 2f + length * fin / fins, 0f, -away, 0.7f, high + 0.4f, 0.4f, trim, true, false);
+                                });
+                            }
                         }
-                    }
-                    y += part;
-                    Box(0f, y, 0f, w + 0.5f, 0.8f, d + 0.5f, trim);
+                        else
+                        {
+                            foreach (float sx in new[] { -1f, 1f })
+                            {
+                                foreach (float sz in new[] { -1f, 1f })
+                                    Box(sx * (w / 2f - 0.1f), 0f, sz * (d / 2f - 0.1f), 0.5f, high, 0.5f, trim, -1, 0f, false);
+                            }
+                        }
+                        foreach (int s in new[] { -1, 1 })
+                        {
+                            Box(0f, high, s * (d / 2f - 0.05f), w + 0.4f, 0.95f, 0.3f, trim);
+                            Box(s * (w / 2f - 0.05f), high, 0f, 0.3f, 0.95f, d - 0.4f, trim);
+                        }
+                        if (toRoof)
+                            return;
+                        Box(0f, high, 0f, w - 0.4f, 0.1f, d - 0.4f, trim);
+                    });
+                    y += high;
+                    if (isLast)
+                        break;
+                    middle -= w * 0.08f;
                     w *= 0.74f;
                     d *= 0.74f;
                 }
                 if (spire > 0f)
-                {
-                    Round(0f, y, 0f, 8, trim, false, w * 0.35f, 0f, w * 0.22f, spire * 0.35f, 0.5f, spire * 0.4f, 0.1f, spire);
-                }
+                    Round(middle, y, 0f, 8, trim, false, w * 0.3f, 0f, w * 0.2f, spire * 0.35f, 0.5f, spire * 0.4f, 0.1f, spire);
             });
         }
 

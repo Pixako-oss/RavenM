@@ -48,7 +48,7 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Glass(0x6A9CAA), b.Glass(0x8FB4BC), b.Glass(0x4F7280), b.Windows(0xDDD8CA), b.Glass(0xA8BEC0) }, Signs = signs, Roofs = new[] { b.Concrete(0xB9B6AC), grass }, Trim = pale, Inside = b.Plaster(0xECE9E0), Window = CityWindow.Lines, MinFloors = 14, MaxFloors = 30, Open = 0.75f, MinWidth = 16f, MaxWidth = 21f, Behind = 0.55f, Sidewalk = 5f, Others = new[] { shophouse }, Mix = 0.2f,
+                Walls = new[] { b.Glass(0x6A9CAA), b.Glass(0x8FB4BC), b.Glass(0x4F7280), b.Windows(0xDDD8CA), b.Glass(0xA8BEC0) }, Signs = signs, Roofs = new[] { b.Concrete(0xB9B6AC), grass }, Trim = pale, Inside = b.Plaster(0xECE9E0), Window = CityWindow.Lines, MinFloors = 14, MaxFloors = 30, MinWidth = 16f, MaxWidth = 21f, Behind = 0.55f, Sidewalk = 5f, Others = new[] { shophouse }, Mix = 0.2f,
             };
             var flats = new CityStyle
             {
@@ -102,7 +102,7 @@ namespace RavenM.Cities.Layouts
             Helix(b, 100f, 46f, 72f, 108f, steel);
             b.CoastRamp(-70f, -20f, -42f, -20f, stone);
             b.CoastRamp(102f, -30f, 74f, -30f, stone);
-            b.CoastRamp(260f, 68f, 260f, 96f - 4f, stone);
+            b.CoastRamp(190f, 68f, 190f, 96f - 4f, stone);
             b.CoastRamp(-150f, -246f, -150f, -276f, stone, CityVehicleType.AttackBoat);
             b.CoastRamp(280f, -246f, 280f, -276f, stone, CityVehicleType.AttackBoat);
             b.Quays(river, HALF, stone, 0.1f, 0.98f);
@@ -115,11 +115,12 @@ namespace RavenM.Cities.Layouts
             int clarke = b.Point("Fort Canning", -246f, 196f, -1, 11f, 18f, 80f);
             int padang = b.Point("Padang", -52f, 144f, -1, 14f);
             int bugis = b.Point("Bugis", 48f, 220f, -1, 12f);
-            int flyer = b.Point("Singapore Flyer", 148f, 156f, -1, 11f);
+            int flyer = b.Point("Singapore Flyer", 148f, 156f, -1, 11f, 18f, 80f);
             int sands = b.Point("Marina Bay", 102f, -58f, -1, 11f, 18f, 80f);
             int gardens = b.Point("Gardens by the Bay", 262f, -84f, 1, 12f, 18f, 90f);
-            b.Link(china, port, china, merlion, china, clarke, port, sands, merlion, padang, clarke, padang, padang, bugis, padang, sands, bugis, flyer, flyer, sands, flyer, gardens, sands, gardens, port, merlion);
-            b.LinkByWater(merlion, sands, sands, padang);
+            int pier = b.Point("Marina South Pier", 232f, -210f, -1, 11f, 18f, 92f);
+            b.Link(gardens, pier, sands, pier, china, port, china, merlion, china, clarke, port, sands, merlion, padang, clarke, padang, padang, bugis, padang, sands, bugis, flyer, flyer, sands, flyer, gardens, sands, gardens, port, merlion);
+            b.LinkByWater(merlion, sands, sands, padang, port, pier);
 
             Hotels(b, 124f, -14f, white);
             Merlion(b, -58f, 4f, white);
@@ -208,9 +209,9 @@ namespace RavenM.Cities.Layouts
             int glass = b.Glass(0x86AAB8), green = b.Grass(0x5F9A44, 0x4C8238), pool = b.Paint(0x4FB0C4), frame = b.Paint(0xD9DCDA);
             b.Landmark(x, z, 90f, 128f, 24f, () =>
             {
-                b.Box(0f, -1f, 0f, 124f, 8f, 20f, b.Glass(0x6A9CAA), white);
                 foreach (float tower in new[] { -42f, 0f, 42f })
                 {
+                    b.Hall(tower, -1f, 0f, 41.9f, 8f, 20f, b.Glass(0x6A9CAA), white);
                     // Two slabs lean against each other.
                     for (int floor = 0; floor < 12; floor++)
                     {
@@ -218,10 +219,12 @@ namespace RavenM.Cities.Layouts
                         float a = 4.4f + 6.4f * t0 * t0, c = 4.4f + 6.4f * t1 * t1;
                         foreach (float side in new[] { -1f, 1f })
                         {
-                            b.Taper(tower, y, side * a * 0.62f, 25f - floor * 0.2f, 7.4f, 5f, 25f - floor * 0.2f, 7.4f, glass, -1, 0f, true, 0f, side * (c - a) * 0.62f);
-                            b.Box(tower, y, side * a * 0.62f, 25.6f - floor * 0.2f, 0.5f, 8f, white, -1, 0f, false);
+                            // The curve at the foot of both sides is only between the windows.
+                            for (int fin = 0; fin < 5; fin++)
+                                b.Taper(tower - 12.2f + fin * 6.1f, y, side * (6f + a * 0.3f), 0.5f, a * 0.6f, 5f, 0.5f, c * 0.6f, white, -1, 0f, false, 0f, side * (c - a) * 0.3f);
                         }
                     }
+                    b.Hall(tower, 7f, 0f, 24f, 60f, 12.6f, glass, white);
                     b.Box(tower, 67f, 0f, 22f, 3f, 11f, frame);
                 }
                 const int PARTS = 16;
