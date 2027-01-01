@@ -139,7 +139,7 @@ namespace RavenM.Strategy
                     item["conquer"] = true;
                 if (unit.IsGuard)
                     item["guard"] = unit.Guarded;
-                if (unit.Supply < 1f)
+                if (unit.Supply < 0.9995f)
                     item["supply"] = (int)Math.Round(unit.Supply * 1000f);
                 if (unit.IsGrounded)
                     item["grounded"] = true;

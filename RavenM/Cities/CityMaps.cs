@@ -20,6 +20,9 @@ namespace RavenM.Cities
         /// </summary>
         public const string SCENE_PREFIX = "ravenm-city-";
 
+        /// <summary>The id of the map where only ships fight</summary>
+        public const string OPEN_SEA = "sea_islands";
+
         private class City
         {
             public string Id;
@@ -74,7 +77,7 @@ namespace RavenM.Cities
             Add("warsaw", "Warsaw", Warsaw.Build, true, true),
             Add("casablanca", "Casablanca", Casablanca.Build, true, true),
             // For the battles of the strategy mode that aren't in a city
-            Add("sea_islands", "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add(OPEN_SEA, "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
             Add("field_desert", "Desert", FieldDesert.Build, false, true, MapMetaData.MapBiome.Desert),
             Add("field_temperate", "Countryside", FieldTemperate.Build, false, true),

@@ -772,7 +772,7 @@ namespace RavenM.UI
             if (state == null || !state.IsStarted)
                 return;
 
-            int time = (int)state.Time;
+            int time = (int)StrategyState.ToRealTime(state.Time);
             MenuGui.Label(new Rect(420f, 14f, 160f, 56f), $"{time / 60}:{time % 60:00}", 30, MenuGui.DIM);
             float x = 560f;
             string[] names = { "PAUSE", "1x", "2x", "4x", "8x" };
@@ -835,7 +835,7 @@ namespace RavenM.UI
             {
                 float income = state.GetIncome(model.Team);
                 MenuGui.Label(new Rect(x, y, width, 40f), $"${(int)state.Money[model.Team]}", 30, MenuGui.YELLOW);
-                MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.Abs(Mathf.RoundToInt(income))} each minute", 18, MenuGui.DIM);
+                MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.RoundToInt(Mathf.Abs(income) * StrategyState.PACE)} each minute", 18, MenuGui.DIM);
                 y += 42f;
                 int convoys = state.CountConvoys(model.Team), needed = state.CountNeededConvoys(model.Team);
                 MenuGui.Label(new Rect(x, y, 200f, 26f), $"Convoys: {convoys}/{needed} needed", 18, convoys < needed ? MenuGui.YELLOW : MenuGui.DIM);
@@ -901,7 +901,7 @@ namespace RavenM.UI
             var city = state.GetCity(selectedCity);
             if (city != null)
             {
-                Text(x, ref y, width, $"{city.Name}: +${city.Income} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 20, MenuGui.TEXT);
+                Text(x, ref y, width, $"{city.Name}: +${city.Income * StrategyState.PACE:0.#} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 20, MenuGui.TEXT);
                 if (MenuGui.Button(new Rect(x, y, width, 54f), $"START IN {city.Name.ToUpperInvariant()}", 22, model.OwnPick != selectedCity, START_BUTTON))
                     model.Pick(selectedCity);
                 y += 66f;
@@ -1048,15 +1048,15 @@ namespace RavenM.UI
             if (state.DesignOf(unit).IsAir)
             {
                 string place = unit.IsAboard ? "On a carrier" : "At its base";
-                return unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
+                return unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(StrategyState.ToRealTime(unit.Repair))} s"
                     : unit.IsMoving ? "Flying"
                     : state.IsReadyToFly(unit) ? $"{place}, ready for battles"
                     : unit.IsGrounded ? $"{place}, stays out of battles" : $"{place}, needs pilots";
             }
             int cargo = state.CargoOf(unit).Count() + state.WingsOf(unit).Count();
             string carries = cargo > 0 ? $", carries {Count(cargo, "division", "divisions")}" : string.Empty;
-            return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
-                : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
+            return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(StrategyState.ToRealTime(unit.Retreat))} s"
+                : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(StrategyState.ToRealTime(unit.Repair))} s"
                 : unit.Boarding != -1 ? "Going on board"
                 : unit.IsWaiting ? "Waiting for a convoy"
                 : unit.IsConquering ? unit.IsMoving ? "Taking land" : "Found no more land to take"
@@ -1066,7 +1066,7 @@ namespace RavenM.UI
                 : unit.IsMoving ? state.IsInGroup(unit) ? "Moving in a group" : "Moving"
                 : state.IsSupplying(unit) ? "Supplying troops" : "Waiting") + carries
                 + (unit.Supply >= 1f ? string.Empty : !state.IsCutOff(unit) ? ", getting supplies"
-                    : unit.Supply > 0f ? $", cut off, supplies for {Mathf.CeilToInt(unit.Supply * StrategyState.SUPPLY_TIME)} s" : ", no supplies, losing soldiers");
+                    : unit.Supply > 0f ? $", cut off, supplies for {Mathf.CeilToInt(StrategyState.ToRealTime(unit.Supply * StrategyState.SUPPLY_TIME))} s" : ", no supplies, losing soldiers");
         }
 
         private void DrawSelectedCity(StrategyModel model, float x, ref float y, float width, float bottom)
@@ -1075,14 +1075,14 @@ namespace RavenM.UI
             var city = state.Cities[selectedCity];
             Text(x, ref y, width, city.Name, 28, MenuGui.TEXT);
             string owner = city.Owner == -1 ? "Nobody holds it" : city.Owner == model.Team ? "Yours" : $"Held by {model.Players[city.Owner]}";
-            Text(x, ref y, width, $"{owner}, +${city.Income} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 18, MenuGui.DIM);
+            Text(x, ref y, width, $"{owner}, +${city.Income * StrategyState.PACE:0.#} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 18, MenuGui.DIM);
             float hour = state.GetHour(city.Position.X);
             Text(x, ref y, width, $"Local time: {(int)hour}:{(int)(hour * 6f) % 6}0{(StrategyState.IsNight(hour) ? ", night" : "")}", 18, MenuGui.DIM);
             if (city.Owner != model.Team || model.Team == -1)
                 return;
 
             if (city.Unrest > 0f)
-                Text(x, ref y, width, $"It was just taken, and can build in {Mathf.CeilToInt(city.Unrest)} seconds.", 18, MenuGui.YELLOW);
+                Text(x, ref y, width, $"It was just taken, and can build in {Mathf.CeilToInt(StrategyState.ToRealTime(city.Unrest))} seconds.", 18, MenuGui.YELLOW);
             if (city.Builds.Count > 0)
             {
                 var build = city.Builds[0];
@@ -1091,7 +1091,7 @@ namespace RavenM.UI
                 MenuGui.Fill(new Rect(x, y, width, 40f), new Color(1f, 1f, 1f, 0.06f));
                 MenuGui.Fill(new Rect(x, y, width * Mathf.Clamp01(1f - build.Left / total), 40f), new Color(0.2f, 0.45f, 1f, 0.45f));
                 string more = city.Builds.Count > 1 ? $" (+{city.Builds.Count - 1} more)" : string.Empty;
-                MenuGui.Label(new Rect(x + 12f, y, width - 130f, 40f), $"{design.Name}, {Mathf.CeilToInt(build.Left)} s{more}", 18, MenuGui.TEXT);
+                MenuGui.Label(new Rect(x + 12f, y, width - 130f, 40f), $"{design.Name}, {Mathf.CeilToInt(StrategyState.ToRealTime(build.Left))} s{more}", 18, MenuGui.TEXT);
                 if (MenuGui.Button(new Rect(x + width - 110f, y, 110f, 40f), "CANCEL", 17, model.CanCommand))
                 {
                     model.CancelBuild(selectedCity);
@@ -1215,7 +1215,7 @@ namespace RavenM.UI
         {
             int winner = model.State.Winner;
             string text = (model.State.IsSurrender ? $"{model.Players[1 - winner]} surrendered" : $"{model.Players[1 - winner]} has no cities left")
-                + $" after {Mathf.Max(1, (int)(model.State.Time / 60f))} minutes.";
+                + $" after {Mathf.Max(1, (int)(StrategyState.ToRealTime(model.State.Time) / 60f))} minutes.";
             var buttons = model.IsHost ? new[] { "TO THE LOBBY", "PLAY AGAIN" } : new[] { "TO THE LOBBY" };
             int clicked = MenuGui.Dialog($"{TEAMS[winner]} WINS", text, buttons);
             if (clicked == 1)

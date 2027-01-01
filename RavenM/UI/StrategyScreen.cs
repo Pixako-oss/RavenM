@@ -302,7 +302,7 @@ namespace RavenM.UI
                 }
             }
             else
-                receivedState?.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f), false);
+                receivedState?.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f) * StrategyState.PACE, false);
 
             if (CampaignBoardSync.MoveError != lastMoveError)
             {

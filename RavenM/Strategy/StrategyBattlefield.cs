@@ -19,6 +19,10 @@ namespace RavenM.Strategy
     {
         // A team that holds no point has to leave.
         private const float ROUT_TIME = 25f;
+        // Ships need longer to get somewhere and take a point back.
+        private const float SEA_ROUT_TIME = 60f;
+        // Someone else may get in, but a ship that nobody sails for so long doesn't count.
+        private const float ABANDONED_TIME = 90f;
         private const float ROUT_GRACE = 60f;
         private const float DEPLOY_INTERVAL = 5f;
         // So that everyone knows the plane before someone gets in.
@@ -59,6 +63,8 @@ namespace RavenM.Strategy
             public bool IsOnDeck;
             public Order Order;
             public float NextGoal;
+            /// <summary>When someone was last on board</summary>
+            public float LastCrew;
         }
 
         private readonly int[] soldierCounts;
@@ -67,6 +73,10 @@ namespace RavenM.Strategy
         private readonly int[] nextPlace = new int[2];
         private readonly List<Car> cars = new List<Car>();
         private readonly Dictionary<int, StrategySurvivors> start = new Dictionary<int, StrategySurvivors>();
+
+        /// <summary>null if this isn't a battle between ships</summary>
+        private readonly SeaBattle sea;
+        private readonly int attacker;
 
         private bool isStarted;
         private float startTime;
@@ -83,6 +93,9 @@ namespace RavenM.Strategy
         public StrategyBattlefield(StrategyState state, int[] soldierCounts)
         {
             this.soldierCounts = soldierCounts;
+            attacker = state.Battle.Attacker;
+            if (state.Battle.MapKey == Cities.CityMaps.OPEN_SEA)
+                sea = new SeaBattle();
             for (int team = 0; team < 2; team++)
             {
                 foreach (int id in state.Battle.Units[team])
@@ -133,6 +146,7 @@ namespace RavenM.Strategy
             Winner = -1;
             Survivors = null;
             startTime = Time.time;
+            sea?.Start(startTime + ROUT_GRACE);
             isStarted = true;
             for (int i = 0; i < 2; i++)
             {
@@ -162,12 +176,14 @@ namespace RavenM.Strategy
 
             if (Time.time < startTime + ROUT_GRACE)
                 return;
+            bool isStalemate = false;
+            int seaLoser = sea == null ? -1 : FindSeaLoser(mode, out isStalemate);
             for (int team = 0; team < 2; team++)
             {
                 // Planes can't hold anything, and nobody could reach them.
                 bool hasPoints = ActorManager.instance.spawnPoints.Any(x => x.owner == team);
                 bool hasGround = Field<int[]>(mode, "tickets").Value[team] > StrategyPlanes.GetFlying(team).Count;
-                if (hasPoints && hasGround)
+                if (hasPoints && hasGround && seaLoser != team)
                 {
                     routTime[team] = 0f;
                     isWarned[team] = false;
@@ -177,14 +193,51 @@ namespace RavenM.Strategy
                 if (!isWarned[team])
                 {
                     isWarned[team] = true;
-                    IngameUI.ShowOverlayText($"{GameManager.instance.GetRichTextColorTeamName(team, ColorVariant.Default)} {(hasGround ? "HAS NO POINTS LEFT" : "ONLY HAS PLANES LEFT")} AND IS ABOUT TO RETREAT");
+                    string reason = !hasGround ? "ONLY HAS PLANES LEFT" : !hasPoints ? "HAS NO POINTS LEFT" : isStalemate ? "CAN'T WIN THIS ANY MORE" : "HAS NO SHIPS LEFT";
+                    IngameUI.ShowOverlayText($"{GameManager.instance.GetRichTextColorTeamName(team, ColorVariant.Default)} {reason} AND IS ABOUT TO RETREAT");
                 }
-                if (routTime[team] >= ROUT_TIME)
+                if (routTime[team] >= (sea != null && (!hasPoints || isStalemate) ? SEA_ROUT_TIME : ROUT_TIME))
                 {
                     Retreat(team);
                     return;
                 }
             }
+        }
+
+        private int FindSeaLoser(BattleMode mode, out bool isStalemate)
+        {
+            var points = ActorManager.instance.spawnPoints;
+            var tickets = Field<int[]>(mode, "tickets").Value;
+            var sides = new SeaBattle.Side[2];
+            for (int team = 0; team < 2; team++)
+            {
+                var ships = cars.Where(x => x.Team == team && IsShip(x)).ToList();
+                sides[team] = new SeaBattle.Side
+                {
+                    Ships = ships.Count(x => CanFight(x, points)),
+                    HadShips = ships.Count > 0,
+                    Points = points.Count(x => x.owner == team),
+                    Soldiers = tickets[team],
+                };
+            }
+            return sea.FindLoser(Time.time, sides, points.Aggregate(0, (sum, x) => sum * 3 + x.owner + 1), attacker, out isStalemate);
+        }
+
+        private static bool IsShip(Car car) => car.Kind.IsNaval;
+
+        private bool CanFight(Car car, SpawnPoint[] points)
+        {
+            if (car.IsLost || car.CrewTime < 0f)
+                return false;
+            if (car.IsDeployed)
+            {
+                if (SeaControl.IsManned(car.Vehicle))
+                    car.LastCrew = Time.time;
+                return Time.time < car.LastCrew + ABANDONED_TIME;
+            }
+            // It still waits for its crew, or for a place to start from.
+            return car.IsLargeShip ? FindPilot(car) != null || Time.time < startTime + ROUT_GRACE + ABANDONED_TIME && soldiers[car.Team].Any(x => x.Unit == car.Unit && !x.IsDead)
+                : points.Any(x => x.owner == car.Team && x.vehicleSpawners.Any(s => s != null && s.VehiclePrefabIsWatercraft()));
         }
 
         public void OnDeath(Actor actor)
@@ -286,6 +339,7 @@ namespace RavenM.Strategy
                 return;
             car.Vehicle = spawner.SpawnVehicle(prefab);
             car.IsDeployed = true;
+            car.LastCrew = Time.time;
         }
 
         /// <summary>
@@ -360,6 +414,7 @@ namespace RavenM.Strategy
                         car.IsOnDeck = true;
                         car.CrewTime = Time.time + CREW_DELAY;
                         car.IsDeployed = true;
+                        car.LastCrew = Time.time;
                         return;
                     }
                     if (Time.time < startTime + DECK_WAIT)
@@ -370,6 +425,7 @@ namespace RavenM.Strategy
                 car.Vehicle.rigidbody.isKinematic = true;
                 car.CrewTime = Time.time + CREW_DELAY;
                 car.IsDeployed = true;
+                car.LastCrew = Time.time;
                 return;
             }
             if (car.Vehicle == null || car.Vehicle.dead)
@@ -443,6 +499,7 @@ namespace RavenM.Strategy
                 }
                 car.CrewTime = Time.time + CREW_DELAY;
                 car.IsDeployed = true;
+                car.LastCrew = Time.time;
                 return;
             }
             if (Time.time < car.CrewTime)
