@@ -147,6 +147,11 @@ namespace RavenM.Cities
         Bomber,
         TransportHelicopter,
         Apc,
+        // Those of the mod. The game has no types for them.
+        LandingCraft,
+        Destroyer,
+        AircraftCarrier,
+        MobileArtillery,
     }
 
     public struct CityVehicle
@@ -155,6 +160,20 @@ namespace RavenM.Cities
         public V3 Position;
         public float Yaw;
         public float RespawnTime;
+
+        /// <summary>The id of a vehicle of the mod, null for those of the game</summary>
+        public string Model => Type switch
+        {
+            CityVehicleType.LandingCraft => "landing_craft",
+            CityVehicleType.Destroyer => "destroyer",
+            CityVehicleType.AircraftCarrier => "aircraft_carrier",
+            CityVehicleType.MobileArtillery => "mobile_artillery",
+            _ => null,
+        };
+
+        public static bool IsBoat(CityVehicleType type) => type == CityVehicleType.Dinghy || type == CityVehicleType.AttackBoat || IsShip(type);
+
+        public static bool IsShip(CityVehicleType type) => type == CityVehicleType.LandingCraft || type == CityVehicleType.Destroyer || type == CityVehicleType.AircraftCarrier;
     }
 
     public enum CityTurretType
@@ -236,6 +255,8 @@ namespace RavenM.Cities
         public List<CityPane> Panes = new List<CityPane>();
         public List<CityPoint> Points = new List<CityPoint>();
         public List<CityVehicle> Vehicles = new List<CityVehicle>();
+        /// <summary>How far the paths of boats stay away from everything</summary>
+        public float BoatRadius = 2.5f;
         public List<CityTurret> Turrets = new List<CityTurret>();
 
         public float HeightAt(float x, float z)
