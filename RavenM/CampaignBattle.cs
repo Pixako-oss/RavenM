@@ -6,7 +6,6 @@ using HarmonyLib;
 using Ravenfield.Campaign;
 using Ravenfield.Configuration;
 using RavenM.Conquest;
-using RavenM.Strategy;
 using Steamworks;
 using TMPro;
 using UnityEngine;
@@ -39,6 +38,8 @@ namespace RavenM
         public const string LOBBYDATA_STATE_BATTLE = "battle";
         public const string LOBBYDATA_BATTLE_HEADER = "campaignBattle";
         public const string LOBBYDATA_BATTLE_CHUNK = "campaignBattle_";
+        private const string MESSAGE_REQUEST = "campaignBattleRequest:";
+        private const string MESSAGE_DATA = "campaignBattleData:";
 
         /// <summary>
         /// Does this client fight against the host? Chosen by the player in the lobby menu.
@@ -146,6 +147,7 @@ namespace RavenM
             var lobby = LobbySystem.instance;
 
             ClearPendingStart();
+            StopSharing();
             CampaignBoardSync.Close();
             lobby.SetLobbyDataDedup("started", "false");
             lobby.SetLobbyDataDedup(LOBBYDATA_STATE, LOBBYDATA_STATE_BOARD);
@@ -220,11 +222,41 @@ namespace RavenM
             for (int i = 0; i < chunks.Count; i++)
                 lobby.SetLobbyDataDedup(LOBBYDATA_BATTLE_CHUNK + i, chunks[i]);
             lobby.SetLobbyDataDedup(LOBBYDATA_BATTLE_HEADER, header);
+            sharedMessages = LobbyBlobMessages.Create(MESSAGE_DATA, header, chunks);
             lobby.SetLobbyDataDedup(LOBBYDATA_STATE, LOBBYDATA_STATE_BATTLE);
             lobby.SetLobbyMemberDataDedup("team", TeamToLobbyData(parameters.playerTeam));
             lobby.currentGameMode = lobby.GetGameMode(packet.GameMode);
 
             Plugin.logger.LogInfo($"Published campaign battle {header}: {packet.GameMode} on {packet.MapName} ({packet.MapScene})");
+        }
+
+        private const float SEND_INTERVAL = 2f;
+
+        // The battle that is running, or null. Host only.
+        private static List<string> sharedMessages;
+        private static float nextSend;
+
+        /// <summary>
+        /// The battle is over, so nobody can join it any more.
+        /// </summary>
+        public static void StopSharing()
+        {
+            sharedMessages = null;
+        }
+
+        /// <summary>
+        /// Steam doesn't tell us when lobby data gets lost, so players ask for it if they miss something.
+        /// </summary>
+        private static void SendBattle(CSteamID member)
+        {
+            // All of them get the same messages.
+            if (sharedMessages == null || Time.unscaledTime < nextSend)
+                return;
+            nextSend = Time.unscaledTime + SEND_INTERVAL;
+
+            Plugin.logger.LogWarning($"{member} did not get the campaign battle from the lobby data. Sending it in {sharedMessages.Count} messages.");
+            foreach (string message in sharedMessages)
+                ChatManager.instance.SendLobbyChat(message);
         }
 
         #endregion
@@ -241,7 +273,11 @@ namespace RavenM
             string state = lobby.GetLobbyData(LOBBYDATA_STATE);
 
             if (state == LOBBYDATA_STATE_NONE)
+            {
+                StopWaiting();
+                JoinedMatchId = string.Empty;
                 return false;
+            }
 
             try
             {
@@ -253,39 +289,48 @@ namespace RavenM
                 Plugin.logger.LogError($"Cannot read the campaign board: {e}");
             }
 
-            string matchId = lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
-            bool isBattle = state == LOBBYDATA_STATE_BATTLE
-                && lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_STARTED) == LobbySystem.HASH_LOBBYDATA_STARTED_YES;
-
-            // The host does not wait for guests.
-            if (isBattle && failedMatchId == matchId)
+            if (state != LOBBYDATA_STATE_BATTLE)
             {
-                lobby.SetLobbyMemberDataDedup("team", LobbySystem.HASH_LOBBYDATAM_TEAM_GUEST);
-                return true;
-            }
-
-            if (!isBattle)
-            {
+                StopWaiting();
                 // The host's side is only known once a battle starts. It is Eagle unless the campaign says otherwise.
                 lobby.SetLobbyMemberDataDedup("team", TeamToLobbyData(ClientTeam(0)));
                 return true;
             }
 
-            if (!ModManager.instance.contentHasFinishedLoading
-                || lobby.GetLobbyMemberData(SteamUser.GetSteamID(), "loaded") != "yes"
-                || lobby.HasFinishedMatch(matchId))
-                return true;
-
+            string matchId = lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
             try
             {
-                // Lobby data may still be on its way.
-                if (!CampaignBattlePacket.TryDecode(
-                        lobby.GetLobbyData(LOBBYDATA_BATTLE_HEADER),
-                        i => lobby.GetLobbyData(LOBBYDATA_BATTLE_CHUNK + i),
-                        out var packet)
-                    || packet.MatchId != matchId)
-                    return true;
+                var packet = FindBattle(matchId);
+                matchId = packet?.MatchId ?? matchId;
 
+                // The host does not wait for guests.
+                if (matchId != string.Empty && failedMatchId == matchId)
+                {
+                    StopWaiting();
+                    lobby.SetLobbyMemberDataDedup("team", LobbySystem.HASH_LOBBYDATAM_TEAM_GUEST);
+                    return true;
+                }
+
+                if (!ModManager.instance.contentHasFinishedLoading
+                    || lobby.GetLobbyMemberData(SteamUser.GetSteamID(), "loaded") != "yes")
+                {
+                    Wait("A battle is running. You join it when your mods have loaded.", false);
+                    return true;
+                }
+                // Lobby data may still be on its way.
+                if (packet == null)
+                {
+                    Wait("A battle is running. Waiting for its settings from the host.", true);
+                    return true;
+                }
+                // The host may already be in the next battle, without us knowing.
+                if (lobby.HasFinishedMatch(packet.MatchId))
+                {
+                    Wait("Waiting for the host to leave the last battle.", true);
+                    return true;
+                }
+
+                StopWaiting();
                 Start(packet);
             }
             catch (Exception e)
@@ -294,6 +339,129 @@ namespace RavenM
                 failedMatchId = matchId;
                 lobby.ReadyToPlay = false;
                 lobby.NotificationText = $"Cannot join this campaign battle: {e.Message}\nYou can join the next one.";
+            }
+            return true;
+        }
+
+        private const float REQUEST_DELAY = 4f;
+        private const float MAX_REQUEST_DELAY = 30f;
+
+        // The last battle from the lobby data, so that it is not unpacked in every frame.
+        private static string decodedHeader;
+        private static CampaignBattlePacket decodedPacket;
+
+        // The battle that the host has sent to us in messages, or null.
+        private static CampaignBattlePacket sentPacket;
+        private static LobbyBlobMessages receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
+
+        private static bool isWaiting;
+        private static float nextRequest;
+        private static float requestDelay;
+
+        /// <summary>
+        /// Why we have not joined the battle that is running, or empty.
+        /// </summary>
+        public static string WaitReason { get; private set; } = string.Empty;
+
+        /// <summary>
+        /// The battle that we have joined last, or empty after any other match. The lobby data may be behind.
+        /// </summary>
+        public static string JoinedMatchId { get; private set; } = string.Empty;
+
+        /// <returns>null if we don't know the current battle yet</returns>
+        private static CampaignBattlePacket FindBattle(string matchId)
+        {
+            var lobby = LobbySystem.instance;
+            if (sentPacket != null && !lobby.HasFinishedMatch(sentPacket.MatchId))
+                return sentPacket;
+            if (lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_STARTED) != LobbySystem.HASH_LOBBYDATA_STARTED_YES)
+                return null;
+
+            string header = lobby.GetLobbyData(LOBBYDATA_BATTLE_HEADER);
+            if (header != decodedHeader || decodedPacket == null)
+            {
+                decodedPacket = null;
+                if (!CampaignBattlePacket.TryDecode(header, i => lobby.GetLobbyData(LOBBYDATA_BATTLE_CHUNK + i), out var packet))
+                    return null;
+                decodedHeader = header;
+                decodedPacket = packet;
+            }
+            return decodedPacket.MatchId == matchId ? decodedPacket : null;
+        }
+
+        /// <param name="canRequest">Can the host help by sending the battle again?</param>
+        private static void Wait(string reason, bool canRequest)
+        {
+            WaitReason = reason;
+            if (!isWaiting)
+            {
+                isWaiting = true;
+                requestDelay = REQUEST_DELAY;
+                nextRequest = Time.unscaledTime + requestDelay;
+            }
+            if (Time.unscaledTime < nextRequest)
+                return;
+
+            requestDelay = Mathf.Min(requestDelay * 2f, MAX_REQUEST_DELAY);
+            nextRequest = Time.unscaledTime + requestDelay;
+
+            var lobby = LobbySystem.instance;
+            string header = lobby.GetLobbyData(LOBBYDATA_BATTLE_HEADER);
+            Plugin.logger.LogWarning($"Not in the campaign battle yet: {reason} Match \"{lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID)}\", "
+                + $"started \"{lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_STARTED)}\", settings \"{header}\" with {lobby.GetLobbyData(LOBBYDATA_BATTLE_CHUNK + 0).Length} characters");
+            if (canRequest)
+                ChatManager.instance.SendLobbyChat(MESSAGE_REQUEST);
+        }
+
+        private static void StopWaiting()
+        {
+            isWaiting = false;
+            WaitReason = string.Empty;
+            sentPacket = null;
+        }
+
+        /// <summary>
+        /// Forget everything about the lobby we were in.
+        /// </summary>
+        public static void OnLeaveLobby()
+        {
+            StopWaiting();
+            StopSharing();
+            receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
+            decodedHeader = null;
+            decodedPacket = null;
+            JoinedMatchId = string.Empty;
+        }
+
+        /// <param name="sender">As reported by Steam, not by the message</param>
+        /// <returns>true if this was not something to show in the chat</returns>
+        public static bool OnLobbyMessage(CSteamID sender, string message)
+        {
+            var lobby = LobbySystem.instance;
+            if (message == MESSAGE_REQUEST)
+            {
+                if (lobby.IsLobbyOwner)
+                    SendBattle(sender);
+                return true;
+            }
+            if (!message.StartsWith(MESSAGE_DATA, StringComparison.Ordinal))
+                return false;
+
+            // Everyone gets it, but only those who are waiting need it.
+            if (lobby.IsLobbyOwner || sender != lobby.OwnerID || !isWaiting)
+                return true;
+            try
+            {
+                receivedMessages.Add(message);
+                if (CampaignBattlePacket.TryDecode(receivedMessages.Header, receivedMessages.GetChunk, out var packet))
+                {
+                    Plugin.logger.LogInfo($"The host has sent campaign battle {packet.MatchId} in messages.");
+                    sentPacket = packet;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.logger.LogError($"Cannot read the campaign battle from the host: {e}");
             }
             return true;
         }
@@ -325,7 +493,7 @@ namespace RavenM
                 nightMode = packet.NightMode,
                 configFlags = packet.ConfigFlags,
                 playerHasAllWeapons = packet.PlayerHasAllWeapons,
-                playerTeam = StrategyGame.IsSpectator ? GameManager.SPECTATOR_TEAM : ClientTeam(packet.HostTeam),
+                playerTeam = ClientTeam(packet.HostTeam),
             };
             // The host spawns all bots.
             parameters.configuration.SetInt(ConfigurationData.ID_TEAM_COUNT_BLUE, 0);
@@ -342,6 +510,7 @@ namespace RavenM
             GameManager.SetGameInfo(gameInfo);
             GameManager.SetGameModeParameters(parameters);
             lobby.ReadyToPlay = true;
+            JoinedMatchId = packet.MatchId;
             GameManager.StartLevel(entry, parameters);
             // The game enables this by the local clock outside of its own campaign.
             parameters.halloweenMode = false;

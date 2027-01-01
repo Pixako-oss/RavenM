@@ -2028,6 +2028,8 @@ namespace RavenM
 
                                     var skirmishObj = GameModeBase.activeGameMode as SkirmishMode;
 
+                                    SkirmishSoldierCountPatch.SetHostCount(skirmishObj, gameUpdatePacket.AliveSoldiers);
+
                                     for (int i = 0; i < 2; i++)
                                     {
                                         if (gameUpdatePacket.SpawningReinforcements[i])
@@ -2559,6 +2561,9 @@ namespace RavenM
                         typeof(DetectionUi).GetMethod("StartDetection", BindingFlags.Static | BindingFlags.Public).Invoke(null, new object[] { controller });
                     }
                     break;
+                case PacketType.MatchEnd:
+                    MatchEnd.Receive(dataStream);
+                    break;
                 case PacketType.BreakGlass:
                     Cities.CityGlass.Receive(dataStream);
                     break;
@@ -2603,6 +2608,8 @@ namespace RavenM
         {
             if (!IsHost)
                 return;
+
+            MatchEnd.Update();
 
             if (GameModeBase.activeGameMode == null || GameModeBase.activeGameMode is ScriptedGameMode)
                 return;
@@ -2706,6 +2713,11 @@ namespace RavenM
                             WavesRemaining = (int[])typeof(SkirmishMode).GetField("reinforcementWavesRemaining", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(skirmishObj),
                             SpawnPointOwners = new int[ActorManager.instance.spawnPoints.Length],
                             TimeToDominate = Mathf.CeilToInt(((TimedAction)typeof(SkirmishMode).GetField("lockDominationAction", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(skirmishObj)).Remaining()),
+                            AliveSoldiers = new int[]
+                            {
+                                ActorManager.AliveActorsOnTeam(0).Count,
+                                ActorManager.AliveActorsOnTeam(1).Count,
+                            },
                         };
 
                         for (int i = 0; i < ActorManager.instance.spawnPoints.Length; i++)

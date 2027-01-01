@@ -35,5 +35,6 @@
         StartDetection,
         Trigger,
         BreakGlass,
+        MatchEnd,
     }
 }

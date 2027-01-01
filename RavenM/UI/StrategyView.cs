@@ -41,8 +41,6 @@ namespace RavenM.UI
 
         public Action Hide, Leave, StartGame, ContinueGame, OpenSetup;
         public Action Fight, Spectate, ChangeMap, Surrender;
-        /// <summary>Does this player only watch the next battle?</summary>
-        public bool IsSpectator;
         public Action<int> Pick, CancelBuild;
         public Action<float> SetSpeed;
         public Action<int, DivisionDesign> Build;
@@ -1401,17 +1399,14 @@ namespace RavenM.UI
             string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers{Missing(team)}\n"
                 + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(state.NameOf).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
             string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}{(battle.IsNight ? ", at night" : "")}\n\n"
-                + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends choose for themselves. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
-                    : $"The host starts the battle. You will {(model.IsSpectator ? "only watch it" : "fight in it")}, unless you change that here.");
+                + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends always fight. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
+                    : "You fight in this battle. It starts as soon as the host is ready.");
             string title = $"BATTLE: {battle.Place.ToUpperInvariant()}";
 
             if (!model.IsHost)
             {
-                switch (MenuGui.Dialog(title, text, "TO THE LOBBY", model.IsSpectator ? "FIGHT" : "SPECTATE"))
-                {
-                    case 0: model.Hide(); break;
-                    case 1: (model.IsSpectator ? model.Fight : model.Spectate)(); break;
-                }
+                // Everyone goes along, so there is nothing to choose.
+                MenuGui.Dialog(title, text);
                 return;
             }
             switch (MenuGui.Dialog(title, text, "OTHER MAP", "SPECTATE", "FIGHT"))

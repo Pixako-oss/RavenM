@@ -49,7 +49,13 @@ namespace RavenM
         private const string LOBBYDATA_BOARD_HEADER = "campaignBoard";
         private const string LOBBYDATA_BOARD_CHUNK = "campaignBoard_";
         private const string LOBBYDATA_MOVE_RESULT = "campaignMoveResult_";
+        private const string MESSAGE_VERSION = "campaignBoardVersion:";
+        private const string MESSAGE_REQUEST = "campaignBoardRequest:";
+        private const string MESSAGE_DATA = "campaignBoardData:";
         private const float HOST_INTERVAL = 0.5f;
+        private const float ANNOUNCE_INTERVAL = 5f;
+        private const float SEND_INTERVAL = 2f;
+        private const float REQUEST_DELAY = 3f;
         private const float MOVE_TIMEOUT = 10f;
 
         // Host
@@ -58,9 +64,18 @@ namespace RavenM
         private static string publishedContent;
         private static float nextUpdate;
         private static bool boardFailed;
+        private static List<string> publishedMessages;
+        private static float nextAnnounce;
+        private static float nextSend;
 
         // Client
         private static string receivedHeader;
+        private static LobbyBlobMessages receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
+        // Boards that the host has left. Late data must not bring them back.
+        private static readonly HashSet<string> oldSessions = new HashSet<string>();
+        private static string announcedSession = string.Empty;
+        private static int announcedVersion;
+        private static float missingSince = -1f;
         private static int lastMoveNumber;
         private static float lastMoveTime;
 
@@ -119,6 +134,7 @@ namespace RavenM
             board = null;
             published = null;
             publishedContent = null;
+            publishedMessages = null;
             boardFailed = false;
             nextUpdate = 0f;
         }
@@ -137,6 +153,7 @@ namespace RavenM
 
                 board.Update();
                 Publish();
+                Announce();
             }
             catch (Exception e)
             {
@@ -176,6 +193,30 @@ namespace RavenM
 
             published = snapshot;
             publishedContent = content;
+            publishedMessages = LobbyBlobMessages.Create(MESSAGE_DATA, header, chunks);
+        }
+
+        /// <summary>
+        /// Steam doesn't tell us when lobby data gets lost, so everyone is told what they should have.
+        /// </summary>
+        private static void Announce()
+        {
+            if (published == null || Time.unscaledTime < nextAnnounce || LobbySystem.instance.GetLobbyMembers().Count < 2)
+                return;
+            nextAnnounce = Time.unscaledTime + ANNOUNCE_INTERVAL;
+            ChatManager.instance.SendLobbyChat($"{MESSAGE_VERSION}{published.Session}:{published.Version}");
+        }
+
+        private static void SendBoard(CSteamID member)
+        {
+            // All of them get the same messages.
+            if (!IsHosting || publishedMessages == null || Time.unscaledTime < nextSend)
+                return;
+            nextSend = Time.unscaledTime + SEND_INTERVAL;
+
+            Plugin.logger.LogWarning($"{member} did not get version {published.Version} of the board from the lobby data. Sending it in {publishedMessages.Count} messages.");
+            foreach (string message in publishedMessages)
+                ChatManager.instance.SendLobbyChat(message);
         }
 
         /// <summary>
@@ -241,19 +282,9 @@ namespace RavenM
             var lobby = LobbySystem.instance;
 
             string header = lobby.GetLobbyData(LOBBYDATA_BOARD_HEADER);
-            if (header != receivedHeader
-                && LobbyBlob.TryDecode(header, i => lobby.GetLobbyData(LOBBYDATA_BOARD_CHUNK + i), out string id, out string content))
-            {
+            if (header != receivedHeader && Receive(header, i => lobby.GetLobbyData(LOBBYDATA_BOARD_CHUNK + i)))
                 receivedHeader = header;
-                var snapshot = CampaignBoardSnapshot.Deserialize(content);
-                if (snapshot.Id == id)
-                {
-                    // The host left the board, so nobody is going to answer.
-                    if (Received == null || Received.Session != snapshot.Session)
-                        IsWaitingForMove = false;
-                    Received = snapshot;
-                }
-            }
+            RequestMissing();
 
             if (!IsWaitingForMove)
                 return;
@@ -270,6 +301,73 @@ namespace RavenM
             {
                 IsWaitingForMove = false;
                 MoveError = "The host did not answer.";
+            }
+        }
+
+        /// <returns>false while some of it is missing</returns>
+        private static bool Receive(string header, Func<int, string> getChunk)
+        {
+            if (!LobbyBlob.TryDecode(header, getChunk, out string id, out string content))
+                return false;
+
+            var snapshot = CampaignBoardSnapshot.Deserialize(content);
+            // The lobby data and the messages can overtake each other.
+            if (snapshot.Id != id || oldSessions.Contains(snapshot.Session)
+                || Received != null && Received.Session == snapshot.Session && Received.Version >= snapshot.Version)
+                return true;
+
+            if (Received == null || Received.Session != snapshot.Session)
+            {
+                // The host left the board, so nobody is going to answer.
+                IsWaitingForMove = false;
+                if (Received != null)
+                    oldSessions.Add(Received.Session);
+            }
+            Received = snapshot;
+            return true;
+        }
+
+        private static void RequestMissing()
+        {
+            bool isMissing = announcedSession != string.Empty && !oldSessions.Contains(announcedSession)
+                && (Received == null || Received.Session != announcedSession || Received.Version < announcedVersion)
+                && LobbySystem.instance.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
+            if (!isMissing)
+            {
+                missingSince = -1f;
+                return;
+            }
+            // It may still be on its way.
+            if (missingSince < 0f)
+                missingSince = Time.unscaledTime;
+            if (Time.unscaledTime < missingSince + REQUEST_DELAY)
+                return;
+
+            missingSince = Time.unscaledTime;
+            Plugin.logger.LogWarning($"The board is out of date: version {(Received?.Session == announcedSession ? Received.Version : 0)} instead of {announcedVersion}. Asking the host for it.");
+            ChatManager.instance.SendLobbyChat(MESSAGE_REQUEST);
+        }
+
+        private static void OnHostMessage(string message)
+        {
+            try
+            {
+                if (message.StartsWith(MESSAGE_DATA, StringComparison.Ordinal))
+                {
+                    receivedMessages.Add(message);
+                    Receive(receivedMessages.Header, receivedMessages.GetChunk);
+                    return;
+                }
+                string[] parts = message.Substring(MESSAGE_VERSION.Length).Split(':');
+                if (parts.Length == 2 && int.TryParse(parts[1], out int version))
+                {
+                    announcedSession = parts[0];
+                    announcedVersion = version;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.logger.LogError($"Cannot read the board from the host: {e}");
             }
         }
 
@@ -304,14 +402,30 @@ namespace RavenM
             Close();
             Received = null;
             receivedHeader = null;
+            receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
+            oldSessions.Clear();
+            announcedSession = string.Empty;
+            missingSince = -1f;
             IsWaitingForMove = false;
             MoveError = string.Empty;
         }
 
         /// <param name="sender">As reported by Steam, not by the message</param>
-        /// <returns>true if this was a move and not something to show in the chat</returns>
+        /// <returns>true if this was not something to show in the chat</returns>
         public static bool OnLobbyMessage(CSteamID sender, string message)
         {
+            if (message == MESSAGE_REQUEST)
+            {
+                SendBoard(sender);
+                return true;
+            }
+            if (message.StartsWith(MESSAGE_VERSION, StringComparison.Ordinal) || message.StartsWith(MESSAGE_DATA, StringComparison.Ordinal))
+            {
+                if (!LobbySystem.instance.IsLobbyOwner && sender == LobbySystem.instance.OwnerID)
+                    OnHostMessage(message);
+                return true;
+            }
+
             if (!message.StartsWith(CampaignMoveRequest.CHAT_PREFIX, StringComparison.Ordinal))
                 return false;
 
