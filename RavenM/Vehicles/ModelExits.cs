@@ -79,6 +79,40 @@ namespace RavenM.Vehicles
             }
         }
 
+        /// <summary>
+        /// Finds free spots all along both sides of a big ship, a step away from the railing.
+        /// </summary>
+        public void FindBoarding()
+        {
+            const float STEP = 2f, CLOSEST = 0.8f, DEEPEST = 1.8f;
+            if (model.BoardingHeight <= 0f)
+                return;
+            float half = model.Size.X / 2f + 1f;
+            for (float z = -model.Size.Z / 2f; z < model.Size.Z / 2f; z += STEP)
+            {
+                var near = faces.Where(f => Math.Min(f.A.Z, Math.Min(f.B.Z, f.C.Z)) < z + 1f && Math.Max(f.A.Z, Math.Max(f.B.Z, f.C.Z)) > z - 1f).ToList();
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float edge = -1f;
+                    bool isFound = false;
+                    for (float x = half; x > 1f && !isFound && (edge < 0f || x > edge - DEEPEST); x -= 0.2f)
+                    {
+                        foreach (float floor in Floors(near, side * x, z))
+                        {
+                            if (floor < model.BoardingHeight - 0.2f || floor > model.BoardingHeight + 2f)
+                                continue;
+                            edge = Math.Max(edge, x);
+                            if (x > edge - CLOSEST || !IsFree(near, side * x, floor, z))
+                                continue;
+                            model.BoardingSpots.Add(new V3(side * x, floor, z));
+                            isFound = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
         private IEnumerable<float> Floors(List<(V3 A, V3 B, V3 C)> near, float x, float z)
         {
             foreach (var face in near)

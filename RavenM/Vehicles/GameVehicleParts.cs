@@ -28,6 +28,8 @@ namespace RavenM.Vehicles
 
         /// <summary>0 if planes can't stand on it</summary>
         public float deckHeight;
+        /// <summary>Where people stand on the lowest deck after they climbed up, on both sides</summary>
+        public Vector3[] boardingSpots;
         /// <summary>Where planes stand, in the space of the ship. They look to its front.</summary>
         public Vector3[] planeSpots;
         public bool hasTakeoff;

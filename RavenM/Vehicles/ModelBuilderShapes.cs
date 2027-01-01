@@ -327,6 +327,61 @@ namespace RavenM.Vehicles
         }
 
         /// <summary>
+        /// A ladder that follows the side of a hull, from below the water up to a deck.
+        /// </summary>
+        /// <param name="spot">The skin of the hull at a step and a level</param>
+        /// <param name="top">The height of the deck</param>
+        public void HullLadder(Func<int, int, V3> spot, int steps, int levels, float side, float z, float top, int color)
+        {
+            const float DEEP = -1.4f, HALF = 0.3f, AWAY = 0.14f;
+            V3 Skin(float y)
+            {
+                V3 p = default;
+                for (int level = 0; level < levels; level++)
+                {
+                    p = HullSpot(spot, steps, level, level + 1, side, z, y);
+                    if (y <= LevelHeight(spot, steps, level + 1, z))
+                        break;
+                }
+                return p + new V3(side * AWAY, 0f, 0f);
+            }
+            var heights = new List<float> { DEEP };
+            for (int level = 0; level <= levels; level++)
+            {
+                float y = LevelHeight(spot, steps, level, z);
+                if (y > DEEP + 0.1f && y < top - 0.1f)
+                    heights.Add(y);
+            }
+            heights.Add(top);
+            foreach (float end in new[] { -HALF, HALF })
+            {
+                V3 along = new V3(0f, 0f, end);
+                for (int i = 1; i < heights.Count; i++)
+                    Bar(Skin(heights[i - 1]) + along, Skin(heights[i]) + along, 0.08f, 0.08f, color);
+                // Handles that reach over the railing
+                V3 foot = Skin(top) + along;
+                Bar(foot, foot + new V3(0f, 1.15f, 0f), 0.08f, 0.08f, color);
+                Bar(foot + new V3(0f, 1.15f, 0f), foot + new V3(-side * 0.5f, 1.15f, 0f), 0.08f, 0.08f, color);
+            }
+            for (float y = DEEP + 0.2f; y < top; y += 0.35f)
+            {
+                V3 middle = Skin(y);
+                Bar(middle - new V3(0f, 0f, HALF), middle + new V3(0f, 0f, HALF), 0.06f, 0.06f, color);
+            }
+        }
+
+        private static float LevelHeight(Func<int, int, V3> spot, int steps, int level, float z)
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                V3 p = spot(i, level), q = spot(i + 1, level);
+                if (z >= p.Z && z <= q.Z)
+                    return CityMath.Lerp(p.Y, q.Y, (z - p.Z) / (q.Z - p.Z));
+            }
+            return spot(steps, level).Y;
+        }
+
+        /// <summary>
         /// An anchor that hangs on a hull.
         /// </summary>
         /// <param name="spot">The skin of the hull at a place along it</param>
