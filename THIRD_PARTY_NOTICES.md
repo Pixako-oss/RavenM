@@ -46,5 +46,5 @@ redistributed to you under the same terms of the general Opus license dictated a
 
 ## Natural Earth
 
-The map of the Earth in the classic Conquest (`RavenM/assets/earth.jpg` and `earth.regions`) is made with Natural Earth.
+The maps of the Earth (`earth.jpg`, `earth_large.jpg`, `earth.regions` and `earth.grid` in `RavenM/assets`) are made with Natural Earth.
 Free vector and raster map data @ naturalearthdata.com. It is in the public domain.

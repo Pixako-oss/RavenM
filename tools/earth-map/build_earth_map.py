@@ -6,9 +6,11 @@ https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
     ne_10m_admin_0_countries, ne_50m_admin_1_states_provinces, ne_10m_lakes, ne_10m_rivers_lake_centerlines,
     ne_10m_geography_regions_polys, ne_10m_glaciated_areas, ne_50m_urban_areas
 
-Usage: python build_earth_map.py <folder with the .geojson files> <RavenM/assets>
+Usage: python build_earth_map.py <folder with the .geojson files> <RavenM/assets> [large]
 
 Writes earth.jpg (the picture) and earth.regions (the owner of each pixel). The projection must match EarthBoard.cs.
+With "large" it writes earth_large.jpg instead, the picture of the strategy mode. It is twice as sharp and has no regions.
+Then it also leaves earth_land.png, which says what is land, in the folder with the .geojson files for build_earth_grid.py.
 """
 import json
 import math
@@ -33,7 +35,7 @@ def mercator(latitude):
 SCALE = WIDTH / (2 * math.pi)
 HEIGHT = round((mercator(NORTH) - mercator(SOUTH)) * SCALE)
 
-# In the order of EarthBoard.cs. The lands only have to make a good board, and say nothing about real borders.
+# The cities of the Conquest, in the order of EarthBoard.cs. The lands only have to make a good board, and say nothing about real borders.
 CITIES = ["new_york", "los_angeles", "mexico_city", "sao_paulo", "buenos_aires", "london", "paris", "moscow", "istanbul", "cairo",
           "lagos", "nairobi", "cape_town", "dubai", "mumbai", "beijing", "hong_kong", "tokyo", "singapore", "sydney"]
 COUNTRIES = {
@@ -69,12 +71,14 @@ PROVINCES = {
 DRY = [(-112, 38, 9, 7, .75), (-104, 27, 6, 6, .7), (-69, -44, 5, 8, .8), (-70, -22, 4, 8, .8), (65, 45, 17, 6, .7), (57, 32, 12, 7, .8),
        (45, 6, 6, 6, .7), (133, -25, 14, 7, .8), (88, 36, 12, 6, .65), (102, 43, 12, 5, .7), (-3, 39, 5, 3, .35), (20, -25, 7, 6, .6),
        (0, 17, 25, 4, .6), (28, 15, 12, 4, .6), (-40, -9, 4, 4, .5), (45, 25, 12, 9, .8), (70, 28, 5, 5, .6), (38, 38, 8, 3, .3),
-       (43, 34, 8, 4, .6)]
+       (43, 34, 8, 4, .6), (-76.5, -12, 1.8, 5, .8), (67, 25.5, 3, 2.5, .75)]
 
 
-def main(source, target):
-    width, height = WIDTH * SAMPLES, HEIGHT * SAMPLES
-    scale = SCALE * SAMPLES
+def main(source, target, kind=None):
+    # Pixels of the picture for each one of the normal size.
+    detail = 2 if kind == "large" else 1
+    width, height = WIDTH * detail * SAMPLES, HEIGHT * detail * SAMPLES
+    scale = SCALE * detail * SAMPLES
 
     def load(name):
         with open(os.path.join(source, name + ".geojson"), encoding="utf-8") as file:
@@ -158,12 +162,18 @@ def main(source, target):
     # The smallest islands would look like lamps with a glowing coast.
     parts, _ = ndimage.label(land)
     sizes = np.bincount(parts.reshape(-1))
-    sea_distance = ndimage.distance_transform_edt(~(land & (sizes[parts] > 150))) / SAMPLES
+    large_land = land & (sizes[parts] > 150 * detail * detail)
+    if detail == 1:
+        sea_distance = ndimage.distance_transform_edt(~large_land) / SAMPLES
+    else:
+        # The left and the right edge meet.
+        rim = 150 * detail * SAMPLES
+        sea_distance = ndimage.distance_transform_edt(~np.pad(large_land, ((0, 0), (rim, rim)), mode="wrap"))[:, rim:-rim] / SAMPLES / detail
 
     random = np.random.default_rng(7)
 
     def noise(size):
-        field = ndimage.gaussian_filter(random.standard_normal((height // 4, width // 4)), size, mode="wrap")
+        field = ndimage.gaussian_filter(random.standard_normal((height // 4, width // 4)), size * detail, mode="wrap")
         field = ndimage.zoom(field / field.std(), (height / (height // 4), width / (width // 4)), order=1)
         return field[:height, :width]
 
@@ -193,12 +203,12 @@ def main(source, target):
             fill(desert, geometry, True)
     for properties, geometry in load("ne_10m_glaciated_areas"):
         fill(ice, geometry, True)
-    dry = ndimage.gaussian_filter(desert.astype(float), 9 * SAMPLES)
+    dry = ndimage.gaussian_filter(desert.astype(float), 9 * SAMPLES * detail)
     for x, y, w, h, strength in DRY:
         dry = np.maximum(dry, strength * np.exp(-((longitude - x) / w) ** 2 / 1.5 - ((latitude - y) / h) ** 2 / 1.5))
     ground = mix(ground, (190, 164, 110), dry * (0.95 + rough * 0.12))
     ground = mix(ground, (208, 184, 130), (dry - 0.7) * 1.6 * (0.6 + rough * 0.4))
-    ground = mix(ground, (222, 230, 234), ndimage.gaussian_filter(ice.astype(float), SAMPLES * 0.7) * 0.95)
+    ground = mix(ground, (222, 230, 234), ndimage.gaussian_filter(ice.astype(float), SAMPLES * detail * 0.7) * 0.95)
     ground *= (1 + rough * 0.035)[..., None]
     towns = np.zeros((height, width), bool)
     for properties, geometry in load("ne_50m_urban_areas"):
@@ -214,7 +224,7 @@ def main(source, target):
             continue
         lines = [geometry["coordinates"]] if geometry["type"] == "LineString" else geometry["coordinates"]
         for line in lines:
-            draw.line([tuple(p) for p in project(line)], fill=int(255 - rank * 24), width=3 if rank <= 3 else 2, joint="curve")
+            draw.line([tuple(p) for p in project(line)], fill=int(255 - rank * 24), width=(3 if rank <= 3 else 2) + detail - 1, joint="curve")
     ground = mix(ground, (58, 104, 134), np.array(rivers) / 255.0)
     ground = mix(ground, (48, 88, 114), lakes * 1.0)
 
@@ -232,14 +242,20 @@ def main(source, target):
 
     ground = mix(ground, (30, 34, 28), borders(province, 0) * 0.22)
     ground = mix(ground, (24, 26, 22), borders(country, 0) * 0.62)
-    ground = mix(ground, (12, 14, 16), borders(region, 1) * 0.85)
+    if detail == 1:
+        ground = mix(ground, (12, 14, 16), borders(region, 1) * 0.85)
     picture[land] = ground[land]
     coast = land & ~ndimage.binary_erosion(land, iterations=1, border_value=1)
     picture = mix(picture, (16, 24, 28), coast * 0.55)
 
-    picture = picture.reshape(HEIGHT, SAMPLES, WIDTH, SAMPLES, 3).mean(axis=(1, 3))
+    picture = picture.reshape(height // SAMPLES, SAMPLES, width // SAMPLES, SAMPLES, 3).mean(axis=(1, 3))
     Image.fromarray(np.clip(picture + 0.5, 0, 255).astype(np.uint8)).save(
-        os.path.join(target, "earth.jpg"), quality=90, subsampling=0, optimize=True)
+        os.path.join(target, "earth.jpg" if detail == 1 else "earth_large.jpg"), quality=90 if detail == 1 else 85, subsampling=0, optimize=True)
+    if detail > 1:
+        # Any land in a pixel counts, so that small islands are not lost.
+        small = land.reshape(height // SAMPLES, SAMPLES, width // SAMPLES, SAMPLES).sum(axis=(1, 3)) >= 2
+        Image.fromarray(small).save(os.path.join(source, "earth_land.png"))
+        return
 
     # The most common owner of the samples. Land wins, so that small islands are not lost.
     small = region.reshape(HEIGHT, SAMPLES, WIDTH, SAMPLES).swapaxes(1, 2).reshape(HEIGHT, WIDTH, -1)

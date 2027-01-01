@@ -15,7 +15,7 @@ namespace RavenM.Strategy
         private const int FRONT_DEPTH = 3;
         private const float FRONT_INTERVAL = 4f;
         // Divisions on the front don't move for less.
-        private const float FRONT_TOLERANCE = 0.01f;
+        private const float FRONT_TOLERANCE = 0.005f;
         private const float WRONG_GROUND = 10f;
 
         private float nextFrontUpdate;

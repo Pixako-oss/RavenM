@@ -49,7 +49,7 @@ namespace RavenM.Strategy
             /// <summary>
             /// Too large for most places of the maps, and too far from the soldiers, so its crew starts on board.
             /// </summary>
-            public bool IsLargeShip => Kind.Id == VehicleModels.DESTROYER || Kind.Id == VehicleModels.AIRCRAFT_CARRIER;
+            public bool IsLargeShip => Kind.Id == VehicleModels.DESTROYER || Kind.Id == VehicleModels.AIRCRAFT_CARRIER || Kind.Id == VehicleModels.CONVOY_SHIP;
 
             /// <summary>
             /// When the pilot of a plane or the crew of a large ship gets in, or 0 if that has happened. -1 if it can't take part.

@@ -179,57 +179,61 @@ namespace RavenM.Strategy
         /// The soldiers of both teams in a battle. Units that don't fit stay out.
         /// </summary>
         public const int MAX_BATTLE_SOLDIERS = 180;
-        public const float BATTLE_RADIUS = 0.04f;
-        private const float CONTACT = 0.012f;
+        public const float BATTLE_RADIUS = 0.016f;
+        private const float CONTACT = 0.006f;
         /// <summary>
         /// A battle this close to a city uses its map.
         /// </summary>
-        private const float CITY_BATTLE_RADIUS = 0.022f;
+        private const float CITY_BATTLE_RADIUS = 0.009f;
         private const float HARBOR_DISTANCE = 0.016f;
 
-        private const float FOOT_SPEED = 0.003f;
-        private const float DRIVE_SPEED = 0.0055f;
-        private const float SHIP_SPEED = 0.0085f;
-        private const float PLANE_SPEED = 0.02f;
+        private const float FOOT_SPEED = 0.0015f;
+        private const float DRIVE_SPEED = 0.00275f;
+        private const float SHIP_SPEED = 0.00425f;
+        private const float PLANE_SPEED = 0.01f;
         /// <summary>
         /// Planes join battles that are this close to where they are based.
         /// </summary>
-        public const float AIR_RANGE = 0.12f;
+        public const float AIR_RANGE = 0.06f;
         /// <summary>
         /// The air divisions that each team can bring to a battle.
         /// </summary>
         public const int MAX_BATTLE_WINGS = 2;
-        private const float LANDING_RADIUS = 0.03f;
+        private const float LANDING_RADIUS = 0.015f;
         private const float RETREAT_SPEED = 2f;
         private const float RETREAT_TIME = 20f;
 
-        private const float CAPTURE_RADIUS = 0.01f;
+        private const float CAPTURE_RADIUS = 0.005f;
         private const float CAPTURE_TIME = 8f;
         private const float UNREST_TIME = 30f;
 
-        private const float REPAIR_RADIUS = 0.022f;
+        private const float REPAIR_RADIUS = 0.011f;
         private const float REPAIR_SPEED = 20f; // money for each second
         private const float BUILD_SPEED = 20f;
         private const int MAX_BUILDS = 5;
-        public const int MAX_UNITS = 30;
+        public const int MAX_UNITS = 50;
         /// <summary>
         /// Land divisions that fit on a naval one.
         /// </summary>
         public const int MAX_CARGO = 2;
-        private const float BOARDING_DISTANCE = 0.014f;
+        private const float BOARDING_DISTANCE = 0.007f;
 
-        private const int START_MONEY = 600;
-        private const float MIN_START_DISTANCE = 0.08f;
+        private const int START_MONEY = 900;
+        private const float MIN_START_DISTANCE = 0.05f;
         // The part of a unit's price that it costs each minute.
         private const float UPKEEP = 0.02f;
 
-        public static readonly float[] SPEEDS = { 0f, 1f, 2f, 4f };
+        public static readonly float[] SPEEDS = { 0f, 1f, 2f, 4f, 8f };
 
         private const float MAX_STEP = 0.1f;
         private const int LOG_LENGTH = 8;
 
-        private static readonly HashSet<string> LARGE_CITIES = new HashSet<string> { "new_york", "london", "beijing", "tokyo" };
-        private static readonly HashSet<string> SMALL_CITIES = new HashSet<string> { "nairobi", "cape_town", "buenos_aires", "lagos", "sydney", "dubai" };
+        private static readonly HashSet<string> LARGE_CITIES = new HashSet<string> { "new_york", "london", "beijing", "tokyo", "shanghai", "delhi" };
+        private static readonly HashSet<string> SMALL_CITIES = new HashSet<string>
+        {
+            "nairobi", "cape_town", "buenos_aires", "lagos", "sydney", "dubai", "bogota", "lima", "santiago", "stockholm", "warsaw", "kyiv",
+            "athens", "casablanca", "kinshasa", "addis_ababa", "riyadh", "honolulu", "reykjavik", "panama_city", "kathmandu", "las_vegas", "auckland",
+        };
 
         // Where the map of the city has enough deep water on both sides.
         private static readonly HashSet<string> DESTROYER_CITIES = new HashSet<string>
@@ -290,14 +294,15 @@ namespace RavenM.Strategy
         public static StrategyState Create()
         {
             var state = new StrategyState();
-            foreach (var city in EarthBoard.Cities)
+            foreach (var city in EarthBoard.StrategyCities)
             {
                 var position = new BoardPoint(city.X, city.Y);
                 if (!Grid.TryFindNearest(position, false, 0, 0.05f, out var land))
                     throw new InvalidOperationException($"{city.Name} is not on land.");
                 // Its battle map has no water.
                 bool isInland = city.Id == "mexico_city";
-                bool isCoastal = !isInland & Grid.TryFindNearest(land, true, 0, HARBOR_DISTANCE, out var harbor);
+                // Nobody gets anywhere from a lake.
+                bool isCoastal = Grid.TryFindNearest(land, true, Grid.Ocean, HARBOR_DISTANCE, out var harbor) && !isInland;
                 state.Cities.Add(new StrategyCity
                 {
                     Id = city.Id,
@@ -305,7 +310,7 @@ namespace RavenM.Strategy
                     Position = Round(land),
                     IsCoastal = isCoastal,
                     Harbor = Round(harbor),
-                    Income = LARGE_CITIES.Contains(city.Id) ? 120 : SMALL_CITIES.Contains(city.Id) ? 70 : 90,
+                    Income = LARGE_CITIES.Contains(city.Id) ? 80 : SMALL_CITIES.Contains(city.Id) ? 45 : 60,
                 });
             }
             return state;
@@ -1269,6 +1274,7 @@ namespace RavenM.Strategy
         /// The map with a beach that fits to the place of the battle.
         /// </summary>
         public string CoastMapKey => "coast_" + GetBiomeKey(Battle.Position);
+        public string FieldMapKey => "field_" + GetBiomeKey(Battle.Position);
 
         /// <summary>
         /// The two that met, and then the closest ones until the battle is full. Each team can count on half of the room.

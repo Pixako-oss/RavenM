@@ -13,6 +13,8 @@ namespace RavenM.Vehicles
         // Only simple types, because these have to survive the copy from the prefab.
         public Vector3 halfSize;
         public bool isShip, isBig;
+        /// <summary>It brings supplies, and stays away from fights</summary>
+        public bool isSupply;
         public float boardingDistance;
         public float draft;
 
