@@ -22,7 +22,8 @@ namespace RavenM.Cities
         private byte[,] owners;
         private List<CityRoad> paved;
 
-        private const float CELL = CityMap.SIZE / (float)(CityMap.HEIGHT_POINTS - 1);
+        /// <summary>The distance between two heights of the ground</summary>
+        private readonly float spacing;
 
         private bool IsPaved(CityRoad road)
         {
@@ -37,7 +38,7 @@ namespace RavenM.Cities
         /// </summary>
         private void LowerStreets()
         {
-            const int COUNT = CityMap.HEIGHT_POINTS;
+            int COUNT = Map.HeightPoints;
             edges = new float[COUNT, COUNT];
             owners = new byte[COUNT, COUNT];
             for (int row = 0; row < COUNT; row++)
@@ -58,13 +59,13 @@ namespace RavenM.Cities
                     var a = road.Path[i];
                     var b = road.Path[i + 1];
                     float near = reach + Flat(a, b) / 2f;
-                    Range((a.X + b.X) / 2f, near, CELL, COUNT, out int west, out int east);
-                    Range((a.Z + b.Z) / 2f, near, CELL, COUNT, out int south, out int north);
+                    Range((a.X + b.X) / 2f, near, spacing, COUNT, out int west, out int east);
+                    Range((a.Z + b.Z) / 2f, near, spacing, COUNT, out int south, out int north);
                     for (int row = south; row <= north; row++)
                     {
                         for (int column = west; column <= east; column++)
                         {
-                            float distance = CityMath.DistanceToLine(column * CELL - CityMap.SIZE / 2f, row * CELL - CityMap.SIZE / 2f, a.X, a.Z, b.X, b.Z, out _) - road.Width / 2f;
+                            float distance = CityMath.DistanceToLine(column * spacing - Map.Size / 2f, row * spacing - Map.Size / 2f, a.X, a.Z, b.X, b.Z, out _) - road.Width / 2f;
                             int key = row * COUNT + column;
                             if (distance < 9f && (!own.TryGetValue(key, out float old) || distance < old))
                                 own[key] = distance;
@@ -89,7 +90,7 @@ namespace RavenM.Cities
                 for (int column = 0; column < COUNT; column++)
                 {
                     if (edges[row, column] < RISE)
-                        Map.Heights[row, column] -= Depth(edges[row, column], column * CELL - CityMap.SIZE / 2f, row * CELL - CityMap.SIZE / 2f);
+                        Map.Heights[row, column] -= Depth(edges[row, column], column * spacing - Map.Size / 2f, row * spacing - Map.Size / 2f);
                 }
             }
         }
@@ -118,24 +119,24 @@ namespace RavenM.Cities
                 return;
             int gutter = Material(CityTexture.Cobbles, 0x8B8883, 0, 1.6f), curb = Material(CityTexture.Stone, 0xBFBBB0, 0, 4f);
             var cell = new List<V3>();
-            for (int row = 0; row + 1 < CityMap.HEIGHT_POINTS; row++)
+            for (int row = 0; row + 1 < Map.HeightPoints; row++)
             {
-                for (int column = 0; column + 1 < CityMap.HEIGHT_POINTS; column++)
+                for (int column = 0; column + 1 < Map.HeightPoints; column++)
                 {
                     float a = edges[row, column], b = edges[row + 1, column], c = edges[row + 1, column + 1], d = edges[row, column + 1];
                     float lowest = Math.Min(Math.Min(a, b), Math.Min(c, d)), highest = Math.Max(Math.Max(a, b), Math.Max(c, d));
                     if (lowest > WALK)
                         continue;
                     var road = paved[owners[row, column]];
-                    float x = column * CELL - CityMap.SIZE / 2f, z = row * CELL - CityMap.SIZE / 2f;
+                    float x = column * spacing - Map.Size / 2f, z = row * spacing - Map.Size / 2f;
                     if (Map.Heights[row, column] < 0.5f)
                         continue;
                     // Y is the distance from the edge.
                     cell.Clear();
                     cell.Add(new V3(x, a, z));
-                    cell.Add(new V3(x, b, z + CELL));
-                    cell.Add(new V3(x + CELL, c, z + CELL));
-                    cell.Add(new V3(x + CELL, d, z));
+                    cell.Add(new V3(x, b, z + spacing));
+                    cell.Add(new V3(x + spacing, c, z + spacing));
+                    cell.Add(new V3(x + spacing, d, z));
 
                     if (highest <= -0.45f)
                     {
@@ -146,7 +147,7 @@ namespace RavenM.Cities
                     Sheet(Cut(Cut(cell, -0.45f, false), 0f, true), gutter, false);
                     var walk = Cut(cell, 0f, false);
                     Sheet(Cut(walk, 0.32f, true), curb, true);
-                    int ground = Map.GroundMaterials[Map.Ground[(int)((z + CELL / 2f + CityMap.SIZE / 2f) * 4f / 3f), (int)((x + CELL / 2f + CityMap.SIZE / 2f) * 4f / 3f)]];
+                    int ground = Map.GroundMaterials[Map.Ground[(int)((z + spacing / 2f + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size), (int)((x + spacing / 2f + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size)]];
                     if (ground == road.Edge || ground == road.Surface)
                         Sheet(Cut(Cut(walk, 0.32f, false), WALK, true), road.Edge, true);
 
@@ -182,19 +183,19 @@ namespace RavenM.Cities
         /// </summary>
         private void Plain(int row, int column, int surface)
         {
-            var mesh = MeshFor(surface, new V3(column * CELL - CityMap.SIZE / 2f, 0f, row * CELL - CityMap.SIZE / 2f));
+            var mesh = MeshFor(surface, new V3(column * spacing - Map.Size / 2f, 0f, row * spacing - Map.Size / 2f));
             var material = Map.Materials[surface];
             int id = Map.Meshes.IndexOf(mesh);
             int Corner(int r, int c)
             {
-                long key = ((long)id * CityMap.HEIGHT_POINTS + r) * CityMap.HEIGHT_POINTS + c;
+                long key = ((long)id * Map.HeightPoints + r) * Map.HeightPoints + c;
                 if (corners.TryGetValue(key, out int index))
                     return index;
                 index = mesh.Vertices.Count;
-                mesh.Vertices.Add(new V3(c * CELL - CityMap.SIZE / 2f, Map.Heights[r, c] + 0.04f, r * CELL - CityMap.SIZE / 2f));
+                mesh.Vertices.Add(new V3(c * spacing - Map.Size / 2f, Map.Heights[r, c] + 0.04f, r * spacing - Map.Size / 2f));
                 mesh.Normals.Add(new V3(0f, 1f, 0f));
-                mesh.UV.Add(c * CELL / material.Width);
-                mesh.UV.Add(r * CELL / material.Height);
+                mesh.UV.Add(c * spacing / material.Width);
+                mesh.UV.Add(r * spacing / material.Height);
                 corners[key] = index;
                 return index;
             }
@@ -209,7 +210,7 @@ namespace RavenM.Cities
 
         private V3 OnStreet(V3 spot, bool raised)
         {
-            float x = CityMath.Clamp(spot.X, -CityMap.SIZE / 2f, CityMap.SIZE / 2f), z = CityMath.Clamp(spot.Z, -CityMap.SIZE / 2f, CityMap.SIZE / 2f);
+            float x = CityMath.Clamp(spot.X, -Map.Size / 2f, Map.Size / 2f), z = CityMath.Clamp(spot.Z, -Map.Size / 2f, Map.Size / 2f);
             float height = Height(x, z);
             if (!raised)
                 return new V3(x, height + 0.04f, z);
@@ -247,8 +248,8 @@ namespace RavenM.Cities
                 mesh.Vertices.Add(OnStreet(spot, raised));
                 mesh.Normals.Add(new V3(0f, 1f, 0f));
                 // The same as on the ground below
-                mesh.UV.Add((spot.X + CityMap.SIZE / 2f) / material.Width);
-                mesh.UV.Add((spot.Z + CityMap.SIZE / 2f) / material.Height);
+                mesh.UV.Add((spot.X + Map.Size / 2f) / material.Width);
+                mesh.UV.Add((spot.Z + Map.Size / 2f) / material.Height);
             }
             for (int i = 1; i + 1 < shape.Count; i++)
             {
@@ -368,7 +369,7 @@ namespace RavenM.Cities
             }
         }
 
-        private static int Cell1(float value) => (int)CityMath.Clamp((value + CityMap.SIZE / 2f) / CELL, 0f, CityMap.HEIGHT_POINTS - 1);
+        private int Cell1(float value) => (int)CityMath.Clamp((value + Map.Size / 2f) / spacing, 0f, Map.HeightPoints - 1);
 
         /// <summary>
         /// A low border of stone around every lawn, wherever the ground changes from grass to paving.
@@ -401,7 +402,7 @@ namespace RavenM.Cities
 
             bool IsLawn(V3 spot)
             {
-                int row = (int)((spot.Z + CityMap.SIZE / 2f) * 4f / 3f), column = (int)((spot.X + CityMap.SIZE / 2f) * 4f / 3f);
+                int row = (int)((spot.Z + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size), column = (int)((spot.X + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size);
                 return row >= 0 && column >= 0 && row < CityMap.GROUND_POINTS && column < CityMap.GROUND_POINTS
                     && Map.Materials[Map.GroundMaterials[Map.Ground[row, column]]].Texture == CityTexture.Grass;
             }

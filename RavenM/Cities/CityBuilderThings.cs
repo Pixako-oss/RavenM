@@ -522,11 +522,12 @@ namespace RavenM.Cities
         private void Surroundings()
         {
             const float STEP = 64f;
-            float half = CityMap.SIZE / 2f;
+            float half = Map.Size / 2f;
+            int count = (int)((half + 1152f) / STEP);
             int land = distantLand, distantWater = Paint(0x3F6275);
-            for (int row = -24; row < 24; row++)
+            for (int row = -count; row < count; row++)
             {
-                for (int column = -24; column < 24; column++)
+                for (int column = -count; column < count; column++)
                 {
                     float x = column * STEP, z = row * STEP;
                     if (x >= -half && x < half && z >= -half && z < half)
@@ -552,8 +553,8 @@ namespace RavenM.Cities
                     float away = (float)Math.Sqrt(x * x + z * z);
                     if (distantStyle == null || lowest < 1.5f || away > 1250f || NoDistantHouses != null && NoDistantHouses(x + STEP / 2f, z + STEP / 2f))
                         continue;
-                    int count = away < 700f ? 4 : 2;
-                    for (int i = 0; i < count; i++)
+                    int houses = away < 700f ? 4 : 2;
+                    for (int i = 0; i < houses; i++)
                     {
                         float width = Random.Range(16f, 34f), depth = Random.Range(16f, 34f);
                         float px = x + 10f + Random.Range(0f, STEP - 20f), pz = z + 10f + Random.Range(0f, STEP - 20f);
@@ -590,15 +591,15 @@ namespace RavenM.Cities
         /// </summary>
         private void Borders()
         {
-            const float EDGE = CityMap.SIZE / 2f - 6f;
+            float edge = Map.Size / 2f - 6f;
             for (int i = 0; i < 4; i++)
             {
-                float yaw = i * 90f, x = CityMath.Sin(yaw) * EDGE, z = CityMath.Cos(yaw) * EDGE;
+                float yaw = i * 90f, x = CityMath.Sin(yaw) * edge, z = CityMath.Cos(yaw) * edge;
                 float highest = 0f;
-                for (float along = -EDGE; along <= EDGE; along += 8f)
+                for (float along = -edge; along <= edge; along += 8f)
                     highest = Math.Max(highest, Height(x + CityMath.Cos(yaw) * along, z - CityMath.Sin(yaw) * along));
                 float height = highest + 14f - CityMap.LOWEST;
-                AddBox(new CityBox { Center = new V3(x, CityMap.LOWEST + height / 2f, z), Size = new V3(EDGE * 2f, height, 4f), Yaw = yaw });
+                AddBox(new CityBox { Center = new V3(x, CityMap.LOWEST + height / 2f, z), Size = new V3(edge * 2f, height, 4f), Yaw = yaw });
             }
         }
 

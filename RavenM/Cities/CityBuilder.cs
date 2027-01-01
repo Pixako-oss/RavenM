@@ -24,15 +24,17 @@ namespace RavenM.Cities
         /// </summary>
         private Func<float, float, float> landscape = (x, z) => 4f;
 
-        private readonly byte[,] used = new byte[CityMap.SIZE, CityMap.SIZE];
+        private readonly byte[,] used;
         private readonly Dictionary<string, int> materials = new Dictionary<string, int>();
         private readonly Dictionary<int, int> palette = new Dictionary<int, int>();
         private Dictionary<long, CityMesh> meshes = new Dictionary<long, CityMesh>();
         private readonly Dictionary<int, CityMesh> solids = new Dictionary<int, CityMesh>();
 
-        public CityBuilder(string id, string name, int seed)
+        public CityBuilder(string id, string name, int seed, int size = 768, int heightPoints = 513)
         {
-            Map = new CityMap { Id = id, Name = name };
+            Map = new CityMap(size, heightPoints) { Id = id, Name = name };
+            used = new byte[size, size];
+            spacing = size / (float)(heightPoints - 1);
             Random = new CityRandom(seed);
             Map.Materials.Add(new CityMaterial { Texture = CityTexture.Palette });
         }
@@ -112,13 +114,13 @@ namespace RavenM.Cities
         public void Landscape(Func<float, float, float> height, int groundMaterial)
         {
             landscape = height;
-            float step = CityMap.SIZE / (float)(CityMap.HEIGHT_POINTS - 1);
-            for (int row = 0; row < CityMap.HEIGHT_POINTS; row++)
+            float step = Map.Size / (float)(Map.HeightPoints - 1);
+            for (int row = 0; row < Map.HeightPoints; row++)
             {
-                for (int column = 0; column < CityMap.HEIGHT_POINTS; column++)
+                for (int column = 0; column < Map.HeightPoints; column++)
                 {
                     Map.Heights[row, column] = CityMath.Clamp(
-                        height(column * step - CityMap.SIZE / 2f, row * step - CityMap.SIZE / 2f), CityMap.LOWEST, CityMap.HIGHEST);
+                        height(column * step - Map.Size / 2f, row * step - Map.Size / 2f), CityMap.LOWEST, CityMap.HIGHEST);
                 }
             }
             GroundLayer(groundMaterial);
@@ -143,12 +145,12 @@ namespace RavenM.Cities
         public void Cover(int material, Func<float, float, float, bool> where)
         {
             byte layer = GroundLayer(material);
-            float step = CityMap.SIZE / (float)CityMap.GROUND_POINTS;
+            float step = Map.Size / (float)CityMap.GROUND_POINTS;
             for (int row = 0; row < CityMap.GROUND_POINTS; row++)
             {
                 for (int column = 0; column < CityMap.GROUND_POINTS; column++)
                 {
-                    float x = (column + 0.5f) * step - CityMap.SIZE / 2f, z = (row + 0.5f) * step - CityMap.SIZE / 2f;
+                    float x = (column + 0.5f) * step - Map.Size / 2f, z = (row + 0.5f) * step - Map.Size / 2f;
                     if (where(x, z, Map.HeightAt(x, z)))
                         Map.Ground[row, column] = layer;
                 }
@@ -158,23 +160,23 @@ namespace RavenM.Cities
         private void CoverNear(float x, float z, float reach, int material, Func<float, float, bool> where)
         {
             byte layer = GroundLayer(material);
-            float step = CityMap.SIZE / (float)CityMap.GROUND_POINTS;
+            float step = Map.Size / (float)CityMap.GROUND_POINTS;
             Range(x, reach, step, CityMap.GROUND_POINTS, out int west, out int east);
             Range(z, reach, step, CityMap.GROUND_POINTS, out int south, out int north);
             for (int row = south; row <= north; row++)
             {
                 for (int column = west; column <= east; column++)
                 {
-                    if (where((column + 0.5f) * step - CityMap.SIZE / 2f, (row + 0.5f) * step - CityMap.SIZE / 2f))
+                    if (where((column + 0.5f) * step - Map.Size / 2f, (row + 0.5f) * step - Map.Size / 2f))
                         Map.Ground[row, column] = layer;
                 }
             }
         }
 
-        private static void Range(float center, float reach, float step, int count, out int from, out int to)
+        private void Range(float center, float reach, float step, int count, out int from, out int to)
         {
-            from = Math.Max(0, (int)((center - reach + CityMap.SIZE / 2f) / step) - 1);
-            to = Math.Min(count - 1, (int)((center + reach + CityMap.SIZE / 2f) / step) + 1);
+            from = Math.Max(0, (int)((center - reach + Map.Size / 2f) / step) - 1);
+            to = Math.Min(count - 1, (int)((center + reach + Map.Size / 2f) / step) + 1);
         }
 
         /// <summary>
@@ -182,15 +184,15 @@ namespace RavenM.Cities
         /// </summary>
         private void Move(float x, float z, float reach, Func<float, float, float, V3> target)
         {
-            float step = CityMap.SIZE / (float)(CityMap.HEIGHT_POINTS - 1);
-            Range(x, reach, step, CityMap.HEIGHT_POINTS, out int west, out int east);
-            Range(z, reach, step, CityMap.HEIGHT_POINTS, out int south, out int north);
+            float step = Map.Size / (float)(Map.HeightPoints - 1);
+            Range(x, reach, step, Map.HeightPoints, out int west, out int east);
+            Range(z, reach, step, Map.HeightPoints, out int south, out int north);
             for (int row = south; row <= north; row++)
             {
                 for (int column = west; column <= east; column++)
                 {
                     float height = Map.Heights[row, column];
-                    var result = target(column * step - CityMap.SIZE / 2f, row * step - CityMap.SIZE / 2f, height);
+                    var result = target(column * step - Map.Size / 2f, row * step - Map.Size / 2f, height);
                     Map.Heights[row, column] = CityMath.Clamp(
                         CityMath.Lerp(height, result.X, result.Y), CityMap.LOWEST, CityMap.HIGHEST);
                 }
@@ -298,12 +300,12 @@ namespace RavenM.Cities
 
         #region Space
 
-        private static int Cell(float value) => (int)Math.Floor(value + CityMap.SIZE / 2f);
+        private int Cell(float value) => (int)Math.Floor(value + Map.Size / 2f);
 
         /// <summary>
         /// Does something for each square meter of a turned rectangle, until it returns false.
         /// </summary>
-        private static bool EachCell(float x, float z, float width, float depth, float yaw, Func<int, int, bool> action)
+        private bool EachCell(float x, float z, float width, float depth, float yaw, Func<int, int, bool> action)
         {
             float cos = CityMath.Cos(yaw), sin = CityMath.Sin(yaw);
             float halfX = (Math.Abs(width * cos) + Math.Abs(depth * sin)) / 2f, halfZ = (Math.Abs(width * sin) + Math.Abs(depth * cos)) / 2f;
@@ -311,7 +313,7 @@ namespace RavenM.Cities
             {
                 for (int column = Cell(x - halfX); column <= Cell(x + halfX); column++)
                 {
-                    float px = column + 0.5f - CityMap.SIZE / 2f, pz = row + 0.5f - CityMap.SIZE / 2f;
+                    float px = column + 0.5f - Map.Size / 2f, pz = row + 0.5f - Map.Size / 2f;
                     if (OutsideOf(px, pz, x, z, width, depth, yaw) <= 0.5f && !action(row, column))
                         return false;
                 }
@@ -319,7 +321,7 @@ namespace RavenM.Cities
             return true;
         }
 
-        private static bool InMap(int row, int column) => row >= 0 && column >= 0 && row < CityMap.SIZE && column < CityMap.SIZE;
+        private bool InMap(int row, int column) => row >= 0 && column >= 0 && row < Map.Size && column < Map.Size;
 
         private void Mark(float x, float z, float width, float depth, float yaw, byte use)
         {
@@ -355,7 +357,7 @@ namespace RavenM.Cities
         {
             EachCell(x, z, radius * 2f, radius * 2f, 0f, (row, column) =>
             {
-                float dx = column + 0.5f - CityMap.SIZE / 2f - x, dz = row + 0.5f - CityMap.SIZE / 2f - z;
+                float dx = column + 0.5f - Map.Size / 2f - x, dz = row + 0.5f - Map.Size / 2f - z;
                 if (InMap(row, column) && dx * dx + dz * dz <= radius * radius)
                     used[row, column] |= RESERVED;
                 return true;
@@ -365,7 +367,7 @@ namespace RavenM.Cities
         public bool IsFree(float x, float z, float width, float depth, float yaw, byte uses = 255, float lowest = 0.8f)
         {
             return EachCell(x, z, width, depth, yaw, (row, column) => InMap(row, column) && (used[row, column] & uses) == 0
-                && Height(column + 0.5f - CityMap.SIZE / 2f, row + 0.5f - CityMap.SIZE / 2f) > lowest);
+                && Height(column + 0.5f - Map.Size / 2f, row + 0.5f - Map.Size / 2f) > lowest);
         }
 
         /// <summary>
@@ -500,11 +502,11 @@ namespace RavenM.Cities
 
         private V3 World(V3 p) => World(p.X, p.Y, p.Z);
 
-        private static int ChunkOf(V3 position)
+        private int ChunkOf(V3 position)
         {
-            int count = CityMap.SIZE / CityMap.CHUNK;
-            int column = (int)CityMath.Clamp((position.X + CityMap.SIZE / 2f) / CityMap.CHUNK, 0f, count - 1);
-            int row = (int)CityMath.Clamp((position.Z + CityMap.SIZE / 2f) / CityMap.CHUNK, 0f, count - 1);
+            int count = Map.Size / CityMap.CHUNK;
+            int column = (int)CityMath.Clamp((position.X + Map.Size / 2f) / CityMap.CHUNK, 0f, count - 1);
+            int row = (int)CityMath.Clamp((position.Z + Map.Size / 2f) / CityMap.CHUNK, 0f, count - 1);
             return row * count + column;
         }
 
@@ -598,13 +600,14 @@ namespace RavenM.Cities
             };
         }
 
-        private const int PART_SIZE = 48, PARTS = CityMap.SIZE / PART_SIZE;
+        private const int PART_SIZE = 48;
+        private int PartCount => (Map.Size + PART_SIZE - 1) / PART_SIZE;
 
-        private static int PartOf(V3 spot)
+        private int PartOf(V3 spot)
         {
-            int column = (int)CityMath.Clamp((spot.X + CityMap.SIZE / 2f) / PART_SIZE, 0f, PARTS - 1);
-            int row = (int)CityMath.Clamp((spot.Z + CityMap.SIZE / 2f) / PART_SIZE, 0f, PARTS - 1);
-            return row * PARTS + column;
+            int column = (int)CityMath.Clamp((spot.X + Map.Size / 2f) / PART_SIZE, 0f, PartCount - 1);
+            int row = (int)CityMath.Clamp((spot.Z + Map.Size / 2f) / PART_SIZE, 0f, PartCount - 1);
+            return row * PartCount + column;
         }
 
         /// <summary>
@@ -625,7 +628,7 @@ namespace RavenM.Cities
             {
                 // A whole house has to change at once.
                 changing = PartOf(anchor);
-                chunk = 300 + changing + ((int)detail - 1) * PARTS * PARTS;
+                chunk = 300 + changing + ((int)detail - 1) * PartCount * PartCount;
             }
             for (long part = 0; ; part++)
             {

@@ -213,8 +213,9 @@ namespace RavenM.Cities
     public class CityMap
     {
         /// <summary>The number of meters along each side of the ground. The middle is at 0, 0.</summary>
-        public const int SIZE = 768;
-        public const int HEIGHT_POINTS = 513;
+        public readonly int Size;
+        /// <summary>The number of heights along each side</summary>
+        public readonly int HeightPoints;
         public const int GROUND_POINTS = 1024;
         /// <summary>The water is always at 0.</summary>
         public const float LOWEST = -14f;
@@ -232,7 +233,7 @@ namespace RavenM.Cities
         public V3 Eye = new V3(-230f, 95f, -230f), Target = new V3(0f, 5f, 0f);
 
         /// <summary>In meters, by north and then east, from the south west corner</summary>
-        public float[,] Heights = new float[HEIGHT_POINTS, HEIGHT_POINTS];
+        public float[,] Heights;
         /// <summary>The index in `GroundMaterials`, in the same order as the heights</summary>
         public byte[,] Ground = new byte[GROUND_POINTS, GROUND_POINTS];
         public List<int> GroundMaterials = new List<int>();
@@ -259,11 +260,24 @@ namespace RavenM.Cities
         public float BoatRadius = 2.5f;
         public List<CityTurret> Turrets = new List<CityTurret>();
 
+        /// <summary>
+        /// Where people can walk, for large maps that are mostly water. Empty for the whole map.
+        /// </summary>
+        public List<CityBox> Areas = new List<CityBox>();
+
+        /// <param name="heightPoints">A power of two, and one more</param>
+        public CityMap(int size = 768, int heightPoints = 513)
+        {
+            Size = size;
+            HeightPoints = heightPoints;
+            Heights = new float[heightPoints, heightPoints];
+        }
+
         public float HeightAt(float x, float z)
         {
-            float scale = (HEIGHT_POINTS - 1) / (float)SIZE;
-            float column = CityMath.Clamp((x + SIZE / 2f) * scale, 0f, HEIGHT_POINTS - 1.001f);
-            float row = CityMath.Clamp((z + SIZE / 2f) * scale, 0f, HEIGHT_POINTS - 1.001f);
+            float scale = (HeightPoints - 1) / (float)Size;
+            float column = CityMath.Clamp((x + Size / 2f) * scale, 0f, HeightPoints - 1.001f);
+            float row = CityMath.Clamp((z + Size / 2f) * scale, 0f, HeightPoints - 1.001f);
             int c = (int)column, r = (int)row;
             float fc = column - c, fr = row - r;
             return CityMath.Lerp(

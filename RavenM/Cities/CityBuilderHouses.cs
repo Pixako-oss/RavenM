@@ -397,7 +397,7 @@ namespace RavenM.Cities
         {
             if (edges == null)
                 return 1f;
-            int row = (int)CityMath.Clamp((z + CityMap.SIZE / 2f) / CELL + 0.5f, 0f, CityMap.HEIGHT_POINTS - 1), column = (int)CityMath.Clamp((x + CityMap.SIZE / 2f) / CELL + 0.5f, 0f, CityMap.HEIGHT_POINTS - 1);
+            int row = (int)CityMath.Clamp((z + Map.Size / 2f) / spacing + 0.5f, 0f, Map.HeightPoints - 1), column = (int)CityMath.Clamp((x + Map.Size / 2f) / spacing + 0.5f, 0f, Map.HeightPoints - 1);
             return CityMath.Smooth(0.2f, 3.2f, edges[row, column]);
         }
 

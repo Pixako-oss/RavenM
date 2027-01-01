@@ -132,33 +132,33 @@ namespace RavenM.Cities
 
             // All pieces together, so that the ground follows the closest one.
             var done = new Dictionary<int, V3>();
-            float cell = CityMap.SIZE / (float)(CityMap.HEIGHT_POINTS - 1);
+            float cell = Map.Size / (float)(Map.HeightPoints - 1);
             for (int i = 0; i + 1 < path.Count; i++)
             {
                 var a = path[i];
                 var b = path[i + 1];
                 float x = (a.X + b.X) / 2f, z = (a.Z + b.Z) / 2f, near = reach + (b - a).Length / 2f;
-                Range(x, near, cell, CityMap.HEIGHT_POINTS, out int west, out int east);
-                Range(z, near, cell, CityMap.HEIGHT_POINTS, out int south, out int north);
+                Range(x, near, cell, Map.HeightPoints, out int west, out int east);
+                Range(z, near, cell, Map.HeightPoints, out int south, out int north);
                 for (int row = south; row <= north; row++)
                 {
                     for (int column = west; column <= east; column++)
                     {
-                        float distance = CityMath.DistanceToLine(column * cell - CityMap.SIZE / 2f, row * cell - CityMap.SIZE / 2f,
+                        float distance = CityMath.DistanceToLine(column * cell - Map.Size / 2f, row * cell - Map.Size / 2f,
                             a.X, a.Z, b.X, b.Z, out float along);
                         if (distance > reach)
                             continue;
-                        int key = row * CityMap.HEIGHT_POINTS + column;
+                        int key = row * Map.HeightPoints + column;
                         if (!done.TryGetValue(key, out var best) || distance < best.X)
                             done[key] = new V3(distance, CityMath.Lerp(a.Y, b.Y, along), 0f);
                     }
                 }
             }
-            for (int row = 0; row < CityMap.HEIGHT_POINTS; row++)
+            for (int row = 0; row < Map.HeightPoints; row++)
             {
-                for (int column = 0; column < CityMap.HEIGHT_POINTS; column++)
+                for (int column = 0; column < Map.HeightPoints; column++)
                 {
-                    if (!done.TryGetValue(row * CityMap.HEIGHT_POINTS + column, out var best))
+                    if (!done.TryGetValue(row * Map.HeightPoints + column, out var best))
                         continue;
                     float part = 1f - CityMath.Smooth(width / 2f + side, reach, best.X);
                     Map.Heights[row, column] = CityMath.Lerp(Map.Heights[row, column], best.Y, part);
@@ -222,7 +222,7 @@ namespace RavenM.Cities
                 {
                     V3 at = end < 0 ? Spot(0f) : Spot(1f), away = at + way * (end * 11f);
                     bridgeEnds.Add(at);
-                    int edge = Map.GroundMaterials[Map.Ground[(int)CityMath.Clamp((away.Z + CityMap.SIZE / 2f) * 4f / 3f, 0f, CityMap.GROUND_POINTS - 1), (int)CityMath.Clamp((away.X + CityMap.SIZE / 2f) * 4f / 3f, 0f, CityMap.GROUND_POINTS - 1)]];
+                    int edge = Map.GroundMaterials[Map.Ground[(int)CityMath.Clamp((away.Z + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size, 0f, CityMap.GROUND_POINTS - 1), (int)CityMath.Clamp((away.X + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size, 0f, CityMap.GROUND_POINTS - 1)]];
                     var approach = new CityRoad { Width = lane, Surface = street, Edge = edge };
                     approach.Path.Add(at + way * (end * lane / 2f));
                     approach.Path.Add(away);
