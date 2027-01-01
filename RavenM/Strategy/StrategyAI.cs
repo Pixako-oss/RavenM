@@ -67,7 +67,9 @@ namespace RavenM.Strategy
             {
                 int ships = mine.Count(x => state.DesignOf(x).IsNaval) + cities.Sum(x => state.Cities[x].Builds.Count(b => state.Designs[b.Design].IsNaval));
                 bool needsShips = cities.Any(x => state.Cities[x].IsCoastal) && ships < 1 + mine.Count / 6;
-                var choices = designs.Where(x => x.IsNaval == needsShips).ToList();
+                int wings = mine.Count(x => state.DesignOf(x).IsAir) + cities.Sum(x => state.Cities[x].Builds.Count(b => state.Designs[b.Design].IsAir));
+                bool allowsPlanes = mine.Count >= 5 && wings < 1 + mine.Count / 8;
+                var choices = designs.Where(x => x.IsNaval == needsShips && (allowsPlanes || !x.IsAir)).ToList();
                 wanted = choices[mine.Count < 4 ? 0 : random.Next(choices.Count)];
             }
 
@@ -95,6 +97,12 @@ namespace RavenM.Strategy
             if (unit.Retreat > 0f || unit.Repair > 0f || unit.Boarding != -1)
                 return;
 
+            if (design.IsAir)
+            {
+                CommandPlanes(state, unit);
+                return;
+            }
+
             // Ships wait until they have to carry someone.
             if (design.IsNaval)
             {
@@ -118,7 +126,7 @@ namespace RavenM.Strategy
             }
 
             // Someone is taking one of ours.
-            var threatened = NearestCity(state, unit, x => x.Owner == team && state.Units.Any(u => u.Team != team && !state.DesignOf(u).IsNaval && !u.IsAboard
+            var threatened = NearestCity(state, unit, x => x.Owner == team && state.Units.Any(u => u.Team != team && state.IsLand(u) && !u.IsAboard
                 && u.Retreat <= 0f && u.Position.DistanceTo(x.Position) < 0.05f));
             if (threatened != null && threatened.Position.DistanceTo(unit.Position) < 0.12f && Around(state, threatened.Position, team) < Around(state, threatened.Position, 1 - team) * 1.5f)
             {
@@ -139,6 +147,27 @@ namespace RavenM.Strategy
             }
         }
 
+        /// <summary>
+        /// Repair them, or bring them closer to the enemy.
+        /// </summary>
+        private void CommandPlanes(StrategyState state, StrategyUnit unit)
+        {
+            if (unit.IsMoving)
+                return;
+            if (state.GetStrength(unit) < state.DesignOf(unit).Price * 0.9f)
+            {
+                GoHome(state, unit);
+                return;
+            }
+            var enemies = state.Cities.Where(x => x.Owner == 1 - team).Select(x => x.Position).ToList();
+            if (enemies.Count == 0)
+                return;
+            float ToEnemy(BoardPoint position) => enemies.Min(x => x.DistanceTo(position));
+            var best = state.Cities.Where(x => x.Owner == team).OrderBy(x => ToEnemy(x.Position)).FirstOrDefault();
+            if (best != null && ToEnemy(best.Position) < ToEnemy(unit.Position) - 0.02f)
+                GoTo(state, unit, best.Position);
+        }
+
         private static bool IsTaken(StrategyState state, StrategyUnit unit, StrategyCity city)
         {
             return city.Owner == -1 && state.Units.Any(x => x != unit && x.Team == unit.Team
@@ -147,7 +176,7 @@ namespace RavenM.Strategy
 
         private static float Around(StrategyState state, BoardPoint position, int team)
         {
-            return state.Units.Where(x => x.Team == team && !x.IsAboard && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS).Sum(state.GetStrength);
+            return state.Units.Where(x => x.Team == team && !x.IsAboard && !state.DesignOf(x).IsAir && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS).Sum(state.GetStrength);
         }
 
         private static StrategyCity NearestCity(StrategyState state, StrategyUnit unit, Func<StrategyCity, bool> isAllowed)

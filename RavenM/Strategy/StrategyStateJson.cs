@@ -116,6 +116,8 @@ namespace RavenM.Strategy
                     item["goal"] = ToJson(unit.Goal.Value);
                 if (unit.Landing != null)
                     item["landing"] = ToJson(unit.Landing.Value);
+                if (unit.IsGrounded)
+                    item["grounded"] = true;
                 if (unit.Retreat > 0f)
                     item["retreat"] = ToHundredths(unit.Retreat);
                 if (unit.Repair > 0f)
@@ -201,6 +203,7 @@ namespace RavenM.Strategy
                     Boarding = Id("boarding"),
                     Goal = Point("goal"),
                     Landing = Point("landing"),
+                    IsGrounded = item["grounded"].AsBool,
                     Retreat = item["retreat"].AsInt / 100f,
                     Repair = item["repair"].AsInt / 100f,
                     RepairPrice = item["repairPrice"].AsInt,

@@ -188,6 +188,14 @@ namespace RavenM.Strategy
 
         public static JSONNode Stop(IEnumerable<int> units) => Order("stop", units);
         public static JSONNode Repair(IEnumerable<int> units) => Order("repair", units);
+        /// <param name="isAllowed">May these planes join battles on their own?</param>
+        public static JSONNode SetAirSupport(IEnumerable<int> units, bool isAllowed)
+        {
+            var order = Order("air", units);
+            order["value"] = isAllowed;
+            return order;
+        }
+
         public static JSONNode Surrender() => Order("surrender");
 
         public static JSONNode SetSpeed(float speed)
@@ -319,6 +327,27 @@ namespace RavenM.Strategy
         /// </summary>
         public static StrategyBattlefield Battlefield => Current?.battlefield != null && IsBattle(GameManager.GameParameters()) ? Current.battlefield : null;
 
+        private static CampaignBoardSnapshot countedSnapshot;
+        private static int[] countedPlanes;
+
+        /// <summary>
+        /// The planes that a team brings to the current battle.
+        /// </summary>
+        public static int CountPlanes(int team)
+        {
+            if (team < 0 || team > 1)
+                return 0;
+            if (LobbySystem.instance.IsLobbyOwner)
+                return Current?.State.CountBattlePlanes(team) ?? 0;
+            if (countedSnapshot != CampaignBoardSync.Received)
+            {
+                countedSnapshot = CampaignBoardSync.Received;
+                var state = StrategyState.FromJson(countedSnapshot.Board);
+                countedPlanes = new[] { state.CountBattlePlanes(0), state.CountBattlePlanes(1) };
+            }
+            return countedPlanes?[team] ?? 0;
+        }
+
         protected override void TakeResult()
         {
             var field = Battlefield;
@@ -349,7 +378,12 @@ namespace RavenM.Strategy
         /// <summary>
         /// Can this player call for a retreat in the match that is running?
         /// </summary>
-        public static bool CanRetreat
+        public static bool CanRetreat => IsFighting && (LobbySystem.instance.IsLobbyOwner || CampaignBoardSync.OwnTeam != -1);
+
+        /// <summary>
+        /// Is the match that is running one of our battles?
+        /// </summary>
+        public static bool IsFighting
         {
             get
             {
@@ -359,7 +393,7 @@ namespace RavenM.Strategy
                 if (lobby.IsLobbyOwner)
                     return Battlefield != null;
                 var board = CampaignBoardSync.Received;
-                return board != null && StrategyState.IsStrategy(board.Board) && CampaignBoardSync.OwnTeam != -1
+                return board != null && StrategyState.IsStrategy(board.Board)
                     && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BATTLE;
             }
         }

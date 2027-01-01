@@ -19,6 +19,7 @@ namespace RavenM.UI
         public Texture2D Get(DivisionDesign design)
         {
             string kind = design.IsNaval ? "naval"
+                : design.IsAir ? "plane"
                 : design.Vehicles.Any(x => x.Kind.EndsWith("Helicopter")) ? "air"
                 : design.Vehicles.Any(x => x.Kind == "Tank" || x.Kind == "Apc") ? "armor"
                 : design.Vehicles.Count > 0 ? "motorized" : "infantry";
@@ -78,6 +79,11 @@ namespace RavenM.UI
                     // Two blades.
                     return Math.Abs(x) < 20f && Math.Abs(y) < 1f + Math.Abs(x) * 0.4f && Math.Abs(y) > Math.Abs(x) * 0.4f - 2f
                         || Math.Abs(Math.Abs(x) - 20f) < line && Math.Abs(y) < 8f;
+                case "plane":
+                    // From above: the body, the wings and the tail.
+                    return Math.Abs(y) < 2.2f && x > -17f && x < 19f - Math.Abs(y)
+                        || Math.Abs(y) < 12f && x < 7f - Math.Abs(y) * 0.8f && x > -2f - Math.Abs(y) * 0.45f
+                        || Math.Abs(y) < 6f && x < -11f - Math.Abs(y) * 0.6f && x > -16f - Math.Abs(y) * 0.3f;
                 default:
                     // An anchor.
                     return Math.Abs(x) < line && y < 7f && y > -11f || Math.Abs(y - 4f) < line && Math.Abs(x) < 6f
