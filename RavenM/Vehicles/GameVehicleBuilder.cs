@@ -107,6 +107,20 @@ namespace RavenM.Vehicles
             donors[GunKind.Cannon] = fast.FirstOrDefault(x => IsShell(x) && x.configuration.auto) ?? fast.FirstOrDefault(x => x.configuration.auto && !(Shot(x) is TargetSeekingMissile)) ?? donors[GunKind.MachineGun];
 
             shells[GunKind.Ship] = CreateShell("RavenM Ship Shell", tank, 190f, 1.5f, 1.3f);
+            var cannon = donors[GunKind.Cannon];
+            if (cannon != null)
+            {
+                var shot = Shot(cannon).configuration;
+                var shell = CreateShell("RavenM Ship Cannon Shell", cannon, shot.speed, 1f, 1f, shot.gravityMultiplier);
+                shells[GunKind.Cannon] = shell;
+                // Some guns of the game only hurt people, which would do nothing to a boat.
+                var projectile = shell.GetComponent<Projectile>();
+                if (!IsShell(cannon))
+                {
+                    projectile.autoAssignArmorDamage = false;
+                    projectile.armorDamage = Vehicle.ArmorRating.HeavyArms;
+                }
+            }
             // Everyone knows from the name of the shell how fast it is.
             charges = Enumerable.Range(0, ArtilleryGun.CHARGES)
                 .Select(x => CreateShell($"RavenM Artillery Shell {x + 1}", tank, ArtilleryGun.SpeedOf(x), 2f, 1.5f, ArtilleryGun.GRAVITY)).ToArray();
@@ -147,11 +161,25 @@ namespace RavenM.Vehicles
         /// </summary>
         private float DamageOf(GunKind kind)
         {
-            var projectile = shells[kind] == null ? null : shells[kind].GetComponent<Projectile>();
+            return Mathf.Max(100f, HitOf(kind));
+        }
+
+        private float HitOf(GunKind kind)
+        {
+            var projectile = shells.TryGetValue(kind, out var shell) && shell != null ? shell.GetComponent<Projectile>() : null;
             if (projectile == null)
                 return 500f;
             float damage = projectile.configuration.damage + (projectile is ExplodingProjectile exploding ? exploding.explosionConfiguration.damage : 0f);
-            return Mathf.Max(100f, damage);
+            return damage;
+        }
+
+        /// <summary>
+        /// How much stronger a ship's gun has to be against small boats, so that it needs about this many hits to sink an attack boat.
+        /// </summary>
+        private float StrengthAgainstBoats(GunKind kind, float hits)
+        {
+            var boat = Donor(VehicleSpawner.VehicleSpawnType.AttackBoat);
+            return boat == null ? 1f : Mathf.Clamp(boat.maxHealth / hits / Mathf.Max(1f, HitOf(kind) * boat.GetDamageMultiplier(Vehicle.ArmorRating.HeavyArms)), 1f, 20f);
         }
 
         private static AudioSource CopySound(AudioSource source, GameObject target)
@@ -638,7 +666,8 @@ namespace RavenM.Vehicles
             var at = Child("Seat", source.IsEnclosed ? mounts[part] : parts[part], ToVector(source.Position));
             at.localRotation = Quaternion.Euler(0f, source.Yaw, 0f);
             var seat = at.gameObject.AddComponent<Seat>();
-            seat.enclosed = source.IsEnclosed;
+            // The bridge of a big ship has thick windows, or one rifle could stop the whole ship.
+            seat.enclosed = source.IsEnclosed || source.Kind == ModelSeatKind.Driver && model.Size.Z > 50f;
             seat.animation = source.IsStanding ? Seat.SitAnimation.Standing : Seat.SitAnimation.Chair;
             seat.weapons = new MountedWeapon[0];
             seat.maxOccupantBalance = 200f;
@@ -711,14 +740,14 @@ namespace RavenM.Vehicles
                     : new GunSetup { Kind = GunKind.MachineGun, Up = 50f, Down = 8f };
             }
             if (model.Id == VehicleModels.AIRCRAFT_CARRIER)
-                return new GunSetup { Kind = GunKind.Cannon, Turn = 95f, Up = 30f, Down = 20f, Speed = 90f };
+                return new GunSetup { Kind = GunKind.Cannon, Turn = 95f, Up = 30f, Down = 30f, Speed = 90f };
             if (model.Id == VehicleModels.DESTROYER && (turret == "gun_front" || turret == "gun_back"))
-                return new GunSetup { Kind = GunKind.Ship, Turn = 140f, Up = 40f, Down = 7f, Speed = 40f };
+                return new GunSetup { Kind = GunKind.Ship, Turn = 140f, Up = 40f, Down = 12f, Speed = 55f };
             if (model.Id == VehicleModels.DESTROYER && turret.StartsWith("cannon"))
-                return new GunSetup { Kind = GunKind.Cannon, Turn = 85f, Up = 35f, Down = 15f, Speed = 100f };
+                return new GunSetup { Kind = GunKind.Cannon, Turn = 100f, Up = 35f, Down = 32f, Speed = 120f };
             if (model.Id == VehicleModels.CONVOY_SHIP && turret.StartsWith("cannon"))
                 return new GunSetup { Kind = GunKind.Cannon, Turn = 110f, Up = 40f, Down = 10f, Speed = 90f };
-            return new GunSetup { Kind = GunKind.MachineGun, Turn = isShip ? 80f : 0f, Up = 45f, Down = 20f };
+            return new GunSetup { Kind = GunKind.MachineGun, Turn = isShip ? 80f : 0f, Up = 45f, Down = isShip && model.Size.Z > 50f ? 35f : 20f };
         }
 
         private static readonly FieldInfo[] weaponFields = new[] { typeof(Weapon), typeof(MountedWeapon) }
@@ -812,6 +841,7 @@ namespace RavenM.Vehicles
             }
             else if (setup.Kind == GunKind.Cannon)
             {
+                setting.projectilePrefab = shells[GunKind.Cannon];
                 setting.effectiveRange = Mathf.Max(setting.effectiveRange, 500f);
                 setting.effInfantry = setting.effInfantryGroup = Weapon.Effectiveness.Yes;
                 setting.effUnarmored = Weapon.Effectiveness.Preferred;
@@ -843,6 +873,7 @@ namespace RavenM.Vehicles
                 var gunOfShip = parts[gun].gameObject.AddComponent<ShipGun>();
                 gunOfShip.weapon = weapon;
                 gunOfShip.isBig = isBig;
+                gunOfShip.boatDamage = StrengthAgainstBoats(setup.Kind, isBig ? 2f : 12f);
             }
         }
 

@@ -396,6 +396,8 @@ namespace RavenM.Cities
 
         public void SpawnOn(int point, float x, float y, float z) => Map.Points[point].Spawns.Add(World(x, y + 0.4f, z));
 
+        public void JettyOn(float x, float y, float z, float yaw) => Map.Jetties.Add(new CityJetty { End = World(x, y, z), Yaw = turn + yaw });
+
         public void VehicleOn(CityVehicleType type, float x, float y, float z, float yaw)
         {
             V3 spot = World(x, y, z);

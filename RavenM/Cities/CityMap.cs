@@ -176,6 +176,17 @@ namespace RavenM.Cities
         public static bool IsShip(CityVehicleType type) => type == CityVehicleType.LandingCraft || type == CityVehicleType.Destroyer || type == CityVehicleType.AircraftCarrier;
     }
 
+    /// <summary>
+    /// A pontoon that boats can lie at, and from where people can walk up.
+    /// </summary>
+    public struct CityJetty
+    {
+        /// <summary>The middle of the end that is out in the water, on top</summary>
+        public V3 End;
+        /// <summary>The direction from there to the way up</summary>
+        public float Yaw;
+    }
+
     public enum CityTurretType
     {
         MachineGun,
@@ -259,6 +270,7 @@ namespace RavenM.Cities
         /// <summary>How far the paths of boats stay away from everything</summary>
         public float BoatRadius = 2.5f;
         public List<CityTurret> Turrets = new List<CityTurret>();
+        public List<CityJetty> Jetties = new List<CityJetty>();
 
         /// <summary>
         /// Where people can walk, for large maps that are mostly water. Empty for the whole map.

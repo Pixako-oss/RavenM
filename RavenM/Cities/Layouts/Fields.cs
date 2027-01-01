@@ -501,6 +501,7 @@ namespace RavenM.Cities.Layouts
             b.Box(middle, top - 0.5f, from + 2.5f, WIDE, 0.5f, 5f, steel);
             b.Beam(new V3(middle, LOW - 0.02f, from - length - 0.2f), new V3(middle, top, from + 0.1f), WIDE, 0.3f, steel, true, true);
             b.Box(x + outwards * 3f, LOW - 0.9f, from - length - pontoon / 2f + 4f, 6f, 0.9f, pontoon + 8f, planks);
+            b.JettyOn(x + outwards * 3f, LOW, from - length - pontoon, 0f);
             if (strip > 0f)
                 b.Box(x + outwards * 4.8f, LOW - 0.9f, from - length + 4f + strip / 2f, 2.4f, 0.9f, strip, planks);
             // Rail on the outside
