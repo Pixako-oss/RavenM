@@ -163,6 +163,7 @@ namespace RavenM.Cities
         {
             V3 normal = OnWall(hall, side, 0f, 0f, 1f) - OnWall(hall, side, 0f, 0f, 0f), right = OnWall(hall, side, 1f, 0f, 0f) - OnWall(hall, side, 0f, 0f, 0f), start = OnWall(hall, side, 0f, 0f, 0f);
             float half = hall.SideLength(side) / 2f - THICK, top = hall.Top - hall.Floor - 0.45f;
+            var small = new List<KeyValuePair<Side, Opening>>();
             foreach (var face in walls)
             {
                 if (!IsDark(face.Surface) || V3.Dot(face.Mesh.Normals[face.First], normal) < 0.99f)
@@ -178,8 +179,13 @@ namespace RavenM.Cities
                     high = Math.Max(high, spot.Y);
                     away = Math.Max(away, Math.Abs(V3.Dot(spot, normal) - 0.25f));
                 }
-                if (away > 0.4f || end - left < 0.5f || high - low < 0.7f || end - left > 14f || high - low > 20f)
+                if (away > 0.4f || end - left > 14f || high - low > 20f)
                     continue;
+                if (end - left < 0.5f || high - low < 0.7f)
+                {
+                    small.Add(new KeyValuePair<Side, Opening>(face, new Opening { Left = left, Right = end, Bottom = low, Top = high }));
+                    continue;
+                }
                 left = Math.Max(left, -half);
                 end = Math.Min(end, half);
                 high = Math.Min(high, top);
@@ -200,6 +206,10 @@ namespace RavenM.Cities
                         && spot.Y - box.Size.Y / 2f > low - 0.9f && spot.Y + box.Size.Y / 2f < high + 0.5f;
                 }
             }
+            // The rest of a round window would float in the hole that its larger parts made.
+            foreach (var part in small)
+                if (hall.Openings[side].Any(x => x.Left < part.Value.Left + 0.15f && x.Right > part.Value.Right - 0.15f && x.Bottom < part.Value.Bottom + 0.15f && x.Top > part.Value.Top - 0.15f))
+                    gone.Add(part.Key);
         }
 
         private bool IsDark(int surface)

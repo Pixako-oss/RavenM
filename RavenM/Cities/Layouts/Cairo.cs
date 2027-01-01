@@ -375,7 +375,7 @@ namespace RavenM.Cities.Layouts
             b.Landmark(x + 4f, z + 26f, 0f, 14f, 14f, () => b.Round(0f, -1f, 0f, 18, roman, true, 6.4f, 0f, 6.2f, 8f, 5.4f, 8f, 5.4f, 3f));
         }
 
-        private static void Camel(CityBuilder b, float x, float z, float yaw)
+        internal static void Camel(CityBuilder b, float x, float z, float yaw)
         {
             b.OnGround(x, z, yaw, () =>
             {

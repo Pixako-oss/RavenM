@@ -179,7 +179,7 @@ namespace RavenM.Cities.Layouts
             Station(b, white);
             Entel(b, white);
             Phone(b);
-            b.DomeHall(28f, 30f, 180f, 44f, 26f, 12f, 8f, b.Haussmann(0xE3D9C2), b.Stone(0xD9CCB0), b.Glass(0x8FB0B8, 0x5A6A64));
+            b.DomeHall(28f, 30f, 180f, 44f, 26f, 12f, 8f, b.Plaster(0xE3D9C2), b.Stone(0xD9CCB0), b.Glass(0x8FB0B8, 0x5A6A64));
             Bowl(b, FIELD_X, FIELD_Z, 0f, 100f, 78f, 14f, b.Paint(0xC9303A), white, b.Concrete(0xC9C2B4), white, b.Grass(0x5FA048, 0x4F8C3C), 9f);
             Goals(b, FIELD_X, FIELD_Z, 0f, 48f);
             b.Market(-48f, 224f, 0f, 2, 4, 0xC9303A, 0xF0EBDF, 0xE9B93A, 0x3E7FC4);

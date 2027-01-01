@@ -135,7 +135,7 @@ namespace RavenM.Cities.Layouts
             Andrew(b, white, gold);
             Gate(b, gold);
             Arch(b, steel);
-            b.DomeHall(-226f, -62f, 270f, 40f, 36f, 15f, 12f, b.Haussmann(0xE3CDA0), b.Stone(0xD9C9A4), b.Corrugated(0x6A8A7A));
+            b.DomeHall(-226f, -62f, 270f, 40f, 36f, 15f, 12f, b.Plaster(0xE3CDA0), b.Stone(0xD9C9A4), b.Corrugated(0x6A8A7A));
             University(b);
             Palace(b, white);
             Lavra(b, white, gold);

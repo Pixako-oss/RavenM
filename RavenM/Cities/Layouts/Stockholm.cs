@@ -194,7 +194,7 @@ namespace RavenM.Cities.Layouts
             Nordic(b, copper);
             Vasa(b, copper);
             Fair(b, white, gold);
-            b.DomeHall(26f, 130f, 180f, 42f, 26f, 15f, 0f, b.Haussmann(0xDCCFB2), b.Stone(0xC9BC9E), copper);
+            b.DomeHall(26f, 130f, 180f, 42f, 26f, 15f, 0f, b.Plaster(0xDCCFB2), b.Stone(0xC9BC9E), copper);
             b.Landmark(-92f, 138f, 180f, 46f, 26f, () =>
             {
                 int wall = b.Windows(0xD9A25A, 0x4A5A60);
