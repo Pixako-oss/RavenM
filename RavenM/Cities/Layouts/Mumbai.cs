@@ -405,7 +405,7 @@ namespace RavenM.Cities.Layouts
             });
         }
 
-        private static void Rickshaw(CityBuilder b, float x, float z, float yaw)
+        internal static void Rickshaw(CityBuilder b, float x, float z, float yaw)
         {
             if (!b.IsClear(x, z, 1.8f, 3f, yaw))
                 return;
