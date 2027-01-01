@@ -58,6 +58,8 @@ namespace RavenM.Cities
         public CityTree[] Plants = { CityTree.Bush };
         /// <summary>How many of these there are on 100 square meters</summary>
         public float Planted = 0.12f;
+        /// <summary>Makes the grass higher in some places, such as on fields. 1 for the usual height</summary>
+        public Func<float, float, float> Grown;
     }
 
     /// <summary>
@@ -66,6 +68,11 @@ namespace RavenM.Cities
     public partial class CityBuilder
     {
         private readonly Dictionary<CityTree, CityTree[]> flora = new Dictionary<CityTree, CityTree[]>();
+
+        /// <summary>
+        /// How many leaves stick out of the trees. Lower for maps with large woods.
+        /// </summary>
+        public float Lushness = 1f;
 
         public CityMeadow Meadow = new CityMeadow();
 
@@ -128,6 +135,31 @@ namespace RavenM.Cities
             });
             if (trunk > 0f || kind == CityTree.Bush)
                 Mark(x, z, 1.4f, 1.4f, 0f, PROP);
+        }
+
+        /// <summary>
+        /// A large stone to hide behind.
+        /// </summary>
+        public void Boulder(float x, float z, float size, int surface)
+        {
+            OnGround(x, z, Random.Range(0f, 360f), () =>
+            {
+                float wide = size * Random.Range(0.85f, 1.2f), high = size * Random.Range(0.6f, 0.95f);
+                Solid(0f, -0.4f, 0f, wide * 1.5f, high * 1.25f, wide * 1.5f);
+                int seed = Random.Range(0, int.MaxValue);
+                var usual = Random;
+                foreach (var when in new[] { CityDetail.Near, CityDetail.Far })
+                {
+                    Random = new CityRandom(seed);
+                    Only(when, () =>
+                    {
+                        Crown(0f, high * 0.25f, 0f, wide, high * 0.8f, surface, 0, 0f, 0.3f);
+                        Crown(wide * 0.6f, 0f, wide * 0.3f, wide * 0.6f, high * 0.55f, surface, 0, 0f, 0.3f);
+                    });
+                }
+                Random = usual;
+            });
+            Mark(x, z, size * 2f, size * 2f, 0f, PROP);
         }
 
         private static bool IsSmall(CityTree kind) => kind == CityTree.Banana || kind == CityTree.Fern || kind == CityTree.Agave;
@@ -505,7 +537,7 @@ namespace RavenM.Cities
             for (int i = 0; i < parts; i++)
                 Limb(At(i / (float)parts), At((i + 1f) / parts), CityMath.Lerp(0.25f, 0.15f, i / (float)parts) * s, CityMath.Lerp(0.22f, 0.14f, i / (float)parts) * s, bark);
             V3 top = At(1f);
-            Feathers(top, IsSimple ? 8 : 15, 3.3f * s, 0.95f * s, 0.85f * s, 0.62f * s, green, light);
+            Feathers(top, IsSimple ? 6 : Lushness < 1f ? 12 : 15, 3.3f * s, 0.95f * s, 0.85f * s, 0.62f * s, green, light);
             if (IsSimple)
                 return;
             for (int i = 0; i < 5; i++)
@@ -558,7 +590,7 @@ namespace RavenM.Cities
         /// </summary>
         private void Feathers(V3 top, int count, float length, float rise, float fall, float wide, int dark, int light)
         {
-            int parts = IsSimple ? 2 : 9;
+            int parts = IsSimple ? 2 : Lushness < 1f ? 6 : 9;
             for (int i = 0; i < count; i++)
             {
                 // Young leaves are in the middle and stand upright.
@@ -629,6 +661,13 @@ namespace RavenM.Cities
 
         private void Soft(int surface, V3 a, V3 b, V3 c, V3 d, V3 na, V3 nb, V3 nc, V3 nd)
         {
+            if (stage == Stage.Plan)
+                return;
+            if (b.X == c.X && b.Y == c.Y && b.Z == c.Z)
+            {
+                Triangle(surface, a, b, d, na, nb, nd);
+                return;
+            }
             var mesh = Face(surface, a, b, c, d, false);
             if (mesh == null)
                 return;
@@ -637,6 +676,41 @@ namespace RavenM.Cities
             mesh.Normals[first + 1] = nb;
             mesh.Normals[first + 2] = nc;
             mesh.Normals[first + 3] = nd;
+        }
+
+        private void Triangle(int surface, V3 a, V3 b, V3 c, V3 na, V3 nb, V3 nc)
+        {
+            var mesh = MeshFor(surface, (a + b + c) * (1f / 3f));
+            int first = mesh.Vertices.Count;
+            mesh.Vertices.Add(a);
+            mesh.Vertices.Add(b);
+            mesh.Vertices.Add(c);
+            mesh.Normals.Add(na);
+            mesh.Normals.Add(nb);
+            mesh.Normals.Add(nc);
+            for (int i = 0; i < 3; i++)
+                mesh.Triangles.Add(first + i);
+            float u0, v0, u1, v1, u2, v2;
+            if (surface >= PALETTE_OFFSET)
+            {
+                int cell = surface - PALETTE_OFFSET;
+                u0 = u1 = u2 = (cell % CityTextures.PALETTE_CELLS + 0.5f) / CityTextures.PALETTE_CELLS;
+                v0 = v1 = v2 = (cell / CityTextures.PALETTE_CELLS + 0.5f) / CityTextures.PALETTE_CELLS;
+            }
+            else
+            {
+                var material = Map.Materials[surface];
+                u0 = v0 = v2 = 0f;
+                u2 = (c - a).Length / material.Width;
+                u1 = u2 / 2f;
+                v1 = (b - (a + c) * 0.5f).Length / material.Height;
+            }
+            mesh.UV.Add(u0);
+            mesh.UV.Add(v0);
+            mesh.UV.Add(u1);
+            mesh.UV.Add(v1);
+            mesh.UV.Add(u2);
+            mesh.UV.Add(v2);
         }
 
         private void Both(int surface, V3 a, V3 b, V3 c, V3 d, V3 normal)
@@ -680,9 +754,9 @@ namespace RavenM.Cities
         /// <summary>
         /// A cloud of leaves: a soft shape with many small pieces that stick out of it.
         /// </summary>
-        private void Crown(float x, float y, float z, float wide, float high, int surface, int tufts, float tuft)
+        private void Crown(float x, float y, float z, float wide, float high, int surface, int tufts, float tuft, float uneven = 0f)
         {
-            int sides = IsSimple ? 5 : tufts == 0 ? 6 : 7;
+            int sides = IsSimple ? 5 : tufts == 0 || Lushness < 1f ? 6 : 7;
             const int RINGS = 4;
             var shape = new CityRandom(Random.Range(0, int.MaxValue));
             V3 center = World(x, y, z);
@@ -694,7 +768,7 @@ namespace RavenM.Cities
             {
                 for (int i = 0; i < sides; i++)
                 {
-                    float angle = start + 360f * (i + ring * 0.5f) / sides, rough = tufts == 0 ? 1f : shape.Range(0.88f, 1.1f);
+                    float angle = start + 360f * (i + ring * 0.5f) / sides, rough = uneven > 0f ? shape.Range(1f - uneven, 1f + uneven * 0.5f) : tufts == 0 ? 1f : shape.Range(0.88f, 1.1f);
                     var at = new V3(CityMath.Cos(angle) * widths[ring] * rough, heights[ring], CityMath.Sin(angle) * widths[ring] * rough);
                     spots[ring, i] = center + new V3(at.X * wide, at.Y * high, at.Z * wide);
                     lights[ring, i] = Light(at);
@@ -716,6 +790,10 @@ namespace RavenM.Cities
             }
             if (IsSimple)
                 return;
+            var usual = detail;
+            // Only the soft shape can be seen from further away.
+            detail = CityDetail.Close;
+            tufts = (int)(tufts * Lushness);
             for (int i = 0; i < tufts; i++)
             {
                 // Evenly all around, apart from the very bottom
@@ -731,6 +809,7 @@ namespace RavenM.Cities
                 V3 light = Light(way);
                 Soft(surface, middle - length * (size * 0.5f), middle - across * (size * 0.34f), middle + length * (size * 0.55f), middle + across * (size * 0.34f), light);
             }
+            detail = usual;
 
             // The sky lights the top, and the bottom is darker.
             V3 Light(V3 way) => (new V3(way.X, way.Y + 0.15f, way.Z)).Normalized;
@@ -791,6 +870,8 @@ namespace RavenM.Cities
                             if (!IsGreen(px, pz))
                                 continue;
                             int color = blades[LayerAt(px, pz)][shade];
+                            if (meadow.Grown != null)
+                                high *= meadow.Grown(px, pz);
                             V3 foot = new V3(px, Height(px, pz) - 0.03f, pz), up = new V3(0f, 1f, 0f);
                             for (int blade = 0; blade < most; blade++)
                             {

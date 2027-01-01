@@ -53,6 +53,16 @@ namespace RavenM.Cities
             Add("cape_town", "Cape Town", CapeTown.Build, true, false),
             Add("mumbai", "Mumbai", Mumbai.Build, true, false, MapMetaData.MapBiome.Jungle),
             Add("singapore", "Singapore", Singapore.Build, true, true, MapMetaData.MapBiome.Jungle),
+            // For the battles of the strategy mode that aren't in a city
+            Add("sea_islands", "Island Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
+            Add("field_desert", "Desert", FieldDesert.Build, false, true, MapMetaData.MapBiome.Desert),
+            Add("field_temperate", "Countryside", FieldTemperate.Build, false, true),
+            Add("field_snow", "Snowfield", FieldSnow.Build, false, true, MapMetaData.MapBiome.Snow),
+            Add("coast_jungle", "Jungle Coast", CoastJungle.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("coast_desert", "Desert Coast", CoastDesert.Build, true, true, MapMetaData.MapBiome.Desert),
+            Add("coast_temperate", "Green Coast", CoastTemperate.Build, true, true),
+            Add("coast_snow", "Frozen Coast", CoastSnow.Build, true, true, MapMetaData.MapBiome.Snow),
         };
 
         private static City Add(string id, string name, Func<CityMap> build, bool boats, bool aircraft, MapMetaData.MapBiome biome = MapMetaData.MapBiome.Grass)
@@ -90,7 +100,9 @@ namespace RavenM.Cities
                 data.hasNavalVehicles = city.HasBoats;
                 data.hasAirVehicles = city.HasAircraft;
                 data.mapBiome = city.Biome;
-                data.mapDecorator = MapMetaData.MapDecorator.City;
+                data.mapDecorator = city.Id.StartsWith("field_") || city.Id.StartsWith("coast_") || city.Id.StartsWith("sea_")
+                    ? MapMetaData.MapDecorator.Settlement
+                    : MapMetaData.MapDecorator.City;
                 entry.metaData = data;
 
                 GameManager.instance.builtInMaps[entry.sceneName.ToLowerInvariant()] = entry;
