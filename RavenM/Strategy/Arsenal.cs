@@ -47,6 +47,11 @@ namespace RavenM.Strategy
         /// How many planes can be based on it.
         /// </summary>
         public int PlaneRoom;
+
+        /// <summary>
+        /// Carries troops and supplies over the sea.
+        /// </summary>
+        public bool IsConvoy;
         public int Price;
     }
 
@@ -96,6 +101,7 @@ namespace RavenM.Strategy
             new VehicleKind { Id = "Rhib", Name = "Speedboat", IsNaval = true, Price = 60 },
             new VehicleKind { Id = "AttackBoat", Name = "Attack boat", IsNaval = true, Price = 170 },
             new VehicleKind { Id = "landing_craft", Name = "Landing craft", IsNaval = true, Price = 110 },
+            new VehicleKind { Id = "convoy_ship", Name = "Convoy ship", IsNaval = true, IsConvoy = true, Price = 60 },
             new VehicleKind { Id = "destroyer", Name = "Destroyer", IsNaval = true, Price = 550 },
             new VehicleKind { Id = "aircraft_carrier", Name = "Aircraft carrier", IsNaval = true, PlaneRoom = 4, Price = 900 },
             new VehicleKind { Id = "AttackPlane", Name = "Fighter", IsAir = true, Price = 300 },

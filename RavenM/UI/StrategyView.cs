@@ -48,8 +48,9 @@ namespace RavenM.UI
         public Action<int, DivisionDesign> Build;
         public Action<List<int>, BoardPoint, int> Move;
         public Action<List<int>, List<BoardPoint>> MoveToLine;
-        public Action<List<int>> Stop, Repair, HoldFront;
-        public Action<List<int>, bool> SetAirSupport;
+        public Action<List<int>> Stop, Repair, HoldFront, Conquer, GuardConvoys;
+        public Action<int, string> Rename;
+        public Action<List<int>, bool> SetAirSupport, SetAutomatic;
 
         /// <summary>
         /// Keep a design, in place of the one with the second name. Returns why it is not possible, or null.
@@ -112,6 +113,10 @@ namespace RavenM.UI
         private bool confirmSurrender;
         private Vector2 designScroll;
 
+        // The division that gets a new name, or -1.
+        private int renamed = -1;
+        private string newName = string.Empty;
+
         // The map: what is in the middle, and how much larger it is than the whole Earth.
         private float zoom = 1f;
         private Vector2 center = new Vector2(EarthBoard.WIDTH / 2f, 0.5f);
@@ -138,6 +143,7 @@ namespace RavenM.UI
             selected.Clear();
             selectedCity = -1;
             confirmLeave = confirmSurrender = false;
+            renamed = -1;
             heldButton = -1;
             isDrawingLine = false;
             line.Clear();
@@ -177,6 +183,8 @@ namespace RavenM.UI
             }
 
             var state = model.State;
+            if (selected.Count != 1 || !selected.Contains(renamed))
+                renamed = -1;
             selected.RemoveWhere(x => state?.GetUnit(x) == null || state.GetUnit(x).Team != model.Team);
 
             // Leaves some space below for the chat.
@@ -261,6 +269,8 @@ namespace RavenM.UI
                         DrawRoutes(model);
                         DrawAirRange(state);
                     }
+                    foreach (var spot in StrategyState.Spots)
+                        DrawSpot(state, spot);
                     ChooseNames(model);
                     for (int i = 0; i < state.Cities.Count; i++)
                         DrawCity(model, i);
@@ -447,6 +457,33 @@ namespace RavenM.UI
             }
         }
 
+        /// <summary>
+        /// Above the city if there is one in the same place.
+        /// </summary>
+        private Rect SpotArea(StrategyState state, StrategySpot spot)
+        {
+            var place = ToScreen(spot.Position);
+            bool isAtCity = state.Cities.Any(x => Vector2.Distance(ToScreen(x.Position), place) < 20f);
+            return new Rect(place.x - 10f, place.y - (isAtCity ? 32f : 10f), 20f, 20f);
+        }
+
+        private void DrawSpot(StrategyState state, StrategySpot spot)
+        {
+            var area = SpotArea(state, spot);
+            if (!Expand(map, 30f).Overlaps(area))
+                return;
+            int owner = state.IsStarted ? state.OwnerOf(spot) : -1;
+            MenuGui.Fill(Expand(area, 1f), new Color(0f, 0f, 0f, 0.9f));
+            MenuGui.Fill(area, owner == -1 ? new Color(0.3f, 0.3f, 0.28f) : COUNTERS[owner]);
+            Icons.Draw(Expand(area, -2f), spot.IsStrait ? "strait" : "oil", spot.IsStrait ? Color.white : MenuGui.YELLOW);
+        }
+
+        private static string Describe(StrategyModel model, StrategySpot spot)
+        {
+            int owner = model.State.IsStarted ? model.State.OwnerOf(spot) : -1;
+            return $"{spot.Name}: " + (owner == -1 ? "nobody controls it" : owner == model.Team ? "yours" : $"controlled by {model.Players[owner]}");
+        }
+
         private static void Shadowed(Rect area, string text, int size, TextAnchor anchor = TextAnchor.UpperCenter)
         {
             MenuGui.Label(new Rect(area.x + 1.5f, area.y + 1.5f, area.width, area.height), text, size, new Color(0f, 0f, 0f, 0.9f), anchor);
@@ -486,6 +523,8 @@ namespace RavenM.UI
                 Badge(new Rect(area.xMax - 6f, area.y - 12f, 20f, 18f), stack.Units.Count.ToString(), Color.black);
             if (cargo > 0)
                 Badge(new Rect(area.x - 12f, area.y - 10f, 26f, 18f), "+" + cargo, new Color(0.45f, 0.35f, 0.05f));
+            if (stack.Units.Any(x => x.Supply < 1f && state.IsCutOff(x)))
+                Badge(new Rect(area.xMax - 4f, area.yMax - 12f, 16f, 18f), "!", new Color(0.75f, 0.3f, 0.02f));
         }
 
         private static void Badge(Rect area, string text, Color color)
@@ -523,8 +562,8 @@ namespace RavenM.UI
         {
             var design = state.DesignOf(unit);
             if (design.IsAir)
-                return $"{design.Name}: {unit.VehicleCount}/{design.VehicleCount} planes, {Count(unit.SoldierCount, "pilot", "pilots")}";
-            string text = $"{design.Name}: {unit.SoldierCount}/{design.SoldierCount} soldiers";
+                return $"{state.NameOf(unit)}: {unit.VehicleCount}/{design.VehicleCount} planes, {Count(unit.SoldierCount, "pilot", "pilots")}";
+            string text = $"{state.NameOf(unit)}: {unit.SoldierCount}/{design.SoldierCount} soldiers";
             if (design.VehicleCount > 0)
                 text += $", {unit.VehicleCount}/{design.VehicleCount} {(design.IsNaval ? "ships" : "vehicles")}";
             return text;
@@ -536,11 +575,21 @@ namespace RavenM.UI
                 return;
             var mouse = MousePosition;
             var stack = stacks.LastOrDefault(x => x.Area.Contains(mouse));
-            if (stack == null)
-                return;
-            var lines = stack.Units.Take(8).Select(x => Describe(model.State, x)).ToList();
-            if (stack.Units.Count > lines.Count)
-                lines.Add($"and {stack.Units.Count - lines.Count} more");
+            var lines = new List<string>();
+            if (stack != null)
+            {
+                lines.AddRange(stack.Units.Take(8).Select(x => Describe(model.State, x) + (x.Supply < 1f && model.State.IsCutOff(x) ? ", cut off" : string.Empty)));
+                if (stack.Units.Count > lines.Count)
+                    lines.Add($"and {stack.Units.Count - lines.Count} more");
+            }
+            else
+            {
+                var spot = StrategyState.Spots.FirstOrDefault(x => SpotArea(model.State, x).Contains(mouse));
+                if (spot == null)
+                    return;
+                lines.Add(Describe(model, spot));
+                lines.Add(spot.IsStrait ? "Ships of the other side can't pass." : $"Land vehicles and planes cost {StrategyState.OIL_DISCOUNT * 100f:0}% less.");
+            }
             var area = new Rect(Mathf.Min(mouse.x + 18f, map.xMax - 430f), Mathf.Min(mouse.y + 18f, map.yMax - lines.Count * 24f - 12f), 430f, lines.Count * 24f + 12f);
             MenuGui.Fill(area, new Color(0f, 0f, 0f, 0.88f));
             for (int i = 0; i < lines.Count; i++)
@@ -571,7 +620,7 @@ namespace RavenM.UI
             }
             isDrawingLine &= model.CanCommand && selected.Count > 0;
 
-            if (model.CanUseKeys && current.type == EventType.KeyDown && current.keyCode == KeyCode.Space && model.CanCommand)
+            if (model.CanUseKeys && renamed == -1 && current.type == EventType.KeyDown && current.keyCode == KeyCode.Space && model.CanCommand)
             {
                 model.SetSpeed(model.State.Speed > 0f ? 0f : 1f);
                 current.Use();
@@ -699,7 +748,8 @@ namespace RavenM.UI
             {
                 // Troops that click on their ships want to go on board.
                 var ships = stacks.LastOrDefault(x => x.Units[0].Team == model.Team && x.Area.Contains(mouse));
-                var ship = ships?.Units.Where(x => state.DesignOf(x).IsNaval && !selected.Contains(x.Id)).OrderBy(x => selected.Any(id => state.DesignOf(state.GetUnit(id)).IsAir) ? -state.GetPlaneRoom(x) : 0)
+                bool needsConvoy = selected.Any(id => !state.DesignOf(state.GetUnit(id)).IsAir);
+                var ship = ships?.Units.Where(x => state.DesignOf(x).IsNaval && !selected.Contains(x.Id)).OrderBy(x => needsConvoy && !state.IsConvoy(x) ? 1 : 0).ThenBy(x => selected.Any(id => state.DesignOf(state.GetUnit(id)).IsAir) ? -state.GetPlaneRoom(x) : 0)
                     .ThenBy(x => state.CargoOf(x).Count()).FirstOrDefault();
                 if (ship != null)
                     target = ship.Id;
@@ -786,7 +836,13 @@ namespace RavenM.UI
                 float income = state.GetIncome(model.Team);
                 MenuGui.Label(new Rect(x, y, width, 40f), $"${(int)state.Money[model.Team]}", 30, MenuGui.YELLOW);
                 MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.Abs(Mathf.RoundToInt(income))} each minute", 18, MenuGui.DIM);
-                y += 46f;
+                y += 42f;
+                int convoys = state.CountConvoys(model.Team), needed = state.CountNeededConvoys(model.Team);
+                MenuGui.Label(new Rect(x, y, 200f, 26f), $"Convoys: {convoys}/{needed} needed", 18, convoys < needed ? MenuGui.YELLOW : MenuGui.DIM);
+                int oil = state.CountOil(model.Team);
+                if (oil > 0)
+                    MenuGui.Label(new Rect(x + 200f, y, width - 200f, 26f), $"Oil: {oil}, vehicles -{state.GetOilDiscount(model.Team) * 100f:0}%", 18, MenuGui.DIM);
+                y += 32f;
             }
             if (model.Error != string.Empty)
                 Text(x, ref y, width, model.Error, 19, MenuGui.YELLOW);
@@ -841,7 +897,7 @@ namespace RavenM.UI
                 return;
             }
             Text(x, ref y, width, "Choose your first city", 28, MenuGui.TEXT);
-            Text(x, ref y, width, "Click a city on the map. The other side only sees it once both have chosen. You start with two infantry divisions, and with boats if the city is at the sea.", 19, MenuGui.DIM);
+            Text(x, ref y, width, "Click a city on the map. The other side only sees it once both have chosen. You start with two infantry divisions, and with boats and a convoy if the city is at the sea.", 19, MenuGui.DIM);
             var city = state.GetCity(selectedCity);
             if (city != null)
             {
@@ -859,9 +915,9 @@ namespace RavenM.UI
         private void DrawHelp(StrategyModel model, float x, ref float y, float width, float bottom)
         {
             string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
-                : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map, all the way around the Earth\nMouse wheel: zoom\nSpace: pause\n\n"
-                + (model.FogTeam != -1 ? "You only see enemies close to your cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
-                + "Divisions take the land that they move through. Cities give you money. Hold one for a few seconds to take it.\n\nTo cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
+                : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
+                + (model.FogTeam != -1 ? "You only see enemies close to your land, cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
+                + "Cities give you money. Hold one for a few seconds to take it. Divisions take the land that they move through, and are slower on enemy land.\n\nDivisions get supplies over your land from your cities. Cut off, they fight with fewer soldiers, and later lose some.\n\nConvoys carry troops over the sea and supply them there, all on their own. Warships can guard them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);
             var log = model.State.Log;
             // As many of the latest events as there is space for.
@@ -872,11 +928,44 @@ namespace RavenM.UI
             }
         }
 
+        private void DrawName(StrategyModel model, List<StrategyUnit> units, float x, ref float y, float width)
+        {
+            if (units.Count != 1 || !model.CanCommand)
+            {
+                Text(x, ref y, width, units.Count == 1 ? model.State.NameOf(units[0]) : $"{units.Count} divisions", 26, MenuGui.TEXT);
+                return;
+            }
+
+            var unit = units[0];
+            var button = new Rect(x + width - 100f, y, 100f, 40f);
+            if (renamed != unit.Id)
+            {
+                MenuGui.Label(new Rect(x, y, width - 106f, 40f), model.State.NameOf(unit), 24, MenuGui.TEXT);
+                if (MenuGui.Button(button, "RENAME", 17))
+                {
+                    renamed = unit.Id;
+                    newName = model.State.NameOf(unit);
+                }
+            }
+            else
+            {
+                // The text field takes the key away.
+                bool isDone = Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter);
+                newName = MenuGui.TextField(new Rect(x, y, width - 106f, 40f), newName, DivisionDesign.MAX_NAME, model.State.DesignOf(unit).Name, "RavenM.UnitName");
+                if (MenuGui.Button(button, "SAVE", 17, true, START_BUTTON) || isDone)
+                {
+                    model.Rename(unit.Id, newName == model.State.DesignOf(unit).Name ? string.Empty : newName);
+                    renamed = -1;
+                }
+            }
+            y += 50f;
+        }
+
         private void DrawUnits(StrategyModel model, float x, ref float y, float width, float bottom)
         {
             var state = model.State;
             var units = selected.Select(state.GetUnit).OrderBy(u => u.Id).ToList();
-            Text(x, ref y, width, units.Count == 1 ? state.DesignOf(units[0]).Name : $"{units.Count} divisions", 26, MenuGui.TEXT);
+            DrawName(model, units, x, ref y, width);
 
             int price = units.Sum(state.GetRepairPrice);
             float half = (width - 6f) / 2f;
@@ -886,7 +975,7 @@ namespace RavenM.UI
                 if (MenuGui.Button(new Rect(x, y, half, 46f), joins ? "JOIN BATTLES: YES" : "JOIN BATTLES: NO", 18, model.CanCommand))
                     model.SetAirSupport(units.Select(u => u.Id).ToList(), !joins);
             }
-            else if (MenuGui.Button(new Rect(x, y, half, 46f), "STOP", 20, model.CanCommand && units.Any(u => u.IsMoving)))
+            else if (MenuGui.Button(new Rect(x, y, half, 46f), "STOP", 20, model.CanCommand && units.Any(u => u.IsMoving || u.IsWaiting || u.IsConquering || u.IsGuard || u.HoldsFront)))
                 model.Stop(units.Select(u => u.Id).ToList());
             if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), price > 0 ? $"REPAIR (${price})" : "REPAIR", 20,
                 model.CanCommand && units.Any(u => state.CheckRepair(u) == null), START_BUTTON))
@@ -897,12 +986,35 @@ namespace RavenM.UI
                 if (MenuGui.Button(new Rect(x, y, half, 46f), isDrawingLine ? "CANCEL THE LINE" : "DRAW A LINE", 18, model.CanCommand,
                     isDrawingLine ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null))
                     isDrawingLine = !isDrawingLine;
-                if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), "HOLD THE FRONT", 18, model.CanCommand && units.Any(u => state.IsLand(u) && !u.HoldsFront)))
+                var second = new Rect(x + half + 6f, y, half, 46f);
+                var warships = units.Where(u => state.DesignOf(u).IsNaval && !state.IsConvoy(u)).ToList();
+                var convoys = units.Where(state.IsConvoy).ToList();
+                if (!units.Any(state.IsLand) && warships.Count > 0)
+                {
+                    if (MenuGui.Button(second, "GUARD CONVOYS", 18, model.CanCommand && warships.Any(u => !u.IsGuard)))
+                        model.GuardConvoys(warships.Select(u => u.Id).ToList());
+                }
+                else if (!units.Any(state.IsLand))
+                {
+                    bool isAutomatic = convoys.Any(u => !u.IsManual);
+                    if (MenuGui.Button(second, isAutomatic ? "AUTOMATIC: YES" : "AUTOMATIC: NO", 18, model.CanCommand))
+                        model.SetAutomatic(convoys.Select(u => u.Id).ToList(), !isAutomatic);
+                }
+                else if (MenuGui.Button(second, "HOLD THE FRONT", 18, model.CanCommand && units.Any(u => state.IsLand(u) && !u.HoldsFront)))
                 {
                     isDrawingLine = false;
                     model.HoldFront(units.Where(u => state.IsLand(u)).Select(u => u.Id).ToList());
                 }
                 y += 52f;
+                if (units.Any(state.IsLand))
+                {
+                    if (MenuGui.Button(new Rect(x, y, width, 46f), "TAKE LAND ON THEIR OWN", 18, model.CanCommand && units.Any(u => state.IsLand(u) && !u.IsConquering)))
+                    {
+                        isDrawingLine = false;
+                        model.Conquer(units.Where(state.IsLand).Select(u => u.Id).ToList());
+                    }
+                    y += 52f;
+                }
             }
             y += 4f;
             if (isDrawingLine)
@@ -946,9 +1058,15 @@ namespace RavenM.UI
             return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
                 : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
                 : unit.Boarding != -1 ? "Going on board"
+                : unit.IsWaiting ? "Waiting for a convoy"
+                : unit.IsConquering ? unit.IsMoving ? "Taking land" : "Found no more land to take"
+                : unit.IsGuard ? "Guarding a convoy"
                 : unit.Target != -1 ? state.IsInGroup(unit) ? "Attacking in a group" : "Attacking"
                 : unit.HoldsFront ? unit.IsMoving ? "Moving to its place on the front" : "Holding the front"
-                : unit.IsMoving ? state.IsInGroup(unit) ? "Moving in a group" : "Moving" : "Waiting") + carries;
+                : unit.IsMoving ? state.IsInGroup(unit) ? "Moving in a group" : "Moving"
+                : state.IsSupplying(unit) ? "Supplying troops" : "Waiting") + carries
+                + (unit.Supply >= 1f ? string.Empty : !state.IsCutOff(unit) ? ", getting supplies"
+                    : unit.Supply > 0f ? $", cut off, supplies for {Mathf.CeilToInt(unit.Supply * StrategyState.SUPPLY_TIME)} s" : ", no supplies, losing soldiers");
         }
 
         private void DrawSelectedCity(StrategyModel model, float x, ref float y, float width, float bottom)
@@ -991,7 +1109,7 @@ namespace RavenM.UI
             foreach (var design in designs)
             {
                 string error = state.CheckBuild(model.Team, selectedCity, design) ?? design.Check(model.Arsenal);
-                if (DrawDesign(new Rect(0f, rowY, width - 24f, 56f), design, symbols, error == null && model.CanCommand))
+                if (DrawDesign(new Rect(0f, rowY, width - 24f, 56f), design, symbols, error == null && model.CanCommand, price: state.GetBuildPrice(model.Team, design)))
                     model.Build(selectedCity, design);
                 rowY += 60f;
             }
@@ -999,7 +1117,7 @@ namespace RavenM.UI
         }
 
         /// <returns>was it clicked?</returns>
-        public static bool DrawDesign(Rect row, DivisionDesign design, UnitSymbols symbols, bool enabled, bool isSelected = false)
+        public static bool DrawDesign(Rect row, DivisionDesign design, UnitSymbols symbols, bool enabled, bool isSelected = false, int price = -1)
         {
             bool previous = GUI.enabled;
             GUI.enabled = previous && enabled;
@@ -1021,7 +1139,7 @@ namespace RavenM.UI
                 MenuGui.Label(new Rect(x + 43f, row.y + 30f, 16f, 24f), group.Count.ToString(), 16, dim);
                 x += 62f;
             }
-            MenuGui.Label(new Rect(row.xMax - 90f, row.y, 80f, row.height), $"${design.Price}", 20, enabled ? MenuGui.YELLOW : color, TextAnchor.MiddleRight);
+            MenuGui.Label(new Rect(row.xMax - 90f, row.y, 80f, row.height), $"${(price == -1 ? design.Price : price)}", 20, enabled ? MenuGui.YELLOW : color, TextAnchor.MiddleRight);
             bool clicked = MenuGui.Clickable(row);
             GUI.enabled = previous;
             return clicked;
@@ -1064,8 +1182,13 @@ namespace RavenM.UI
         {
             var state = model.State;
             var battle = state.Battle;
-            string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers\n"
-                + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(x => state.DesignOf(x).Name).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
+            string Missing(int team)
+            {
+                int missing = battle.Units[team].Sum(x => state.GetUnit(x).SoldierCount) - state.CountBattleSoldiers(team);
+                return missing > 0 ? $", and {missing} who stay behind without supplies" : string.Empty;
+            }
+            string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers{Missing(team)}\n"
+                + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(state.NameOf).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
             string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}{(battle.IsNight ? ", at night" : "")}\n\n"
                 + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends choose for themselves. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
                     : $"The host starts the battle. You will {(model.IsSpectator ? "only watch it" : "fight in it")}, unless you change that here.");

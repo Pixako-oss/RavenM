@@ -90,14 +90,17 @@ namespace RavenM.Strategy
                     var unit = state.GetUnit(id);
                     var design = state.DesignOf(unit);
                     start[id] = new StrategySurvivors { Soldiers = (int[])unit.Soldiers.Clone(), Vehicles = (int[])unit.Vehicles.Clone() };
+                    // The rest of a division without supplies stays behind, and survives.
+                    var readySoldiers = state.GetReadySoldiers(unit);
+                    var readyVehicles = state.GetReadyVehicles(unit);
                     for (int i = 0; i < unit.Soldiers.Length; i++)
                     {
-                        for (int j = 0; j < unit.Soldiers[i]; j++)
+                        for (int j = 0; j < readySoldiers[i]; j++)
                             soldiers[team].Add(new Soldier { Unit = id, Group = i, Weapons = design.Soldiers[i] });
                     }
                     for (int i = 0; i < unit.Vehicles.Length; i++)
                     {
-                        for (int j = 0; j < unit.Vehicles[i]; j++)
+                        for (int j = 0; j < readyVehicles[i]; j++)
                             cars.Add(new Car { Unit = id, Group = i, Team = team, Kind = Arsenal.FindVehicle(design.Vehicles[i].Kind) });
                     }
                 }

@@ -11,6 +11,10 @@ namespace RavenM.Strategy
     {
         private const float INTERVAL = 2f; // seconds on the board
         private const float HOME_RADIUS = 0.01f;
+        private const float HUNT_DISTANCE = 0.12f;
+        private const float ENCIRCLED_DISTANCE = 0.05f;
+        private const float SPOT_DISTANCE = 0.08f;
+        private const float FIELD_REPAIR_DISTANCE = 0.05f;
 
         private readonly int team;
         private readonly Random random;
@@ -65,13 +69,16 @@ namespace RavenM.Strategy
 
             if (wanted == null)
             {
-                int ships = mine.Count(x => state.DesignOf(x).IsNaval) + cities.Sum(x => state.Cities[x].Builds.Count(b => state.Designs[b.Design].IsNaval));
-                bool needsShips = cities.Any(x => state.Cities[x].IsCoastal) && ships < 1 + mine.Count / 6;
+                int Count(Func<DivisionDesign, bool> isOne) => mine.Count(x => isOne(state.DesignOf(x))) + cities.Sum(x => state.Cities[x].Builds.Count(b => isOne(state.Designs[b.Design])));
+                // Nobody gets over the sea without convoys, and some of them have to stay with those who did.
+                bool isCoastal = cities.Any(x => state.Cities[x].IsCoastal);
+                bool needsConvoy = isCoastal && mine.Count >= 3 && Count(x => x.IsConvoy) < 1 + mine.Count / 6;
+                bool needsShips = needsConvoy || isCoastal && Count(x => x.IsNaval && !x.IsConvoy) < mine.Count / 7;
                 int wings = mine.Count(x => state.DesignOf(x).IsAir) + cities.Sum(x => state.Cities[x].Builds.Count(b => state.Designs[b.Design].IsAir));
                 bool allowsPlanes = mine.Count >= 5 && wings < 1 + mine.Count / 8;
-                var choices = designs.Where(x => x.IsNaval == needsShips && (allowsPlanes || !x.IsAir)).ToList();
+                var choices = designs.Where(x => x.IsNaval == needsShips && (!needsShips || x.IsConvoy == needsConvoy) && (allowsPlanes || !x.IsAir)).ToList();
                 // Don't save for ages.
-                choices.RemoveAll(x => x.Price > Math.Max(1100f, state.GetIncome(team) * 3f) && choices.IndexOf(x) > 0);
+                choices.RemoveAll(x => state.GetBuildPrice(team, x) > Math.Max(1100f, state.GetIncome(team) * 3f) && choices.IndexOf(x) > 0);
                 wanted = choices[mine.Count < 4 ? 0 : random.Next(choices.Count)];
             }
 
@@ -110,8 +117,19 @@ namespace RavenM.Strategy
             // Ships wait until they have to carry someone.
             if (design.IsNaval)
             {
+                // They know themselves where to go.
+                if (state.IsConvoy(unit))
+                {
+                    if (state.GetStrength(unit) < design.Price * 0.9f && state.CheckRepair(unit) == null && !state.IsSupplying(unit) && state.IsFree(unit))
+                        Repair(state, unit);
+                    return;
+                }
                 if (state.GetStrength(unit) < design.Price * 0.7f && !unit.IsMoving && !state.CargoOf(unit).Any())
                     GoHome(state, unit);
+                else if (!unit.IsGuard && state.Units.Count(x => x.Team == team && x.IsGuard) < state.CountConvoys(team))
+                    state.Execute(team, Order("guard", unit), arsenal);
+                else if (!unit.IsMoving && !unit.IsGuard)
+                    Hunt(state, unit, x => state.DesignOf(x).IsNaval, HUNT_DISTANCE);
                 return;
             }
             if (unit.IsAboard)
@@ -123,9 +141,15 @@ namespace RavenM.Strategy
                 return;
             }
 
-            if (state.GetStrength(unit) < design.Price * 0.5f)
+            bool isCutOff = state.IsCutOff(unit);
+            if (state.GetStrength(unit) < design.Price * 0.5f && !isCutOff)
             {
-                GoHome(state, unit);
+                // On the spot if the way is too long.
+                var home = NearestCity(state, unit, x => x.Owner == team);
+                if (home != null && home.Position.DistanceTo(unit.Position) > FIELD_REPAIR_DISTANCE && state.CheckRepair(unit) == null)
+                    Repair(state, unit);
+                else
+                    GoHome(state, unit);
                 return;
             }
 
@@ -137,20 +161,59 @@ namespace RavenM.Strategy
                 GoTo(state, unit, threatened.Position);
                 return;
             }
-            if (unit.IsMoving)
+            if (unit.IsMoving || unit.IsWaiting)
                 return;
 
+            int land = EarthGrid.Instance.GetPart(unit.Position, false);
+            // Break out before it is too late. Without a city on this land, it has to take one.
+            if (isCutOff && unit.Supply < 0.7f)
+            {
+                var home = NearestCity(state, unit, x => x.Owner == team && EarthGrid.Instance.GetPart(x.Position, false) == land);
+                if (home != null && GoTo(state, unit, home.Position))
+                    return;
+            }
+            // Finish those who are cut off themselves, as they can't fight well.
+            if (!isCutOff && Hunt(state, unit, x => state.IsLand(x) && x.Supply < 0.6f && EarthGrid.Instance.GetPart(x.Position, false) == land, ENCIRCLED_DISTANCE))
+                return;
+
+            // Oil and straits on the way, if there is no city that is closer.
+            var closest = NearestCity(state, unit, x => x.Owner != team);
+            var spot = StrategyState.Spots.Where(x => state.OwnerOf(x) != team && EarthGrid.Instance.LandPartOf(x.Cell) == land && !IsGoal(state, unit, x.Position))
+                .OrderBy(x => x.Position.DistanceTo(unit.Position)).FirstOrDefault();
+            if (spot != null && spot.Position.DistanceTo(unit.Position) < Math.Min(SPOT_DISTANCE, closest?.Position.DistanceTo(unit.Position) ?? SPOT_DISTANCE)
+                && Around(state, spot.Position, 1 - team) < Around(state, unit.Position, team) * 1.3f && GoTo(state, unit, EarthGrid.Instance.CenterOf(spot.Cell)))
+                return;
+
+            bool canSail = state.Units.Count(x => x.Team == team && x.IsWaiting) < 2 * state.Units.Count(x => x.Team == team && state.IsConvoy(x));
             foreach (var city in state.Cities.Where(x => x.Owner != team).OrderBy(x => x.Position.DistanceTo(unit.Position) * (x.Owner == -1 ? 1f : 1.2f)
                 * (IsTaken(state, unit, x) ? 3f : 1f)))
             {
+                if (!canSail && EarthGrid.Instance.GetPart(city.Position, false) != land)
+                    continue;
                 // Wait for others if it is well defended.
                 if (Around(state, city.Position, 1 - team) > (Around(state, unit.Position, team) + 1f) * 1.3f)
                     continue;
                 if (GoTo(state, unit, city.Position))
                     return;
             }
-            if (!unit.HoldsFront && state.HoldFront(unit) == null)
-                state.Changed();
+            if (!unit.HoldsFront && !unit.IsConquering)
+                state.Execute(team, Order(unit.Id % 2 == 0 ? "conquer" : "front", unit), arsenal);
+        }
+
+        /// <summary>
+        /// Attack the closest enemy of a kind, if it is weak enough.
+        /// </summary>
+        private bool Hunt(StrategyState state, StrategyUnit unit, Func<StrategyUnit, bool> isPrey, float distance)
+        {
+            var prey = state.Units.Where(x => x.Team != team && !x.IsAboard && x.Retreat <= 0f && x.Position.DistanceTo(unit.Position) < distance && isPrey(x) && state.CanSee(team, x))
+                .OrderBy(x => x.Position.DistanceTo(unit.Position)).FirstOrDefault();
+            if (prey == null || Around(state, prey.Position, 1 - team) > Around(state, unit.Position, team) * 1.2f)
+                return false;
+            var order = Order("move", unit);
+            order["x"] = StrategyState.ToFixed(prey.Position.X);
+            order["y"] = StrategyState.ToFixed(prey.Position.Y);
+            order["target"] = prey.Id;
+            return state.Execute(team, order, arsenal) == null;
         }
 
         /// <summary>
@@ -176,14 +239,23 @@ namespace RavenM.Strategy
 
         private static bool IsTaken(StrategyState state, StrategyUnit unit, StrategyCity city)
         {
-            return city.Owner == -1 && state.Units.Any(x => x != unit && x.Team == unit.Team
-                && (x.Goal ?? (x.IsMoving ? x.Path[x.Path.Count - 1] : x.Position)).DistanceTo(city.Position) < 0.005f);
+            return city.Owner == -1 && IsGoal(state, unit, city.Position);
+        }
+
+        /// <summary>
+        /// Is another unit already there, or on its way?
+        /// </summary>
+        private static bool IsGoal(StrategyState state, StrategyUnit unit, BoardPoint place)
+        {
+            return state.Units.Any(x => x != unit && x.Team == unit.Team
+                && (x.Goal ?? (x.IsMoving ? x.Path[x.Path.Count - 1] : x.Position)).DistanceTo(place) < 0.005f);
         }
 
         /// <param name="side">Of the enemy, only those that we can see count.</param>
         private float Around(StrategyState state, BoardPoint position, int side)
         {
-            return state.Units.Where(x => x.Team == side && !x.IsAboard && !state.DesignOf(x).IsAir && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS && state.CanSee(team, x)).Sum(state.GetStrength);
+            return state.Units.Where(x => x.Team == side && !x.IsAboard && !state.DesignOf(x).IsAir && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS && state.CanSee(team, x))
+                .Sum(x => state.GetStrength(x) * StrategyState.GetReadiness(x));
         }
 
         private static StrategyCity NearestCity(StrategyState state, StrategyUnit unit, Func<StrategyCity, bool> isAllowed)
@@ -215,12 +287,19 @@ namespace RavenM.Strategy
                 GoTo(state, unit, place);
                 return;
             }
+            Repair(state, unit);
+        }
+
+        private void Repair(StrategyState state, StrategyUnit unit) => state.Execute(team, Order("repair", unit), arsenal);
+
+        private static SimpleJSON.JSONObject Order(string type, StrategyUnit unit)
+        {
             var order = new SimpleJSON.JSONObject();
-            order["type"] = "repair";
+            order["type"] = type;
             var units = new SimpleJSON.JSONArray();
             units.Add(unit.Id);
             order["units"] = units;
-            state.Execute(team, order, arsenal);
+            return order;
         }
     }
 }

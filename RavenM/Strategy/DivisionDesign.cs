@@ -55,6 +55,8 @@ namespace RavenM.Strategy
         public int VehicleCount => Vehicles.Sum(x => x.Count);
         public int Price => Soldiers.Sum(x => x.Count * x.Price) + Vehicles.Sum(x => x.Count * x.Price);
 
+        public bool IsConvoy => IsNaval && Vehicles.Any(x => Arsenal.FindVehicle(x.Kind)?.IsConvoy == true);
+
         public int MaxVehicles => IsAir ? MAX_PLANES : MAX_VEHICLES;
 
         public bool Fits(VehicleKind kind) => kind.IsNaval == IsNaval && kind.IsAir == IsAir;
@@ -191,6 +193,8 @@ namespace RavenM.Strategy
         public static SoldierGroup Pilots(int count) => Group(count, "@CLOSE QUARTERS", "@HANDGUNS", "#ResupplyHealth");
         private static SoldierGroup Crew(int count) => Group(count, "@CLOSE QUARTERS", "@HANDGUNS", "#Repair");
 
+        private static SoldierGroup Sailors(int count) => Group(count, "", "@HANDGUNS", "#Repair");
+
         /// <summary>
         /// Divisions that everyone has from the start.
         /// </summary>
@@ -226,6 +230,13 @@ namespace RavenM.Strategy
                     Name = "Airborne",
                     Soldiers = { Riflemen(20), Marksmen(4), Medics(2), Rockets(4) },
                     Vehicles = { new VehicleGroup { Kind = "TransportHelicopter", Count = 1 }, new VehicleGroup { Kind = "AttackHelicopter", Count = 1 } },
+                },
+                new DivisionDesign
+                {
+                    Name = "Convoy",
+                    IsNaval = true,
+                    Soldiers = { Sailors(8) },
+                    Vehicles = { new VehicleGroup { Kind = "convoy_ship", Count = 2 } },
                 },
                 new DivisionDesign
                 {

@@ -70,6 +70,7 @@ namespace RavenM.UI
                     if (unit.Team == team)
                         Reveal(unit.Position, state.GetSight(unit));
                 }
+                RevealLand(state, team);
             }
 
             for (int y = 0, i = 0; y < ROWS; y++)
@@ -96,6 +97,31 @@ namespace RavenM.UI
             var grid = EarthGrid.Instance;
             int x = cell % grid.Columns * COLUMNS / grid.Columns, y = (grid.Rows - 1 - cell / grid.Columns) * ROWS / grid.Rows;
             return sight[y * COLUMNS + x] > 0.5f;
+        }
+
+        private void RevealLand(StrategyState state, int team)
+        {
+            var grid = EarthGrid.Instance;
+            int width = grid.Columns / COLUMNS, height = grid.Rows / ROWS;
+            for (int y = 0; y < ROWS; y++)
+            {
+                for (int x = 0; x < COLUMNS; x++)
+                {
+                    int i = y * COLUMNS + x;
+                    if (sight[i] >= 1f)
+                        continue;
+                    int seen = 0;
+                    for (int v = 0; v < height; v++)
+                    {
+                        for (int u = 0; u < width; u++)
+                        {
+                            if (state.SeesFromLand(team, ((ROWS - 1 - y) * height + v) * grid.Columns + x * width + u))
+                                seen++;
+                        }
+                    }
+                    sight[i] = Mathf.Max(sight[i], seen / (float)(width * height));
+                }
+            }
         }
 
         private void Reveal(BoardPoint point, float radius)
