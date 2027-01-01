@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using HarmonyLib;
 using RavenM.Strategy;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -33,12 +34,16 @@ namespace RavenM.Vehicles
         /// <summary>Along the ship. The catapult ends well before the bow, and needs this much space to reach the speed.</summary>
         private const float CATAPULT_START = -42f, CATAPULT_END = 72f;
         private const float SPOT_SPACE = 9f;
+        /// <summary>A plane that comes in faster than this crashes like anywhere else. Those that start stay safe for a moment.</summary>
+        private const float CRASH_SPEED = 20f, SAFE_TIME = 4f;
 
         private static readonly List<CarrierDeck> decks = new List<CarrierDeck>();
 
         private VehicleExtras ship;
         private readonly List<Launch> launches = new List<Launch>();
         private readonly Dictionary<Vehicle, float> launched = new Dictionary<Vehicle, float>();
+        /// <summary>Planes that don't touch each other, even if their wings are longer than the space between the spots</summary>
+        private readonly List<Airplane> separated = new List<Airplane>();
         private float untilSearch;
 
         private void Start()
@@ -91,12 +96,69 @@ namespace RavenM.Vehicles
                 var spot = ship.PlaneSpot(i);
                 if (ActorManager.instance.vehicles.Any(x => x != null && x != ship.Vehicle && (x.transform.position - spot).sqrMagnitude < SPOT_SPACE * SPOT_SPACE))
                     continue;
+                // A new ship still bobs up and down.
+                if (Mathf.Abs(ship.Vehicle.rigidbody.velocity.y) > 0.5f)
+                    return null;
                 var plane = Instantiate(prefab, spot + Vector3.up * 1.5f, ship.DeckRotation).GetComponent<Vehicle>();
+                // Planes blow up after a short fall, so the wheels have to be on the deck from the beginning.
+                plane.transform.position += Vector3.up * (spot.y + 0.05f - LowestOf(plane));
                 if (plane.rigidbody != null)
+                {
+                    plane.rigidbody.position = plane.transform.position;
                     plane.rigidbody.velocity = ship.VelocityAt(spot);
+                }
+                Physics.SyncTransforms();
+                if (plane is Airplane airplane)
+                    Separate(airplane);
                 return plane;
             }
             return null;
+        }
+
+        private static float LowestOf(Vehicle plane)
+        {
+            Physics.SyncTransforms();
+            float lowest = float.MaxValue;
+            foreach (var collider in plane.GetComponentsInChildren<Collider>())
+            {
+                if (collider.enabled && !collider.isTrigger)
+                    lowest = Mathf.Min(lowest, collider.bounds.min.y);
+            }
+            foreach (var wheel in plane.GetComponentsInChildren<CarWheel>())
+                lowest = Mathf.Min(lowest, wheel.transform.position.y - wheel.wheelRadius);
+            return lowest == float.MaxValue ? plane.transform.position.y : lowest;
+        }
+
+        private void Separate(Airplane plane)
+        {
+            separated.RemoveAll(x => x == null);
+            if (separated.Contains(plane))
+                return;
+            var own = plane.GetComponentsInChildren<Collider>(true);
+            foreach (var other in separated.SelectMany(x => x.GetComponentsInChildren<Collider>(true)))
+            {
+                foreach (var collider in own)
+                    Physics.IgnoreCollision(collider, other);
+            }
+            separated.Add(plane);
+        }
+
+        /// <summary>
+        /// Is this plane on a deck, so that a bump doesn't count as a crash? Waves and the catapult would destroy it otherwise.
+        /// </summary>
+        public static bool IsSafe(Airplane plane)
+        {
+            foreach (var deck in decks)
+            {
+                if (!deck.IsUsable)
+                    continue;
+                if (deck.launches.Any(x => x.Plane == plane) || deck.launched.TryGetValue(plane, out float time) && Time.time - time < SAFE_TIME)
+                    return true;
+                if (deck.ship.IsOnBoard(plane.transform.position, 0f, deck.ship.deckHeight + 8f) && plane.rigidbody != null
+                    && (plane.Velocity() - deck.ship.VelocityAt(plane.transform.position)).magnitude < CRASH_SPEED)
+                    return true;
+            }
+            return false;
         }
 
         #endregion
@@ -134,6 +196,9 @@ namespace RavenM.Vehicles
                 launched.Remove(plane);
             foreach (var vehicle in ActorManager.instance.vehicles)
             {
+                // Also those that another player's computer has put there
+                if (vehicle is Airplane parked && !parked.dead && ship.IsOnBoard(parked.transform.position, 0f, ship.deckHeight + 8f))
+                    Separate(parked);
                 if (!(vehicle is Airplane plane) || !IsOurs(plane) || launched.ContainsKey(plane) || launches.Any(x => x.Plane == plane))
                     continue;
                 if (!ship.IsOnBoard(plane.transform.position, 0f, ship.deckHeight + 8f) || !ship.StandsOnMe(plane.transform.position, 4f)
@@ -213,6 +278,15 @@ namespace RavenM.Vehicles
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// The planes of the game can explode even from a small bump.
+    /// </summary>
+    [HarmonyPatch(typeof(Vehicle), "OnCollisionEnter")]
+    public class CarrierCrashPatch
+    {
+        static bool Prefix(Vehicle __instance) => !(__instance is Airplane plane) || !CarrierDeck.IsSafe(plane);
     }
 
     /// <summary>

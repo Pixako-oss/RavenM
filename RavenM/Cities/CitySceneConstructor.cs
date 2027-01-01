@@ -47,6 +47,10 @@ namespace RavenM.Cities
 
         private static bool IsCityLoaded => points.Count > 0 && points[0] != null;
 
+        private static string loadedId;
+        /// <summary>The id of the city that is played, or null on other maps</summary>
+        public static string LoadedMap => IsCityLoaded ? loadedId : null;
+
         /// <summary>
         /// Puts the points in the order of the map. Does nothing on other maps.
         /// </summary>
@@ -548,6 +552,7 @@ namespace RavenM.Cities
                 point.spawnpointContainer = container;
 
                 points.Add(point);
+                loadedId = map.Id;
                 vehicles[point] = new List<VehicleSpawner>();
                 turrets[point] = new List<TurretSpawner>();
                 RelevantPoint(source.Position, PathfindingRelevantPoint.Type.Ground);
