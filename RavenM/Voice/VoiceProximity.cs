@@ -10,8 +10,8 @@ namespace RavenM.Voice
         /// <summary>
         /// In meters. Up to the first one, voices are as loud as in the lobby. After the second one, they can't be heard.
         /// </summary>
-        public const float FULL_DISTANCE = 4f;
-        public const float MAX_DISTANCE = 60f;
+        public const float FULL_DISTANCE = 8f;
+        public const float MAX_DISTANCE = 120f;
 
         public static float GetGain(float distance)
         {
