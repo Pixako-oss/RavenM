@@ -40,6 +40,12 @@ namespace RavenM.Cities
         Fern,
         Agave,
         Cactus,
+        /// <summary>Tall, for dense forests</summary>
+        Oak,
+        /// <summary>A tall spruce for dense forests</summary>
+        Fir,
+        /// <summary>Very tall, with its leaves high up</summary>
+        Giant,
     }
 
     /// <summary>
@@ -178,6 +184,8 @@ namespace RavenM.Cities
                     return 0f;
                 case CityTree.Banyan:
                     return 0.6f;
+                case CityTree.Giant:
+                    return 0.45f;
                 case CityTree.Birch:
                 case CityTree.Bare:
                 case CityTree.Palm:
@@ -198,6 +206,33 @@ namespace RavenM.Cities
             int Green(params int[] colors) => leaves != -1 ? leaves : Random.Pick(colors);
             switch (kind)
             {
+                case CityTree.Oak:
+                {
+                    int bark = Bark(0x5F4C3C), green = Foliage(Green(0x4B6B36, 0x567A3C, 0x44602F, 0x5F7F3E));
+                    float lean = Random.Range(-0.4f, 0.4f) * s, high = Random.Range(3.4f, 4.6f) * s;
+                    Limb(0f, -0.5f, 0f, lean, high + 1.5f * s, 0f, 0.3f * s, 0.14f * s, bark);
+                    Ring(3, 1.5f * s, (i, x, z) => Crown(x + lean, high + (0.6f + i * 0.5f) * s, z, 2f * s, 1.5f * s, green, 20, 0.8f * s));
+                    Crown(lean, high + 3.3f * s, 0f, 1.8f * s, 1.5f * s, green, 20, 0.8f * s);
+                    break;
+                }
+                case CityTree.Giant:
+                {
+                    int bark = Bark(0x80705E), green = Foliage(Green(0x3B6030, 0x457038, 0x35562C, 0x527C3A));
+                    float high = Random.Range(8f, 11f) * s;
+                    Limb(0f, -0.5f, 0f, 0f, high, 0f, 0.42f * s, 0.2f * s, bark);
+                    for (int i = 0; i < 3; i++)
+                        Limb(CityMath.Sin(i * 120f) * 1.1f * s, -0.4f, CityMath.Cos(i * 120f) * 1.1f * s, 0f, 2.4f * s, 0f, 0.16f * s, 0.2f * s, bark);
+                    Ring(3, 2.3f * s, (i, x, z) =>
+                    {
+                        Limb(0f, high - 2f * s, 0f, x, high + 0.2f * s, z, 0.14f * s, 0.07f * s, bark);
+                        Crown(x * 1.1f, high + (0.5f + i * 0.35f) * s, z * 1.1f, 2.5f * s, 1.3f * s, green, 22, 0.9f * s);
+                    });
+                    Crown(0f, high + 1.9f * s, 0f, 2.4f * s, 1.3f * s, green, 20, 0.9f * s);
+                    break;
+                }
+                case CityTree.Fir:
+                    Conifer(s, Green(0x2F4F36, 0x35573A, 0x2A4732));
+                    break;
                 case CityTree.Pine:
                     Spruce(s, Green(0x2F4F36, 0x35573A, 0x2A4732));
                     break;
@@ -503,6 +538,77 @@ namespace RavenM.Cities
         }
 
         /// <summary>
+        /// A spruce with few corners, as there are thousands of them.
+        /// </summary>
+        private void Conifer(float s, int color)
+        {
+            int green = Needles(color), dark = Needles(Tone(color, 0.55f)), snow = HasSnow ? Paint(0xE6ECF1) : -1;
+            float tall = Random.Range(0.85f, 1.25f) * s;
+            Limb(0f, -0.5f, 0f, 0f, 3.4f * tall, 0f, 0.26f * s, 0.17f * s, Bark(0x5B4636));
+            int tiers = IsSimple ? 3 : 5, points = IsSimple ? 5 : 7;
+            for (int tier = 0; tier < tiers; tier++)
+            {
+                float at = tier / (float)tiers, low = CityMath.Lerp(1.9f, 9.6f, at) * tall, radius = CityMath.Lerp(2.4f, 0.5f, at) * s, high = low + (IsSimple ? 4.2f : 3f) * tall, start = Random.Range(0f, 360f);
+                V3 top = World(0f, high, 0f), under = World(0f, low + 0.5f * s, 0f);
+                V3 Tip(float i)
+                {
+                    float angle = start + i * 360f / points;
+                    return World(CityMath.Sin(angle) * radius, low, CityMath.Cos(angle) * radius);
+                }
+                for (int i = 0; i < points; i++)
+                {
+                    V3 a = Tip(i), b = Tip(i + 1), middle = V3.Lerp((a + b) * 0.5f, under, 0.3f), up = new V3(0f, 0.6f, 0f);
+                    V3 N(V3 tip) => ((tip - World(0f, low, 0f)).Normalized + up).Normalized;
+                    if (IsSimple)
+                    {
+                        Soft(snow != -1 && i % 2 == 0 ? snow : green, b, top, top, a, N(b), N(middle), N(middle), N(a));
+                        continue;
+                    }
+                    // The edge goes in between the tips.
+                    Soft(green, middle, top, top, a, N(middle), N(a), N(a), N(a));
+                    Soft(green, b, top, top, middle, N(b), N(b), N(b), N(middle));
+                    Soft(dark, a, under, under, b, new V3(0f, -1f, 0f));
+                    if (snow != -1)
+                    {
+                        V3 above = new V3(0f, 0.06f, 0f), left = V3.Lerp(V3.Lerp(a, Tip(i - 1), 0.35f), under, 0.2f), right = V3.Lerp(V3.Lerp(a, b, 0.35f), under, 0.2f);
+                        Soft(snow, right + above, V3.Lerp(a, top, 0.55f) + above * 2f, V3.Lerp(a, top, 0.55f) + above * 2f, a + above, (N(a) + up).Normalized);
+                        Soft(snow, a + above, V3.Lerp(a, top, 0.55f) + above * 2f, V3.Lerp(a, top, 0.55f) + above * 2f, left + above, (N(a) + up).Normalized);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Adds the corners of something round once, and not again for each side. Forests would be too heavy otherwise.
+        /// </summary>
+        private int Corner(CityMesh mesh, int surface, V3 spot, V3 normal, float u, float v)
+        {
+            if (surface >= PALETTE_OFFSET)
+            {
+                int cell = surface - PALETTE_OFFSET;
+                u = (cell % CityTextures.PALETTE_CELLS + 0.5f) / CityTextures.PALETTE_CELLS;
+                v = (cell / CityTextures.PALETTE_CELLS + 0.5f) / CityTextures.PALETTE_CELLS;
+            }
+            else
+            {
+                u /= Map.Materials[surface].Width;
+                v /= Map.Materials[surface].Height;
+            }
+            mesh.Vertices.Add(spot);
+            mesh.Normals.Add(normal);
+            mesh.UV.Add(u);
+            mesh.UV.Add(v);
+            return mesh.Vertices.Count - 1;
+        }
+
+        private static void Corners(CityMesh mesh, int a, int b, int c)
+        {
+            mesh.Triangles.Add(a);
+            mesh.Triangles.Add(b);
+            mesh.Triangles.Add(c);
+        }
+
+        /// <summary>
         /// Does snow lie on the branches?
         /// </summary>
         public bool HasSnow;
@@ -743,6 +849,28 @@ namespace RavenM.Cities
             V3 a = World(from), b = World(to), way = (b - a).Normalized;
             V3 right = V3.Cross(way, Math.Abs(way.Y) > 0.9f ? new V3(1f, 0f, 0f) : new V3(0f, 1f, 0f)).Normalized, front = V3.Cross(right, way);
             int sides = IsSimple ? 3 : r0 > 0.1f ? 7 : r0 > 0.05f ? 5 : 3;
+            if (Lushness < 1f)
+            {
+                if (stage == Stage.Plan)
+                    return;
+                sides = IsSimple ? 3 : Math.Min(sides, 5);
+                var mesh = MeshFor(surface, (a + b) * 0.5f);
+                int first = mesh.Vertices.Count;
+                float length = (b - a).Length, round = r0 * 6.28f;
+                for (int i = 0; i <= sides; i++)
+                {
+                    V3 normal = Around(i % sides);
+                    Corner(mesh, surface, a + normal * r0, normal, round * i / sides, 0f);
+                    Corner(mesh, surface, b + normal * r1, normal, round * i / sides, length);
+                }
+                for (int i = 0; i < sides; i++)
+                {
+                    int at = first + i * 2;
+                    Corners(mesh, at + 2, at + 3, at + 1);
+                    Corners(mesh, at + 2, at + 1, at);
+                }
+                return;
+            }
             V3 Around(int i) => right * CityMath.Cos(i * 360f / sides) + front * CityMath.Sin(i * 360f / sides);
             for (int i = 0; i < sides; i++)
             {
@@ -775,7 +903,32 @@ namespace RavenM.Cities
                 }
             }
             V3 top = center + new V3(0f, high, 0f), bottom = center - new V3(0f, high * 0.86f, 0f), up = new V3(0f, 1f, 0f), down = new V3(0f, -1f, 0f);
-            for (int i = 0; i < sides; i++)
+            if (Lushness < 1f)
+            {
+                if (stage == Stage.Plan)
+                    return;
+                var mesh = MeshFor(surface, center);
+                int first = mesh.Vertices.Count;
+                float around = wide * 6.28f;
+                for (int ring = 0; ring < RINGS; ring++)
+                {
+                    for (int i = 0; i <= sides; i++)
+                        Corner(mesh, surface, spots[ring, i % sides], lights[ring, i % sides], around * i / sides, heights[ring] * high * 1.4f);
+                }
+                for (int i = 0; i < sides; i++)
+                {
+                    for (int ring = 0; ring + 1 < RINGS; ring++)
+                    {
+                        int at = first + ring * (sides + 1) + i;
+                        Corners(mesh, at, at + sides + 1, at + 1);
+                        Corners(mesh, at + 1, at + sides + 1, at + sides + 2);
+                    }
+                    int last = first + (RINGS - 1) * (sides + 1) + i;
+                    Corners(mesh, last, Corner(mesh, surface, top, up, around * (i + 0.5f) / sides, high * 1.9f), last + 1);
+                    Corners(mesh, Corner(mesh, surface, bottom, down, around * (i + 0.5f) / sides, -high * 1.7f), first + i, first + i + 1);
+                }
+            }
+            for (int i = 0; i < sides && Lushness >= 1f; i++)
             {
                 int next = (i + 1) % sides;
                 for (int ring = 0; ring + 1 < RINGS; ring++)
