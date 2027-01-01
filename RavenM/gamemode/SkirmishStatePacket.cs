@@ -125,6 +125,42 @@ namespace RavenM
         }
     }
 
+    /// <summary>
+    /// The game only counts the soldiers again when one dies or a wave lands. Clients get theirs from the host one by
+    /// one after that, so they show the numbers of the host instead.
+    /// </summary>
+    [HarmonyPatch(typeof(SkirmishMode), "UpdateActorUI")]
+    public class SkirmishSoldierCountPatch
+    {
+        private static SkirmishMode currentSkirmish;
+        private static int[] hostCount;
+
+        public static void SetHostCount(SkirmishMode skirmish, int[] count)
+        {
+            currentSkirmish = skirmish;
+            hostCount = count;
+            Show(skirmish);
+        }
+
+        static void Postfix(SkirmishMode __instance)
+        {
+            if (!IngameNetManager.instance.IsClient || IngameNetManager.instance.IsHost)
+                return;
+
+            // Numbers of an earlier match.
+            if (hostCount == null || currentSkirmish != __instance)
+                return;
+
+            Show(__instance);
+        }
+
+        private static void Show(SkirmishMode skirmish)
+        {
+            skirmish.blueInfantry.text = hostCount[0].ToString();
+            skirmish.redInfantry.text = hostCount[1].ToString();
+        }
+    }
+
     public class SkirmishStatePacket
     {
         public float Domination;
@@ -136,5 +172,7 @@ namespace RavenM
         public int[] SpawnPointOwners;
 
         public int TimeToDominate;
+
+        public int[] AliveSoldiers;
     }
 }

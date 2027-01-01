@@ -346,6 +346,7 @@ namespace RavenM
             Write(value.WavesRemaining);
             Write(value.SpawnPointOwners);
             Write(value.TimeToDominate);
+            Write(value.AliveSoldiers);
         }
 
         public void Write(SpecOpsStatePacket value)
@@ -939,6 +940,7 @@ namespace RavenM
                 WavesRemaining = ReadIntArray(),
                 SpawnPointOwners = ReadIntArray(),
                 TimeToDominate = ReadInt32(),
+                AliveSoldiers = ReadIntArray(),
             };
         }
 
