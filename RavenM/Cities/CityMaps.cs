@@ -63,6 +63,11 @@ namespace RavenM.Cities
             Add("rio_de_janeiro", "Rio de Janeiro", RioDeJaneiro.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("delhi", "Delhi", Delhi.Build, true, true),
             Add("athens", "Athens", Athens.Build, true, true),
+            Add("las_vegas", "Las Vegas", LasVegas.Build, false, true, MapMetaData.MapBiome.Desert),
+            Add("miami", "Miami", Miami.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("toronto", "Toronto", Toronto.Build, true, true),
+            Add("bangkok", "Bangkok", Bangkok.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("reykjavik", "Reykjavik", Reykjavik.Build, true, true),
             // For the battles of the strategy mode that aren't in a city
             Add("sea_islands", "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
