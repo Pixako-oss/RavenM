@@ -119,6 +119,8 @@ namespace RavenM.Vehicles
     {
         /// <summary>The main guns of a destroyer</summary>
         public bool isBig;
+        /// <summary>How much stronger it is against small boats</summary>
+        public float boatDamage = 1f;
 
         private const float MAX_RANGE = 1300f, SMALL_RANGE = 600f, COAST_RANGE = 1000f, SAFE_DISTANCE = 35f;
 
@@ -279,7 +281,11 @@ namespace RavenM.Vehicles
         private void NewError()
         {
             var target = ship != null ? ship.transform.position : coast != null ? coast.Position : transform.position;
-            float size = (3f + Vector3.Distance(target, transform.position) * (isBig ? 0.035f : 0.02f)) * Mathf.Max(0.45f, 1f - shots * 0.1f);
+            float distance = Vector3.Distance(target, transform.position);
+            // Against something small they have to take more care, because there is less to hit.
+            bool isSmall = ship != null && !Fleet.IsLarge(ship);
+            float size = isSmall ? 1.2f + distance * (isBig ? 0.018f : 0.01f) : 3f + distance * (isBig ? 0.035f : 0.02f);
+            size *= Mathf.Max(0.45f, 1f - shots * 0.1f);
             error = Random.insideUnitSphere * size;
             // Too high or too low misses a ship a lot more than too far to the side.
             error.y *= 0.35f;
@@ -330,6 +336,37 @@ namespace RavenM.Vehicles
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// One attack boat must not sink a warship on its own. The game's armor does nothing against rockets, which are what attack boats have.
+    /// </summary>
+    [HarmonyPatch(typeof(Vehicle), nameof(Vehicle.Damage))]
+    public class ShipArmorPatch
+    {
+        private const float ARMOR = 0.25f;
+
+        // Damage that another player sent has no weapon, and is already right.
+#pragma warning disable Harmony003
+        static void Prefix(Vehicle __instance, ref DamageInfo info)
+        {
+            if (!(__instance is Boat) || info.healthDamage <= 0f || !(info.sourceWeapon is MountedWeapon weapon) || weapon.seat == null || !(weapon.seat.vehicle is Boat attacker))
+                return;
+            if (IsWarship(__instance))
+            {
+                if (!IsBig(attacker))
+                    info.healthDamage *= ARMOR;
+            }
+            else if (!IsBig(__instance) && weapon.TryGetComponent(out ShipGun gun))
+            {
+                info.healthDamage *= gun.boatDamage;
+            }
+        }
+#pragma warning restore Harmony003
+
+        private static bool IsBig(Vehicle ship) => ship.TryGetComponent(out VehicleExtras extras) && extras.isBig;
+
+        private static bool IsWarship(Vehicle ship) => ship.TryGetComponent(out VehicleExtras extras) && extras.isBig && !extras.isSupply;
     }
 
     /// <summary>

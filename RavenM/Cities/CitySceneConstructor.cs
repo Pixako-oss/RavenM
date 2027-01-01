@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
 using MapEditor;
+using RavenM.Vehicles;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -550,6 +551,17 @@ namespace RavenM.Cities
                 vehicles[point] = new List<VehicleSpawner>();
                 turrets[point] = new List<TurretSpawner>();
                 RelevantPoint(source.Position, PathfindingRelevantPoint.Type.Ground);
+            }
+
+            foreach (var source in map.Jetties)
+            {
+                int closest = map.ClosestPoint(source.End);
+                // Everywhere else there is a beach.
+                if (!map.Points[closest].IsAtSea)
+                    continue;
+                var jetty = Create("Jetty", root).AddComponent<Jetty>();
+                jetty.transform.SetPositionAndRotation(InGame(source.End), Quaternion.Euler(0f, source.Yaw, 0f));
+                jetty.point = points[closest];
             }
 
             var links = new Dictionary<Vector2Int, SpawnPointNeighborManager.SpawnPointNeighbor>();

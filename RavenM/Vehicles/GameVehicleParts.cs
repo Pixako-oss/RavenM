@@ -37,6 +37,7 @@ namespace RavenM.Vehicles
         public GameObject runway;
 
         public Vehicle Vehicle { get; private set; }
+        public bool IsRampOpen => isRampOpen;
 
         private const int GROUND = 1, VEHICLES = 1 << 12;
         private const float RAMP_LENGTH = 2.75f, RAMP_SPEED = 45f;
