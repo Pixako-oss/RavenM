@@ -77,10 +77,15 @@ namespace RavenM
         private static readonly FieldInfo spawningReinforcements = AccessTools.Field(typeof(SkirmishMode), "spawningReinforcements");
         private static readonly MethodInfo playerTakeOverBot = AccessTools.Method(typeof(SkirmishMode), "PlayerTakeOverBot");
 
-        static void Prefix(SkirmishMode __instance, out bool __state)
+        static bool Prefix(SkirmishMode __instance, out bool __state)
         {
+            __state = false;
+            if (MatchEnd.IsWaitingForHost)
+                return false;
+
             __state = takeOverCoroutine.GetValue(__instance) != null
                 && LocalPlayer.actor != null && LocalPlayer.actor.dead;
+            return true;
         }
 
         static void Postfix(SkirmishMode __instance, bool __state)

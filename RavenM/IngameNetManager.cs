@@ -2561,6 +2561,9 @@ namespace RavenM
                         typeof(DetectionUi).GetMethod("StartDetection", BindingFlags.Static | BindingFlags.Public).Invoke(null, new object[] { controller });
                     }
                     break;
+                case PacketType.MatchEnd:
+                    MatchEnd.Receive(dataStream);
+                    break;
                 case PacketType.BreakGlass:
                     Cities.CityGlass.Receive(dataStream);
                     break;
@@ -2605,6 +2608,8 @@ namespace RavenM
         {
             if (!IsHost)
                 return;
+
+            MatchEnd.Update();
 
             if (GameModeBase.activeGameMode == null || GameModeBase.activeGameMode is ScriptedGameMode)
                 return;
