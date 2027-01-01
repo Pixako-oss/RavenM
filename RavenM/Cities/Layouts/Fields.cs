@@ -479,8 +479,8 @@ namespace RavenM.Cities.Layouts
                 int eastNorth = b.Point("East Tender", fleet, SUPPLIES, 1, 2f, 34f, 120f), eastSouth = b.Point("East Supply Ship", fleet, -SUPPLIES, 1, 2f, 34f, 120f);
                 b.LinkByWater(west, westNorth, west, westSouth, east, eastNorth, east, eastSouth, westNorth, northFort, westNorth, light, westSouth, wreck, westSouth, southFort, eastNorth, light, eastNorth, northFort, eastSouth, southFort, eastSouth, wreck);
                 SupplyShip(b, westNorth, -fleet, SUPPLIES, 1f, 0x35506B, CityVehicleType.AircraftCarrier);
-                SupplyShip(b, westSouth, -fleet, -SUPPLIES, 1f, 0x4E5F4A, CityVehicleType.Destroyer);
-                SupplyShip(b, eastNorth, fleet, SUPPLIES, -1f, 0x6B3A35, CityVehicleType.Destroyer);
+                SupplyShip(b, westSouth, -fleet, -SUPPLIES, 1f, 0x4E5F4A, CityVehicleType.Battleship);
+                SupplyShip(b, eastNorth, fleet, SUPPLIES, -1f, 0x6B3A35, CityVehicleType.Battleship);
                 SupplyShip(b, eastSouth, fleet, -SUPPLIES, -1f, 0x5A4A3A, CityVehicleType.AircraftCarrier);
             }
             OilRig(b, rig, 0f, 0f);
@@ -654,7 +654,7 @@ namespace RavenM.Cities.Layouts
                 b.VehicleOn(CityVehicleType.LandingCraft, 26.6f, 0f, -87f, 180f);
                 // Each of the large ones has a free way ahead.
                 b.VehicleOn(CityVehicleType.AircraftCarrier, 46.8f, 0f, 93f, 0f);
-                b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, 51f, 0f);
+                b.VehicleOn(CityVehicleType.Cruiser, -32.4f, 0f, 64f, 0f);
                 b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, -51f, 180f);
             });
         }
@@ -744,8 +744,16 @@ namespace RavenM.Cities.Layouts
                 b.VehicleOn(CityVehicleType.AttackBoat, 24f, 0.4f, -47f, 180f);
                 b.VehicleOn(CityVehicleType.LandingCraft, 24.6f, 0f, -65f, 180f);
                 // Each of the large ones has a free way ahead.
-                b.VehicleOn(largest, 44.8f, 0f, 93f, 0f);
-                b.VehicleOn(CityVehicleType.Destroyer, -28f, 0f, 51f, 0f);
+                if (largest == CityVehicleType.Battleship)
+                {
+                    b.VehicleOn(largest, 34f, 0f, 84f, 0f);
+                    b.VehicleOn(CityVehicleType.Cruiser, -30.4f, 0f, 64f, 0f);
+                }
+                else
+                {
+                    b.VehicleOn(largest, 44.8f, 0f, 93f, 0f);
+                    b.VehicleOn(CityVehicleType.Destroyer, -28f, 0f, 51f, 0f);
+                }
                 b.VehicleOn(CityVehicleType.Destroyer, -28f, 0f, -51f, 180f);
             });
         }
