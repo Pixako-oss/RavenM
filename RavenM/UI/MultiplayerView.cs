@@ -420,7 +420,7 @@ namespace RavenM.UI
             settings.Wallhack = Option(x, ref y, "WALLHACK", settings.Wallhack);
 
             y += 84f;
-            string help = "You choose Instant Action, a campaign, classic Conquest or Earth Strategy after the lobby is open. In a campaign, friends can fight with you or play the enemy.";
+            string help = "You choose Instant Action, a campaign, classic Conquest or Strategy after the lobby is open. In a campaign, friends can fight with you or play the enemy.";
             MenuGui.Label(new Rect(x, y, 760f, 90f), help, 22, MenuGui.DIM, TextAnchor.UpperLeft, wrap: true);
 
             if (MainButton("CREATE LOBBY", model.IsReady && settings.Name.Trim() != string.Empty))
@@ -739,7 +739,7 @@ namespace RavenM.UI
                 row = y;
                 if (MenuButton(x, ref row, half, "INSTANT ACTION"))
                     model.OpenInstantAction();
-                if (MenuButton(x + half + 8f, ref y, half, "EARTH STRATEGY", 20))
+                if (MenuButton(x + half + 8f, ref y, half, "STRATEGY", 20))
                     model.OpenStrategy();
             }
         }
@@ -893,8 +893,8 @@ namespace RavenM.UI
             const string help =
                 "1. One player opens HOST GAME and creates a lobby.\n"
                 + "2. Friends join from FIND GAME, with a Steam invite, or with the lobby code.\n"
-                + "3. The host sets up Instant Action, a campaign, classic Conquest or Earth Strategy. Everyone else joins each battle automatically.\n"
-                + "4. In both kinds of Conquest and in Earth Strategy, everyone sees the board, and one player on the enemy side moves the enemy's troops.\n\n"
+                + "3. The host sets up Instant Action, a campaign, classic Conquest or Strategy. Everyone else joins each battle automatically.\n"
+                + "4. In both kinds of Conquest and in Strategy, everyone sees the board, and one player on the enemy side moves the enemy's troops.\n\n"
                 + "Everyone needs the same version of RavenM and the game. Missing Workshop mods are downloaded when you join.\n"
                 + "Press M in the menu to show or hide this screen. Choose your microphone on the VOICE page.";
             MenuGui.Label(new Rect(x, y, 1060f, 420f), help, 24, MenuGui.TEXT, TextAnchor.UpperLeft, wrap: true);

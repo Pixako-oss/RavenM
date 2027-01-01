@@ -428,7 +428,7 @@ namespace RavenM.UI
             model.CanMoveMembers = lobby.IsLobbyOwner && !lobby.IsSideFixed;
             model.LobbyStatus = lobby.isChatOnlyLobby ? "You can only chat in this lobby."
                 : ConquestScreen.IsAvailable ? "A game of Conquest is running."
-                : StrategyScreen.IsAvailable ? "A game of Earth Strategy is running."
+                : StrategyScreen.IsAvailable ? "A game of Strategy is running."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BOARD ? "The host is on the campaign board."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BATTLE ? "A campaign battle is running."
                 : isStarted ? "The match is running."
