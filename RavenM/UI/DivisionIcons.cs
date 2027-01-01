@@ -35,7 +35,7 @@ namespace RavenM.UI
             new Group("AIR", "jet", "bomber", "airplane", "wings", "helicopter", "AttackHelicopter", "rocket-launch", "bird"),
             new Group("SIGNS", "star", "shield", "shield-star", "sword-cross", "axe-battle", "crown", "medal", "trophy", "flag-variant", "lightning-bolt", "fire",
                 "snowflake", "white-balance-sunny", "weather-night", "terrain", "pine-tree", "radioactive", "biohazard", "chess-knight", "chess-rook"),
-            new Group("FUN", "skull", "skull-crossbones", "pirate", "ghost", "ninja", "robot", "alien", "emoticon-devil", "emoticon-cool", "space-invaders", "ufo",
+            new Group("MISC", "skull", "skull-crossbones", "pirate", "ghost", "ninja", "robot", "alien", "emoticon-devil", "emoticon-cool", "space-invaders", "ufo",
                 "cat", "dog", "duck", "shark", "spider", "snake", "owl", "bat", "penguin", "paw", "horse-variant", "unicorn-variant", "elephant", "pig", "rabbit", "panda",
                 "heart", "cards-spade", "cards-club", "dice-5", "clover", "pizza", "hamburger", "beer", "mushroom", "fruit-pineapple", "halloween", "mustache",
                 "sunglasses", "guitar-electric", "coffin", "bone"),
