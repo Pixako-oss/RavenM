@@ -64,7 +64,10 @@ namespace RavenM.Strategy
             json["workshop"] = UseWorkshopMaps;
             json["fog"] = HasFog;
             if (IsStarted)
+            {
                 json["land"] = LandToText();
+                json["cells"] = Grid.Count;
+            }
             json["recent"] = ToJson(RecentMaps);
             json["nextUnit"] = nextUnit;
             json["nextDesign"] = nextDesign;
@@ -247,7 +250,8 @@ namespace RavenM.Strategy
                 && (state.Battle == null || state.Battle.Units.All(x => x.Count > 0 && x.All(id => state.GetUnit(id) != null)));
             if (!isValid)
                 throw new FormatException("This strategy board is damaged.");
-            if (json.HasKey("land"))
+            // Older games were saved with a coarser grid.
+            if (json.HasKey("land") && json["cells"].AsInt == Grid.Count)
                 state.LandFromText(json["land"].Value);
             else if (state.IsStarted)
                 state.StartLand();

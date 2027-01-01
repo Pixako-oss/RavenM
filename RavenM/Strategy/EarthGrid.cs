@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 using RavenM.Conquest;
 
@@ -76,6 +77,11 @@ namespace RavenM.Strategy
         private readonly int[] landParts;
         private readonly int[] seaParts;
 
+        /// <summary>
+        /// The largest sea. All others are lakes.
+        /// </summary>
+        public readonly int Ocean;
+
         // Land next to the sea, and for each of them one such cell of the sea.
         private readonly List<int> coast = new List<int>();
         private readonly List<int> coastSea = new List<int>();
@@ -96,6 +102,7 @@ namespace RavenM.Strategy
             visited = new int[cells.Length];
             landParts = FindParts(LAND);
             seaParts = FindParts(SEA);
+            Ocean = seaParts.Where(x => x != 0).GroupBy(x => x).OrderByDescending(x => x.Count()).First().Key;
 
             for (int i = 0; i < cells.Length; i++)
             {

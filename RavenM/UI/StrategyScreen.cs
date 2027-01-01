@@ -268,7 +268,7 @@ namespace RavenM.UI
             {
                 var start = state.Cities.Find(x => x.Owner == model.Team);
                 if (start != null)
-                    view.LookAt(start.Position, 2.5f);
+                    view.LookAt(start.Position, 4f);
             }
             wasStarted = state.IsStarted;
             // Nobody should miss a battle.

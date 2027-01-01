@@ -258,6 +258,12 @@ namespace RavenM.Strategy
                     entry = coast;
                 }
             }
+            // Until a city has a map of its own, the land around it has to do.
+            if (entry == null)
+            {
+                key = State.Battle.HasShips ? State.CoastMapKey : State.FieldMapKey;
+                entry = ConquestCityMaps.Find(key);
+            }
             if (entry != null)
                 State.SetMap(CITY_MAP + key, entry.GetName());
             else

@@ -35,8 +35,8 @@ namespace RavenM.UI
             texture = new Texture2D(COLUMNS, ROWS, TextureFormat.RGBA32, false)
             {
                 hideFlags = HideFlags.HideAndDontSave,
-                wrapMode = TextureWrapMode.Clamp,
             };
+            ControlMap.Loop(texture);
         }
 
         /// <param name="team">The team whose sight is shown, or -1 for everything</param>

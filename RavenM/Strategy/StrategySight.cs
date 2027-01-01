@@ -9,10 +9,10 @@ namespace RavenM.Strategy
     /// </summary>
     public partial class StrategyState
     {
-        private const float CITY_SIGHT = 0.07f;
-        private const float LAND_SIGHT = 0.05f;
-        private const float NAVAL_SIGHT = 0.06f;
-        private const float AIR_SIGHT = 0.09f;
+        private const float CITY_SIGHT = 0.035f;
+        private const float LAND_SIGHT = 0.025f;
+        private const float NAVAL_SIGHT = 0.03f;
+        private const float AIR_SIGHT = 0.045f;
 
         /// <summary>
         /// Seconds on the board.

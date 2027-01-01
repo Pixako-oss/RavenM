@@ -4,7 +4,7 @@ moves its units on it.
 
 Needs Python 3 with numpy, scipy and Pillow, and ne_10m_geography_regions_polys.geojson and ne_10m_glaciated_areas.geojson from
 Natural Earth (public domain): https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
-Reads earth.regions, so run build_earth_map.py first.
+Reads earth_land.png from the same folder, so run build_earth_map.py with "large" first.
 
 Usage: python build_earth_grid.py <folder with the .geojson files> <RavenM/assets> [<picture to check the result>]
 
@@ -22,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-from build_earth_map import DRY, LEFT, NORTH, SCALE, SEA, mercator
+from build_earth_map import DRY, LEFT, NORTH, SCALE, WIDTH, mercator
 
 STEP = 4
 LAND, WATER = 1, 2
@@ -47,30 +47,19 @@ STRAITS = [
     [(15.9, 37.6), (15.6, 38.3)],  # Messina
 ]
 
+# Islands with a city that are too small to be found. They are two squares wide.
+ISLANDS = [(-157.9, 21.4)]  # Oahu
+
 
 def main(source, target, preview=None):
-    with open(os.path.join(target, "earth.regions"), "rb") as file:
-        data = file.read()
-    width, height = struct.unpack("<HH", data[:4])
-    flat = np.empty(width * height, np.uint8)
-    index, position = 4, 0
-    while index < len(data):
-        region = data[index]
-        index += 1
-        length = shift = 0
-        while True:
-            part = data[index]
-            index += 1
-            length |= (part & 127) << shift
-            shift += 7
-            if part < 128:
-                break
-        flat[position:position + length] = region
-        position += length
-    land = flat.reshape(height, width) != SEA
+    land = np.array(Image.open(os.path.join(source, "earth_land.png")).convert("1"))
+    height, width = land.shape
+    # Pixels for each one of the normal size.
+    detail = width // WIDTH
+    scale = SCALE * detail
 
     def project(points):
-        return [(math.radians(x - LEFT) * SCALE, (mercator(NORTH) - mercator(y)) * SCALE) for x, y in points]
+        return [(math.radians(x - LEFT) * scale, (mercator(NORTH) - mercator(y)) * scale) for x, y in points]
 
     def mask(name, accept):
         image = Image.new("1", (width, height))
@@ -106,24 +95,30 @@ def main(source, target, preview=None):
     for kind, other in ((LAND, WATER), (WATER, LAND)):
         parts, _ = ndimage.label(grid & kind > 0, np.ones((3, 3)))
         sizes = np.bincount(parts.reshape(-1))
-        grid[(parts > 0) & (sizes[parts] < (3 if kind == LAND else 30)) & (grid == kind)] = other
+        grid[(parts > 0) & (sizes[parts] < (3 if kind == LAND else 30) * detail) & (grid == kind)] = other
+
+    for x, y in project(ISLANDS):
+        column, row = round(x / STEP) - 1, round(y / STEP) - 1
+        grid[row:row + 2, column:column + 2] = LAND
 
     x, y = np.meshgrid((np.arange(columns) + 0.5) * STEP, (np.arange(rows) + 0.5) * STEP)
-    longitude = LEFT + np.degrees(x / SCALE)
-    latitude = np.degrees(2 * np.arctan(np.exp(mercator(NORTH) - y / SCALE)) - np.pi / 2)
+    longitude = LEFT + np.degrees(x / scale)
+    latitude = np.degrees(2 * np.arctan(np.exp(mercator(NORTH) - y / scale)) - np.pi / 2)
 
     desert = mask("ne_10m_geography_regions_polys", lambda p: p["featurecla"] == "Desert" and p["name"] not in ("CAATINGAS", "PUNJAB", "Big Bend"))
-    dry = ndimage.gaussian_filter(desert.astype(float), 7)[:rows * STEP, :columns * STEP].reshape(rows, STEP, columns, STEP).mean(axis=(1, 3))
+    dry = ndimage.gaussian_filter(desert.astype(float), 7 * detail)[:rows * STEP, :columns * STEP].reshape(rows, STEP, columns, STEP).mean(axis=(1, 3))
     for east, north, w, h, strength in DRY:
         dry = np.maximum(dry, strength * np.exp(-((longitude - east) / w) ** 2 / 1.5 - ((latitude - north) / h) ** 2 / 1.5))
     ice = mask("ne_10m_glaciated_areas", lambda p: True)
-    icy = ndimage.gaussian_filter(ice.astype(float), 2)[:rows * STEP, :columns * STEP].reshape(rows, STEP, columns, STEP).mean(axis=(1, 3))
+    icy = ndimage.gaussian_filter(ice.astype(float), 2 * detail)[:rows * STEP, :columns * STEP].reshape(rows, STEP, columns, STEP).mean(axis=(1, 3))
 
     biome = np.full((rows, columns), TEMPERATE, np.uint8)
     biome[np.abs(latitude) < 21] = JUNGLE
     biome[dry > 0.42] = DESERT
     # Winters are colder in the east of the continents, and mild in the west of Europe.
     cold = np.interp(longitude, [-169, -140, -100, -60, -20, 10, 30, 50, 90, 130, 191], [57, 56, 50, 49, 62, 61, 54, 51, 49, 47, 52])
+    for x, y in project(ISLANDS):
+        biome[round(y / STEP) - 1:round(y / STEP) + 1, round(x / STEP) - 1:round(x / STEP) + 1] = JUNGLE
     biome[(latitude > cold) | (latitude < -50) | (icy > 0.4)] = SNOW
 
     result = grid | biome << 2

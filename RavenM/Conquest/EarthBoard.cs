@@ -33,7 +33,7 @@ namespace RavenM.Conquest
 
     /// <summary>
     /// The cities on the map of the Earth, and the ways between them.
-    /// The picture and the land of each city are made by `tools/earth-map/build_earth_map.py`, which needs the same order and projection.
+    /// The picture and the land of each city are made by `tools/earth-map/build_earth_map.py`, which needs the same projection.
     /// </summary>
     public static class EarthBoard
     {
@@ -45,6 +45,9 @@ namespace RavenM.Conquest
         public const float LEFT = -169f;
         public const float NORTH = 76f;
 
+        /// <summary>
+        /// The cities of the classic Conquest. `build_earth_map.py` needs the same order.
+        /// </summary>
         public static readonly EarthCity[] Cities =
         {
             new EarthCity("new_york", "New York", 40.7f, -74f),
@@ -68,6 +71,49 @@ namespace RavenM.Conquest
             new EarthCity("singapore", "Singapore", 1.35f, 103.8f),
             new EarthCity("sydney", "Sydney", -33.9f, 151.2f),
         };
+
+        /// <summary>
+        /// The real-time strategy mode has room for more. Each of them uses the battle map with the same id, if there is one.
+        /// </summary>
+        public static readonly EarthCity[] StrategyCities = Cities.Concat(new[]
+        {
+            new EarthCity("san_francisco", "San Francisco", 37.8f, -122.4f),
+            new EarthCity("chicago", "Chicago", 41.9f, -87.6f),
+            new EarthCity("toronto", "Toronto", 43.7f, -79.4f),
+            new EarthCity("miami", "Miami", 25.8f, -80.2f),
+            new EarthCity("bogota", "Bogotá", 4.7f, -74.1f),
+            new EarthCity("lima", "Lima", -12f, -77f),
+            new EarthCity("rio_de_janeiro", "Rio de Janeiro", -22.9f, -43.2f),
+            new EarthCity("santiago", "Santiago", -33.4f, -70.7f),
+            new EarthCity("stockholm", "Stockholm", 59.3f, 18.1f),
+            new EarthCity("berlin", "Berlin", 52.5f, 13.4f),
+            new EarthCity("warsaw", "Warsaw", 52.2f, 21f),
+            new EarthCity("kyiv", "Kyiv", 50.5f, 30.5f),
+            new EarthCity("madrid", "Madrid", 40.4f, -3.7f),
+            new EarthCity("rome", "Rome", 41.9f, 12.5f),
+            new EarthCity("athens", "Athens", 38f, 23.7f),
+            new EarthCity("casablanca", "Casablanca", 33.6f, -7.6f),
+            new EarthCity("kinshasa", "Kinshasa", -4.3f, 15.3f),
+            new EarthCity("addis_ababa", "Addis Ababa", 9f, 38.7f),
+            new EarthCity("johannesburg", "Johannesburg", -26.2f, 28f),
+            new EarthCity("tehran", "Tehran", 35.7f, 51.4f),
+            new EarthCity("riyadh", "Riyadh", 24.7f, 46.7f),
+            new EarthCity("karachi", "Karachi", 24.9f, 67f),
+            new EarthCity("delhi", "Delhi", 28.6f, 77.2f),
+            new EarthCity("kolkata", "Kolkata", 22.6f, 88.4f),
+            new EarthCity("bangkok", "Bangkok", 13.8f, 100.5f),
+            new EarthCity("jakarta", "Jakarta", -6.2f, 106.8f),
+            new EarthCity("manila", "Manila", 14.6f, 121f),
+            new EarthCity("shanghai", "Shanghai", 31.2f, 121.5f),
+            new EarthCity("seoul", "Seoul", 37.6f, 127f),
+            new EarthCity("melbourne", "Melbourne", -37.8f, 145f),
+            new EarthCity("honolulu", "Honolulu", 21.4f, -157.9f),
+            new EarthCity("reykjavik", "Reykjavik", 64.1f, -21.9f),
+            new EarthCity("panama_city", "Panama City", 9f, -79.5f),
+            new EarthCity("kathmandu", "Kathmandu", 27.7f, 85.3f),
+            new EarthCity("auckland", "Auckland", -36.9f, 174.8f),
+            new EarthCity("las_vegas", "Las Vegas", 36.2f, -115.1f),
+        }).ToArray();
 
         private static readonly string[][] LAND_LINKS =
         {
@@ -96,7 +142,7 @@ namespace RavenM.Conquest
         /// <returns>null if this is not one of the cities</returns>
         public static EarthCity Find(string id)
         {
-            return Cities.FirstOrDefault(x => x.Id == id);
+            return StrategyCities.FirstOrDefault(x => x.Id == id);
         }
 
         public static List<ConquestPoint> CreatePoints()
