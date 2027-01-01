@@ -62,6 +62,7 @@ namespace RavenM.Strategy
             json["surrender"] = IsSurrender;
             json["log"] = ToJson(Log);
             json["workshop"] = UseWorkshopMaps;
+            json["fog"] = HasFog;
             json["recent"] = ToJson(RecentMaps);
             json["nextUnit"] = nextUnit;
             json["nextDesign"] = nextDesign;
@@ -140,6 +141,7 @@ namespace RavenM.Strategy
                 battle["place"] = Battle.Place;
                 battle["key"] = Battle.MapKey;
                 battle["ships"] = Battle.HasShips;
+                battle["night"] = Battle.IsNight;
                 battle["blue"] = ToJson(Battle.Units[0]);
                 battle["red"] = ToJson(Battle.Units[1]);
                 battle["map"] = Battle.MapId;
@@ -169,6 +171,7 @@ namespace RavenM.Strategy
             state.IsSurrender = json["surrender"].AsBool;
             state.Log = json["log"].Children.Select(x => x.Value).ToList();
             state.UseWorkshopMaps = json["workshop"].AsBool;
+            state.HasFog = json["fog"].AsBool;
             state.RecentMaps = json["recent"].Children.Select(x => x.Value).ToList();
             state.nextUnit = json["nextUnit"].AsInt;
             state.nextDesign = json["nextDesign"].AsInt;
@@ -224,6 +227,7 @@ namespace RavenM.Strategy
                     Place = battle["place"].Value,
                     MapKey = battle["key"].Value,
                     HasShips = battle["ships"].AsBool,
+                    IsNight = battle["night"].AsBool,
                     Units = new[] { ToInts(battle["blue"]).ToList(), ToInts(battle["red"]).ToList() },
                     MapId = battle["map"].Value,
                     MapName = battle["mapName"].Value,

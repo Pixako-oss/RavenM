@@ -87,6 +87,7 @@ namespace RavenM.UI
             {
                 StrategyGame.StartNew();
                 StrategyGame.Current.State.UseWorkshopMaps = model.UseWorkshopMaps;
+                StrategyGame.Current.State.HasFog = model.UseFog;
                 CloseSetup();
             };
             model.ContinueGame = () =>
