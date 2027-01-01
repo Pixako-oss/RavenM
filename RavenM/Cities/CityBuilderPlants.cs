@@ -80,6 +80,11 @@ namespace RavenM.Cities
         /// </summary>
         public float Lushness = 1f;
 
+        /// <summary>
+        /// The colors of <see cref="CityTree.Blossom"/>.
+        /// </summary>
+        public int[] Blossoms = { 0xE7AEBF, 0xEFC2CE, 0xDE9BB0 };
+
         public CityMeadow Meadow = new CityMeadow();
 
         /// <summary>
@@ -270,7 +275,7 @@ namespace RavenM.Cities
                 }
                 case CityTree.Blossom:
                 {
-                    int bark = Bark(0x5A4640), pink = Green(0xE7AEBF, 0xEFC2CE, 0xDE9BB0), petals = Foliage(pink, Tone(pink, 1.15f));
+                    int bark = Bark(0x5A4640), pink = Green(Blossoms), petals = Foliage(pink, Tone(pink, 1.15f));
                     Limb(0f, -0.4f, 0f, 0.1f * s, 1.5f * s, 0f, 0.24f * s, 0.18f * s, bark);
                     Ring(5, 1.25f * s, (i, x, z) =>
                     {
