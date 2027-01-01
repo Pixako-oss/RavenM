@@ -47,7 +47,7 @@ namespace RavenM.Vehicles
 
         private const int GROUND = 1;
         private const float HALF_PONTOON = 3f, LANE_WIDTH = 4f, LONGEST_LINE = 20f;
-        private const float WAIT_BEFORE_LINE = 20f, MAX_DOCKING = 75f, MAX_LEAVING = 14f, MAX_PICKUP = 45f, MAX_BEACHING = 25f, ALONE_TIME = 10f;
+        private const float WAIT_BEFORE_LINE = 20f, MAX_DOCKING = 75f, MAX_LEAVING = 14f, MAX_PICKUP = 45f, MAX_BEACHING = 25f, ALONE_TIME = 10f, REST_TIME = 30f;
 
         private static readonly Dictionary<Vehicle, Ferry> ferries = new Dictionary<Vehicle, Ferry>();
         private static readonly Dictionary<SpawnPoint, List<Berth>> berths = new Dictionary<SpawnPoint, List<Berth>>();
@@ -70,6 +70,8 @@ namespace RavenM.Vehicles
         /// <summary>Did its soldiers get in since it went somewhere?</summary>
         private bool isLoading = true;
         private int exits;
+        /// <summary>When the last squad gave it up</summary>
+        private float leftAt = -100f;
 
         private Ferry(Boat boat)
         {
@@ -617,6 +619,15 @@ namespace RavenM.Vehicles
         }
 
         /// <summary>
+        /// Remembers that a squad gets out for good.
+        /// </summary>
+        public static void GiveUp(Vehicle vehicle)
+        {
+            if (vehicle != null && IsFerry(vehicle))
+                Of((Boat)vehicle).leftAt = Time.time;
+        }
+
+        /// <summary>
         /// An empty boat that someone left at this point, for a squad that has to cross the water.
         /// </summary>
         public static Vehicle FindAbandoned(SpawnPoint point, VehicleFilter filter, int passengers)
@@ -632,6 +643,9 @@ namespace RavenM.Vehicles
                     || boat.ownerTeam == 1 - point.owner || !filter.VehiclePassesFilter(boat))
                     continue;
                 if (passengers >= 0 && (boat.EmptySeats() < passengers || boat.minCrewCount > passengers))
+                    continue;
+                // Maybe it can't get away from there. Nobody should get in and out all the time.
+                if (ferries.TryGetValue(boat, out var ferry) && Time.time - ferry.leftAt < REST_TIME)
                     continue;
                 float distance = Vector3.Distance(boat.transform.position, point.transform.position);
                 if (distance >= closest || !IsNearLand(boat))
@@ -670,6 +684,12 @@ namespace RavenM.Vehicles
     public class FerryDropPatch
     {
         static void Postfix(Squad __instance, ref bool __result) => __result = Ferry.MayDrop(__instance, __result);
+    }
+
+    [HarmonyPatch(typeof(Squad), nameof(Squad.ExitVehicle))]
+    public class FerryGiveUpPatch
+    {
+        static void Prefix(Squad __instance) => Ferry.GiveUp(__instance.squadVehicle);
     }
 
     [HarmonyPatch(typeof(Squad), nameof(Squad.OrderIsDone))]
