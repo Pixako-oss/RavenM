@@ -20,6 +20,7 @@ namespace RavenM.UI
         public bool IsHost;
         public bool HasSave;
         public bool UseWorkshopMaps;
+        public bool UseFog = true;
 
         /// <summary>
         /// The team that this player commands, or -1 if they only watch.
@@ -61,6 +62,12 @@ namespace RavenM.UI
         public Func<Picture> GetSoldierPicture = () => null;
         public Action RefreshPictures = () => { };
 
+        /// <summary>
+        /// The team that only sees what is close to it, or -1 if everything is shown.
+        /// </summary>
+        public int FogTeam => State != null && State.HasFog && State.IsStarted && State.Winner == -1 ? Team : -1;
+        public bool CanSee(StrategyUnit unit) => FogTeam == -1 || State.CanSee(FogTeam, unit);
+
         public bool CanCommand => State != null && Team != -1 && State.IsStarted && State.Winner == -1 && State.Battle == null;
     }
 
@@ -96,6 +103,7 @@ namespace RavenM.UI
         public readonly DesignerView Designer = new DesignerView();
         private readonly UnitSymbols symbols = new UnitSymbols();
         private EarthMap earth;
+        private BoardShade shade;
 
         private readonly HashSet<int> selected = new HashSet<int>();
         private int selectedCity = -1;
@@ -230,10 +238,10 @@ namespace RavenM.UI
             }
             UpdateCamera();
 
-            var stacks = state != null ? CreateStacks(state) : new List<Stack>();
+            var stacks = state != null ? CreateStacks(model) : new List<Stack>();
             if (Event.current.type == EventType.Repaint)
             {
-                DrawEarth(state);
+                DrawEarth(model);
                 if (state != null)
                 {
                     if (state.IsStarted)
@@ -263,25 +271,28 @@ namespace RavenM.UI
 
         private static readonly StrategyCity[] NO_CITIES = new StrategyCity[0];
 
-        private void DrawEarth(StrategyState state)
+        private void DrawEarth(StrategyModel model)
         {
+            var state = model.State;
             var texture = (earth ??= new EarthMap()).GetTexture(state?.Cities ?? (IList<StrategyCity>)NO_CITIES, x => x.Id, x => x.Owner);
             float left = Mathf.Max(0f, ToBoardX(map.x)), right = Mathf.Min(EarthBoard.WIDTH, ToBoardX(map.xMax));
             float top = Mathf.Max(0f, ToBoardY(map.y)), bottom = Mathf.Min(1f, ToBoardY(map.yMax));
             var area = Rect.MinMaxRect(map.center.x + (left - center.x) * scale, map.center.y + (top - center.y) * scale,
                 map.center.x + (right - center.x) * scale, map.center.y + (bottom - center.y) * scale);
             // Textures start at the bottom.
-            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), texture,
-                new Rect(left / EarthBoard.WIDTH, 1f - bottom, (right - left) / EarthBoard.WIDTH, bottom - top));
+            var part = new Rect(left / EarthBoard.WIDTH, 1f - bottom, (right - left) / EarthBoard.WIDTH, bottom - top);
+            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), texture, part);
+            if (state != null && state.IsStarted)
+                GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), (shade ??= new BoardShade()).GetTexture(state, model.FogTeam), part);
         }
 
         private float ToBoardX(float x) => (x - map.center.x) / scale + center.x;
         private float ToBoardY(float y) => (y - map.center.y) / scale + center.y;
 
-        private List<Stack> CreateStacks(StrategyState state)
+        private List<Stack> CreateStacks(StrategyModel model)
         {
             var stacks = new List<Stack>();
-            foreach (var unit in state.Units.Where(x => !x.IsAboard).OrderBy(x => x.Id))
+            foreach (var unit in model.State.Units.Where(x => !x.IsAboard && model.CanSee(x)).OrderBy(x => x.Id))
             {
                 var position = ToScreen(unit.Position);
                 var stack = stacks.Find(x => x.Units[0].Team == unit.Team && Mathf.Abs(x.Position.x - position.x) < COUNTER_WIDTH * 0.8f
@@ -356,7 +367,7 @@ namespace RavenM.UI
                 MenuGui.Fill(new Rect(place.x - 11f, place.y - 11f, 22f, 22f), isPicked ? MenuGui.GREEN : Color.white);
             MenuGui.Fill(new Rect(place.x - 8f, place.y - 8f, 16f, 16f), Color.black);
             MenuGui.Fill(new Rect(place.x - 6f, place.y - 6f, 12f, 12f), city.Owner == -1 ? new Color(0.85f, 0.85f, 0.8f) : TeamColor(city.Owner));
-            if (city.Capturer != -1)
+            if (city.Capturer != -1 && (model.FogTeam == -1 || city.Capturer == model.Team || state.CanSee(model.FogTeam, city.Position)))
             {
                 var bar = new Rect(place.x - 22f, place.y + 30f, 44f, 6f);
                 MenuGui.Fill(bar, Color.black);
@@ -658,7 +669,8 @@ namespace RavenM.UI
                 MenuGui.Fill(new Rect(x, y, width, 54f), new Color(1f, 1f, 1f, team == model.Team ? 0.12f : 0.05f));
                 MenuGui.Fill(new Rect(x, y, 6f, 54f), TeamColor(team));
                 MenuGui.Label(new Rect(x + 18f, y + 3f, width - 24f, 26f), model.Players[team] + (team == model.Team ? " (you)" : ""), 20, MenuGui.TEXT);
-                string info = state.IsStarted ? $"{Count(state.Cities.Count(c => c.Owner == team), "city", "cities")}, {Count(state.Units.Count(u => u.Team == team), "division", "divisions")}"
+                string divisions = model.FogTeam != -1 && team != model.Team ? string.Empty : ", " + Count(state.Units.Count(u => u.Team == team), "division", "divisions");
+                string info = state.IsStarted ? Count(state.Cities.Count(c => c.Owner == team), "city", "cities") + divisions
                     : state.HasPicked[team] ? "has chosen a city" : "is choosing a city";
                 MenuGui.Label(new Rect(x + 18f, y + 28f, width - 24f, 24f), info, 17, MenuGui.DIM);
                 y += 60f;
@@ -746,6 +758,7 @@ namespace RavenM.UI
         {
             string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
                 : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
+                + (model.FogTeam != -1 ? "You only see enemies close to your cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
                 + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);
             var log = model.State.Log;
@@ -827,6 +840,8 @@ namespace RavenM.UI
             Text(x, ref y, width, city.Name, 28, MenuGui.TEXT);
             string owner = city.Owner == -1 ? "Nobody holds it" : city.Owner == model.Team ? "Yours" : $"Held by {model.Players[city.Owner]}";
             Text(x, ref y, width, $"{owner}, +${city.Income} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 18, MenuGui.DIM);
+            float hour = state.GetHour(city.Position.X);
+            Text(x, ref y, width, $"Local time: {(int)hour}:{(int)(hour * 6f) % 6}0{(StrategyState.IsNight(hour) ? ", night" : "")}", 18, MenuGui.DIM);
             if (city.Owner != model.Team || model.Team == -1)
                 return;
 
@@ -905,6 +920,9 @@ namespace RavenM.UI
             model.UseWorkshopMaps = MenuGui.Toggle(new Rect(x, y, width, 50f), "USE WORKSHOP MAPS TOO", model.UseWorkshopMaps);
             y += 60f;
             Text(x, ref y, width, "Only for places that have no map of their own yet.", 17, MenuGui.DIM);
+            model.UseFog = MenuGui.Toggle(new Rect(x, y, width, 50f), "FOG OF WAR", model.UseFog);
+            y += 60f;
+            Text(x, ref y, width, "Both sides only see enemies that are close to their cities and divisions.", 17, MenuGui.DIM);
 
             float bottom = area.yMax - 18f;
             if (BottomButton(x, ref bottom, width, "BACK TO THE LOBBY"))
@@ -930,7 +948,7 @@ namespace RavenM.UI
             var battle = state.Battle;
             string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers\n"
                 + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(x => state.DesignOf(x).Name).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
-            string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}\n\n"
+            string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}{(battle.IsNight ? ", at night" : "")}\n\n"
                 + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends choose for themselves. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
                     : $"The host starts the battle. You will {(model.IsSpectator ? "only watch it" : "fight in it")}, unless you change that here.");
             string title = $"BATTLE: {battle.Place.ToUpperInvariant()}";

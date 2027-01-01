@@ -75,8 +75,10 @@ namespace RavenM.Strategy
                 wanted = choices[mine.Count < 4 ? 0 : random.Next(choices.Count)];
             }
 
-            var enemies = state.Units.Where(x => x.Team != team).ToList();
-            float ToEnemy(int city) => enemies.Count == 0 ? 0f : enemies.Min(x => x.Position.DistanceTo(state.Cities[city].Position));
+            // It sees as little as a player.
+            var enemies = state.Units.Where(x => x.Team != team && state.CanSee(team, x)).Select(x => x.Position)
+                .Concat(state.Cities.Where(x => x.Owner == 1 - team).Select(x => x.Position)).ToList();
+            float ToEnemy(int city) => enemies.Count == 0 ? 0f : enemies.Min(x => x.DistanceTo(state.Cities[city].Position));
             foreach (int city in cities.OrderBy(x => state.Cities[x].Builds.Count).ThenBy(ToEnemy))
             {
                 if (state.CheckBuild(team, city, wanted) != null)
@@ -129,7 +131,7 @@ namespace RavenM.Strategy
 
             // Someone is taking one of ours.
             var threatened = NearestCity(state, unit, x => x.Owner == team && state.Units.Any(u => u.Team != team && state.IsLand(u) && !u.IsAboard
-                && u.Retreat <= 0f && u.Position.DistanceTo(x.Position) < 0.05f));
+                && u.Retreat <= 0f && u.Position.DistanceTo(x.Position) < 0.05f && state.CanSee(team, u)));
             if (threatened != null && threatened.Position.DistanceTo(unit.Position) < 0.12f && Around(state, threatened.Position, team) < Around(state, threatened.Position, 1 - team) * 1.5f)
             {
                 GoTo(state, unit, threatened.Position);
@@ -176,9 +178,10 @@ namespace RavenM.Strategy
                 && (x.Goal ?? (x.IsMoving ? x.Path[x.Path.Count - 1] : x.Position)).DistanceTo(city.Position) < 0.01f);
         }
 
-        private static float Around(StrategyState state, BoardPoint position, int team)
+        /// <param name="side">Of the enemy, only those that we can see count.</param>
+        private float Around(StrategyState state, BoardPoint position, int side)
         {
-            return state.Units.Where(x => x.Team == team && !x.IsAboard && !state.DesignOf(x).IsAir && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS).Sum(state.GetStrength);
+            return state.Units.Where(x => x.Team == side && !x.IsAboard && !state.DesignOf(x).IsAir && x.Position.DistanceTo(position) < StrategyState.BATTLE_RADIUS && state.CanSee(team, x)).Sum(state.GetStrength);
         }
 
         private static StrategyCity NearestCity(StrategyState state, StrategyUnit unit, Func<StrategyCity, bool> isAllowed)

@@ -329,6 +329,7 @@ namespace RavenM.Strategy
             {
                 gameMode = mode,
                 configuration = configuration,
+                nightMode = State.Battle.IsNight,
                 playerTeam = isSpectator ? GameManager.SPECTATOR_TEAM : HOST_TEAM,
                 // The first mutator unlocks all weapons, like in Instant Action.
                 playerHasAllWeapons = gameInfo.activeMutators.Contains(ModManager.instance.builtInMutators[0]),

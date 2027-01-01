@@ -137,6 +137,7 @@ namespace RavenM.Strategy
         /// </summary>
         public string MapKey = string.Empty;
         public bool HasShips;
+        public bool IsNight;
 
         /// <summary>
         /// The units that fight, for each team.
@@ -690,6 +691,8 @@ namespace RavenM.Strategy
                     return !isNaval && DesignOf(target).IsNaval ? Board(unit, target, null) : MoveTo(unit, target.Position);
                 if (unit.IsAboard)
                     return "It has to land first.";
+                if (!CanSee(unit.Team, target))
+                    return "You can't see it any more.";
                 string error = MoveTo(unit, target.Position);
                 if (error == null)
                     unit.Target = target.Id;
@@ -1082,6 +1085,16 @@ namespace RavenM.Strategy
                     Changed();
                     continue;
                 }
+                if (!CanSee(unit.Team, target))
+                {
+                    // Look for it where it was last.
+                    if (!unit.IsMoving)
+                    {
+                        unit.Target = -1;
+                        Changed();
+                    }
+                    continue;
+                }
                 var end = unit.IsMoving ? unit.Path[unit.Path.Count - 1] : unit.Position;
                 if (end.DistanceTo(target.Position) < CONTACT * 0.6f)
                     continue;
@@ -1207,7 +1220,7 @@ namespace RavenM.Strategy
             if (city != -1 && !(HasRoomFor(city, blue) && HasRoomFor(city, red)))
                 city = -1;
 
-            var battle = new StrategyBattle { Attacker = attacker, Position = position, City = city };
+            var battle = new StrategyBattle { Attacker = attacker, Position = position, City = city, IsNight = IsNight(GetHour(position.X)) };
             bool allowShips = isSea || city == -1 || Cities[city].IsCoastal;
             ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : (allowShips || !DesignOf(x).IsNaval) && (city == -1 || HasRoomFor(city, x)));
             battle.HasShips = battle.Units.Any(x => x.Any(id => DesignOf(GetUnit(id)).IsNaval));
