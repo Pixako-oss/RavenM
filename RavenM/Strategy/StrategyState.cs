@@ -1296,34 +1296,6 @@ namespace RavenM.Strategy
         }
 
         /// <summary>
-        /// Decide the battle by chance. What the units are worth matters most, and the defender has a small advantage.
-        /// </summary>
-        public void AutoResolve(Random random)
-        {
-            var strength = Enumerable.Range(0, 2).Select(team => Battle.Units[team].Sum(x => (double)GetStrength(GetUnit(x))) * (team == Battle.Attacker ? 1 : 1.15)).ToArray();
-            // Strength counts twice, as more units also last longer.
-            double blue = strength[0] * strength[0] * (0.6 + random.NextDouble() * 0.8);
-            double red = strength[1] * strength[1] * (0.6 + random.NextDouble() * 0.8);
-            int winner = blue >= red ? 0 : 1;
-            double ratio = Math.Sqrt(Math.Min(blue, red) / Math.Max(1, Math.Max(blue, red)));
-            var losses = new double[2];
-            losses[winner] = ratio * 0.7;
-            losses[1 - winner] = 0.65 + random.NextDouble() * 0.45;
-
-            var survivors = new Dictionary<int, StrategySurvivors>();
-            for (int team = 0; team < 2; team++)
-            {
-                foreach (var unit in Battle.Units[team].Select(GetUnit))
-                {
-                    double chance = 1 - losses[team];
-                    int Keep(int count) => Enumerable.Range(0, count).Count(x => random.NextDouble() < chance);
-                    survivors[unit.Id] = new StrategySurvivors { Soldiers = unit.Soldiers.Select(Keep).ToArray(), Vehicles = unit.Vehicles.Select(Keep).ToArray() };
-                }
-            }
-            EndBattle(winner, survivors);
-        }
-
-        /// <summary>
         /// Choose any map that was made for ships or for land. Used while there is none for the place.
         /// </summary>
         public void ChooseMap(IEnumerable<ConquestMapInfo> maps, Random random)

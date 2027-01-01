@@ -110,14 +110,25 @@ namespace RavenM.UI
             model.SetAirSupport = (units, isAllowed) => Send(StrategyGame.SetAirSupport(units, isAllowed));
             model.Surrender = () => Send(StrategyGame.Surrender());
             model.ChangeMap = () => StrategyGame.Current.ChooseMap();
-            model.AutoResolve = () => StrategyGame.Current.AutoResolve();
-            model.Fight = () => StrategyGame.Current.StartBattle();
+            model.Fight = () => Join(false);
+            model.Spectate = () => Join(true);
             model.SaveDesign = DesignStore.Save;
             model.DeleteDesign = DesignStore.Delete;
             model.GetWeaponPicture = x => GamePictures.GetWeapon(x.Id);
             model.GetVehiclePicture = x => GamePictures.GetVehicle(x.Id, model.Team);
             model.GetSoldierPicture = () => GamePictures.GetSoldier(model.Team);
             model.RefreshPictures = GamePictures.Refresh;
+        }
+
+        /// <summary>
+        /// The host also starts the battle with this.
+        /// </summary>
+        private static void Join(bool isSpectator)
+        {
+            if (IsHost)
+                StrategyGame.Current.StartBattle(isSpectator);
+            else
+                StrategyGame.IsSpectator = isSpectator;
         }
 
         /// <summary>
@@ -262,6 +273,7 @@ namespace RavenM.UI
             if (hasBattle && !hadBattle)
             {
                 isVisible = true;
+                StrategyGame.IsSpectator = false;
                 view.Designer.Close();
             }
             hadBattle = hasBattle;
@@ -333,6 +345,7 @@ namespace RavenM.UI
             UpdateArsenal();
             model.State = isSetup ? null : GetState();
             model.IsHost = IsHost;
+            model.IsSpectator = StrategyGame.IsSpectator;
             model.OwnDesigns = DesignStore.Designs;
             model.Error = Time.unscaledTime < errorTime + 6f ? error : string.Empty;
             model.CanUseKeys = !ChatManager.instance.TypeIntention;

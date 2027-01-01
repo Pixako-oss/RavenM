@@ -96,10 +96,6 @@ namespace RavenM
                 LobbySystem.instance.SetLobbyDataDedup("started", "yes");
             }
 
-            if (GameManager.instance.gameModeParameters != null && GameManager.instance.gameModeParameters.playerTeam == -1)
-            {
-                LobbySystem.instance.EnableWallhack = true;
-            }
             LobbySystem.instance.ReadyToPlay = false;
             CampaignBattle.isLevelStarting = true;
             return true;
@@ -109,6 +105,29 @@ namespace RavenM
     [HarmonyPatch(typeof(LoadoutUi), nameof(LoadoutUi.OnDeployClick))]
     public class FirstDeployPatch
     {
+        /// <summary>
+        /// Has everyone who takes part loaded the map?
+        /// </summary>
+        public static bool IsEveryoneReady()
+        {
+            foreach (var memberId in LobbySystem.instance.GetLobbyMembers())
+            {
+                if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "ready") != "yes")
+                {
+                    // Ignore players that just joined and are loading mods.
+                    if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "loaded") != "yes")
+                        continue;
+
+                    // Guests stay in the lobby.
+                    if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "team") == LobbySystem.HASH_LOBBYDATAM_TEAM_GUEST)
+                        continue;
+
+                    return false;
+                }
+            }
+            return true;
+        }
+
         static bool Prefix()
         {
             if (LobbySystem.instance.InLobby)
@@ -118,21 +137,8 @@ namespace RavenM
                     return true;
 
                 // Wait for everyone to load in first.
-                foreach (var memberId in LobbySystem.instance.GetLobbyMembers())
-                {
-                    if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "ready") != "yes")
-                    {
-                        // Ignore players that just joined and are loading mods.
-                        if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "loaded") != "yes")
-                            continue;
-
-                        // Guests stay in the lobby.
-                        if (SteamMatchmaking.GetLobbyMemberData(LobbySystem.instance.ActualLobbyID, memberId, "team") == LobbySystem.HASH_LOBBYDATAM_TEAM_GUEST)
-                            continue;
-
-                        return false;
-                    }
-                }
+                if (!IsEveryoneReady())
+                    return false;
             }
             if (IngameNetManager.instance.IsHost || LobbySystem.instance.IsLobbyOwner)
             {
