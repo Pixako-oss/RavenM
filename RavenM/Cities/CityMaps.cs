@@ -86,6 +86,12 @@ namespace RavenM.Cities
             Add("kolkata", "Kolkata", Kolkata.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("karachi", "Karachi", Karachi.Build, true, true, MapMetaData.MapBiome.Desert),
             Add("tehran", "Tehran", Tehran.Build, false, true),
+            Add("riyadh", "Riyadh", Riyadh.Build, false, true, MapMetaData.MapBiome.Desert),
+            Add("addis_ababa", "Addis Ababa", AddisAbaba.Build, false, true),
+            Add("kinshasa", "Kinshasa", Kinshasa.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("johannesburg", "Johannesburg", Johannesburg.Build, false, true),
+            Add("melbourne", "Melbourne", Melbourne.Build, true, true),
+            Add("auckland", "Auckland", Auckland.Build, true, true),
             // For the battles of the strategy mode that aren't in a city
             Add(OPEN_SEA, "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
