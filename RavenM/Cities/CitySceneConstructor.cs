@@ -48,6 +48,7 @@ namespace RavenM.Cities
         private static bool IsCityLoaded => points.Count > 0 && points[0] != null;
 
         private static string loadedId;
+        private static int loadedSize;
         /// <summary>The id of the city that is played, or null on other maps</summary>
         public static string LoadedMap => IsCityLoaded ? loadedId : null;
 
@@ -637,9 +638,38 @@ namespace RavenM.Cities
             }
         }
 
+        /// <summary>
+        /// Makes something flat at least as wide as the map. The game's water may end before that on the largest ones.
+        /// </summary>
+        private static void Cover(GameObject surface, float width)
+        {
+            var renderers = surface.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0)
+                return;
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+                bounds.Encapsulate(renderer.bounds);
+            float least = Mathf.Min(bounds.size.x, bounds.size.z);
+            if (least < 1f || least >= width)
+                return;
+            Plugin.logger.LogInfo($"{surface.name} is {least:0} m wide and has to be {width:0} m");
+            surface.transform.localScale *= width / least;
+        }
+
+        /// <summary>
+        /// The water that the paths of boats are on is an object of the game with a fixed size.
+        /// </summary>
+        public static void CoverWater(List<GameObject> surfaces)
+        {
+            if (IsCityLoaded && surfaces != null && surfaces.Count > 0 && surfaces[0] != null)
+                Cover(surfaces[0], loadedSize + 20f);
+        }
+
         private void PathfindingBoxes()
         {
             WaterLevelObject().layer = LayerMask.NameToLayer("Water");
+            loadedSize = map.Size;
+            Cover(WaterLevelObject(), map.Size);
 
             const float HEIGHT = CityMap.HIGHEST - CityMap.LOWEST + 20f;
             float width = map.Size + 20f;
@@ -650,7 +680,7 @@ namespace RavenM.Cities
             foreach (var area in map.Areas)
                 Land(middle + new Vector3(area.Center.X, 0f, area.Center.Z), area.Size.X, area.Size.Z);
             if (map.HasBoats)
-                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(width, 5f, width), 1f, map.BoatRadius, 0.01f, 1f);
+                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(width, 5f, width), Mathf.Max(1f, map.Size / 2048f), map.BoatRadius, 0.01f, 1f);
 
             var manager = PathfindingManager.instance;
             if (manager.waterRecastMeshPrefab == null)

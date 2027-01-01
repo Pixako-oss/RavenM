@@ -16,7 +16,7 @@ namespace RavenM.Vehicles
         /// <summary>As many soldiers as a ship counts for</summary>
         private const int LARGE_SHIP = 3, BOAT = 1;
 
-        public static bool IsOpenSea => CitySceneConstructor.LoadedMap == CityMaps.OPEN_SEA;
+        public static bool IsOpenSea => CityMaps.IsOpenSea(CitySceneConstructor.LoadedMap);
 
         /// <summary>
         /// Can it still take part in the battle? Landing craft can, but they have to bring someone ashore.

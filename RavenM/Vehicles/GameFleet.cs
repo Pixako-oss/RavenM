@@ -30,6 +30,8 @@ namespace RavenM.Vehicles
         private const int GROUND = 1;
         private const float INTERVAL = 0.25f, CREW_TIME = 12f, PATIENCE = 25f;
         private const int CELLS_PER_FRAME = 300, PARTS = 4;
+        /// <summary>In meters. Larger ones would hide the way between two ships at anchor.</summary>
+        private const float LARGEST_CELL = 13f;
 
         private static readonly Dictionary<Vehicle, Vessel> vessels = new Dictionary<Vehicle, Vessel>();
         private static readonly Dictionary<AiActorController, Vessel> captains = new Dictionary<AiActorController, Vessel>();
@@ -139,7 +141,7 @@ namespace RavenM.Vehicles
             float border = Mathf.Clamp(Mathf.Max(maxX - minX, maxZ - minZ) * 0.35f, 150f, 400f);
             float size = Mathf.Max(maxX - minX, maxZ - minZ) + 2f * border;
             nextCell = 0;
-            return new SeaChart(minX - border, minZ - border, maxX + border, maxZ + border, Mathf.Max(8f, size / 190f));
+            return new SeaChart(minX - border, minZ - border, maxX + border, maxZ + border, Mathf.Clamp(size / 190f, 8f, LARGEST_CELL));
         }
 
         private void Survey()
