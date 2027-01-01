@@ -382,132 +382,462 @@ namespace RavenM.Cities.Layouts
         }
 
         /// <summary>
-        /// Islands in the open sea, with bridges between them that boats can go under.
+        /// A battle between two fleets in the open sea. Both start on a large ship, and everything else is reached by boat or helicopter.
         /// </summary>
-        public static CityMap Islands(string id, string name, int seed)
+        public static CityMap OpenSea(string id, string name, int seed)
         {
             var b = new CityBuilder(id, name, seed);
             var nature = new Nature(b, FieldKind.Jungle);
-            // X, Z and radius of each
-            var isles = new[] { new V3(-214f, 0f, 66f), new V3(214f, 0f, 66f), new V3(0f, 0f, 50f), new V3(-84f, 150f, 42f), new V3(84f, -150f, 42f), new V3(96f, 140f, 36f), new V3(-96f, -140f, 36f) };
-            float Land(float x, float z)
+            const float FLEET = 282f, DEEP = -13.5f;
+            // X, radius and Z of the islands, rocks and reefs. The last two numbers are the height and how long they are.
+            var isles = new[]
             {
+                new[] { 62f, 205f, 46f, 15f, 1.5f }, new[] { -62f, -205f, 38f, 3f, 1.7f },
+                new[] { -168f, 268f, 40f, 34f, 1.2f }, new[] { 176f, -272f, 44f, 38f, 1.3f }, new[] { 214f, 244f, 24f, 22f, 1f }, new[] { -224f, -236f, 26f, 24f, 1.1f },
+                new[] { -126f, 84f, 13f, 17f, 1f }, new[] { -146f, 96f, 8f, 9f, 1f },
+                new[] { 196f, 108f, 15f, 20f, 1.2f }, new[] { 214f, 128f, 9f, 11f, 1f }, new[] { -196f, -108f, 15f, 21f, 1.2f }, new[] { -216f, -126f, 9f, 12f, 1f }, new[] { 126f, -84f, 13f, 17f, 1f }, new[] { 146f, -96f, 8f, 10f, 1f },
+                new[] { -60f, -66f, 9f, 11f, 1f }, new[] { 62f, 70f, 9f, 12f, 1f }, new[] { 10f, 300f, 20f, 20f, 1.4f }, new[] { 0f, -310f, 22f, 24f, 1.5f },
+            };
+            float Land(float x, float z, out float high)
+            {
+                // The coast isn't round.
+                float wx = x + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed, 3) - 0.5f), wz = z + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed + 50, 3) - 0.5f);
                 float most = -1000f;
+                high = 0f;
                 foreach (var isle in isles)
                 {
-                    float dx = x - isle.X, dz = z - isle.Y, away = (float)Math.Sqrt(dx * dx + dz * dz);
-                    most = Math.Max(most, isle.Z + 5f * (CityMath.Fractal(x / 26f, z / 26f, seed, 2) - 0.5f) - away);
+                    float dx = (wx - isle[0]) / isle[4], dz = (wz - isle[1]) * (isle[4] > 1f ? 1.15f : 1f), land = isle[2] - (float)Math.Sqrt(dx * dx + dz * dz);
+                    if (land <= most)
+                        continue;
+                    most = land;
+                    high = isle[3] * CityMath.Smooth(0f, isle[2] * 0.75f, land);
                 }
                 return most;
             }
+            V3 lightAt = new V3(70f, 0f, 198f), wreckAt = new V3(-62f, 0f, -203f);
             b.Landscape((x, z) =>
             {
-                float land = Land(x, z), hills = 4.6f + 5f * CityMath.Fractal(x / 34f, z / 34f, seed + 1, 3) * CityMath.Smooth(14f, 32f, land);
-                return CityMath.Lerp(-8f, hills, CityMath.Smooth(-13f, 9f, land));
+                float land = Land(x, z, out float high), ground = 2.2f + high * (0.55f + 0.9f * CityMath.Fractal(x / 17f, z / 17f, seed + 7, 3));
+                // Level ground for the two that people fight for
+                ground = CityMath.Lerp(ground, 4.6f, CityMath.Smooth(34f, 18f, Round(x, z, lightAt.X, lightAt.Z)));
+                ground = CityMath.Lerp(ground, 3f, CityMath.Smooth(34f, 18f, Round(x, z, wreckAt.X, wreckAt.Z)));
+                return CityMath.Lerp(DEEP, ground, CityMath.Smooth(-15f, 4f, land));
             }, nature.Ground);
-            b.Cover(nature.Beach, (x, z, h) => Land(x, z) < 8f);
-            b.Cover(nature.Bed, (x, z, h) => h < -2f);
-            b.Horizon(nature.Beach, nature.Houses);
+            b.Cover(nature.Beach, (x, z, h) => h < 3.4f);
+            b.Cover(nature.Rock, (x, z, h) => h > -2f && Steep(b, x, z) > 0.62f || h > -4f && Land(x, z, out float high) < 9f && high > 6f);
+            b.Cover(nature.Bed, (x, z, h) => h < -4f);
+            b.Horizon(nature.Bed, nature.Houses);
             b.NoDistantHouses = (x, z) => true;
             b.Wild = (x, z) => true;
 
-            CityRoad Way(CityStyle style, params float[] spots) => b.Road(8f, style, nature.Path, -1, spots);
-            void Cross(int from, int to)
-            {
-                V3 a = isles[from], c = isles[to];
-                float dx = c.X - a.X, dz = c.Y - a.Y, length = (float)Math.Sqrt(dx * dx + dz * dz);
-                dx /= length;
-                dz /= length;
-                float start = a.Z - 13f, end = length - c.Z + 13f;
-                Way(null, a.X, a.Y, a.X + dx * (start + 2f), a.Y + dz * (start + 2f));
-                Way(null, a.X + dx * (end - 2f), a.Y + dz * (end - 2f), c.X, c.Y);
-            }
-            void Span(int from, int to)
-            {
-                V3 a = isles[from], c = isles[to];
-                float dx = c.X - a.X, dz = c.Y - a.Y, length = (float)Math.Sqrt(dx * dx + dz * dz);
-                dx /= length;
-                dz /= length;
-                float start = a.Z - 13f, end = length - c.Z + 13f, yaw = CityBuilder.Direction(a.X, a.Y, c.X, c.Y);
-                b.Bridge(a.X + dx * start, a.Y + dz * start, a.X + dx * end, a.Y + dz * end, 7f, 3.4f, nature.Wood, b.Paint(0x6B5238), 1f, false);
-                for (float along = start + 24f; along < end - 12f; along += 26f)
-                    b.At(a.X + dx * along, 0f, a.Y + dz * along, yaw, () =>
-                    {
-                        foreach (float side in new[] { -2.8f, 2.8f })
-                            b.Cylinder(side, -9f, 0f, 0.4f, 13.6f, b.Paint(0x5B4630), 6);
-                    });
-            }
-            int[] ways = { 0, 3, 0, 6, 3, 2, 6, 2, 2, 5, 2, 4, 5, 1, 4, 1 };
-            for (int i = 0; i < ways.Length; i += 2)
-                Cross(ways[i], ways[i + 1]);
-            for (int i = 0; i < ways.Length; i += 2)
-                Span(ways[i], ways[i + 1]);
+            int west = b.Point("West Fleet", -FLEET, 0f, 0, 2f, 34f, 120f);
+            int east = b.Point("East Fleet", FLEET, 0f, 1, 2f, 34f, 120f);
+            int rig = b.Point("Oil Rig", 0f, 0f, -1, 2f, 52f, 74f);
+            int north = b.Point("North Fort", -122f, 138f, -1, 2f, 42f, 62f);
+            int south = b.Point("South Fort", 122f, -138f, -1, 2f, 42f, 62f);
+            int light = b.Point("Lighthouse Rock", lightAt.X, lightAt.Z, -1, 9f, 44f, 72f);
+            int wreck = b.Point("Shipwreck", wreckAt.X, wreckAt.Z, -1, 9f, 44f, 72f);
+            b.LinkByWater(west, north, west, rig, west, wreck, north, rig, north, light, rig, light, rig, wreck, rig, south, wreck, south, east, south, east, rig, east, light);
 
-            int west = b.Point("West Harbor", -214f, 0f, 0, 15f, 18f, 120f);
-            int east = b.Point("East Harbor", 214f, 0f, 1, 15f, 18f, 120f);
-            int middle = b.Point("Temple Island", 0f, 0f, -1, 12f);
-            int north = b.Point("Palm Island", -84f, 150f, -1, 11f);
-            int south = b.Point("Fisher Island", 84f, -150f, -1, 11f);
-            int radio = b.Point("Radio Island", 96f, 140f, -1, 11f);
-            int wreck = b.Point("Wreck Island", -96f, -140f, -1, 11f);
-            b.Link(west, north, west, wreck, north, middle, wreck, middle, middle, radio, middle, south, radio, east, south, east);
-            b.LinkByWater(west, middle, east, middle, west, north, west, wreck, east, radio, east, south, north, radio, wreck, south);
+            Flagship(b, west, -FLEET, 0f, 1f);
+            Flagship(b, east, FLEET, 0f, -1f);
+            OilRig(b, rig, 0f, 0f);
+            SeaFort(b, north, -122f, 138f, 0f);
+            SeaFort(b, south, 122f, -138f, 180f);
 
-            Camp(b, nature, -214f, 0f, 1f, true);
-            Camp(b, nature, 214f, 0f, -1f, true);
+            Lighthouse(b, 78f, 212f);
+            Landing(b, 64f, 182f, 0f, 20f);
+            b.Turret(CityTurretType.AntiTank, 62f, 186f, 190f);
+            b.Turret(CityTurretType.MachineGun, 84f, 190f, 160f);
+            Landing(b, -66f, -188f, 180f, 26f);
+            b.Turret(CityTurretType.AntiTank, -56f, -188f, 10f);
+            b.Turret(CityTurretType.MachineGun, -78f, -190f, 340f);
+            Wreck(b, -34f, -216f, 62f);
+            b.At(0f, -3.2f, 0f, 0f, () => b.Ship(-116f, -224f, 72f, 62f, 0x7A4632, false));
+            foreach (float x in new[] { -52f, -76f })
+                b.Crates(x, -212f, x);
+
             foreach (float side in new[] { -1f, 1f })
             {
-                Harbor(b, side * 214f, -58f, side);
-                Harbor(b, side * 214f, 58f, side, true);
+                // Marks the ways around the rocks
+                foreach (var spot in new[] { new V3(-80f, 0f, 80f), new V3(-126f, 0f, 84f), new V3(-44f, 0f, -52f), new V3(-170f, 0f, 30f), new V3(-170f, 0f, -40f), new V3(-20f, 0f, 120f) })
+                    Buoy(b, spot.X * side, spot.Z * side, side < 0f ? 0x3E7350 : 0xB5322B);
             }
-            Temple(b, nature, 2f, 26f, 15f);
-            Radio(b, 106f, 152f);
-            Hut(b, nature, -96f, 166f);
-            Hut(b, nature, 70f, -166f);
-            Hut(b, nature, 98f, -168f);
-            Hut(b, nature, -84f, -158f);
-            b.Ship(-150f, -186f, 62f, 70f, 0x6B4A38, true);
-            b.Turret(CityTurretType.MachineGun, -12f, -18f, 200f);
-            b.Turret(CityTurretType.MachineGun, 84f, 124f, 200f);
-            b.Turret(CityTurretType.MachineGun, -84f, -124f, 20f);
-            b.Turret(CityTurretType.AntiAir, 16f, -14f, 180f);
-            Finish(b, nature, seed, (x, z) => Land(x, z) > 9f, (x, z) => 30f);
-            b.Scatter(700, 0f, 0f, 300f, 4f, (x, z) => b.Tree(CityTree.Palm, x, z, 1f), (x, z) => Land(x, z) < 11f && Land(x, z) > 2f && b.Random.Chance(0.4f));
+            bool IsLand(float x, float z) => b.Height(x, z) > 1.6f;
+            b.Scatter(1400, 0f, 0f, 350f, 3.4f, (x, z) => b.Tree(CityTree.Round, x, z, b.Random.Range(0.7f, 1.05f)), (x, z) => b.Height(x, z) > 5f && Steep(b, x, z) < 0.9f && b.Random.Chance(0.7f));
+            b.Scatter(900, 0f, 0f, 350f, 4f, (x, z) => b.Tree(CityTree.Palm, x, z, 1f), (x, z) => IsLand(x, z) && b.Height(x, z) < 5f && b.Random.Chance(0.3f));
+            b.Scatter(500, 0f, 0f, 350f, 3f, (x, z) => b.Tree(CityTree.Bush, x, z, b.Random.Range(0.7f, 1.2f)), IsLand);
+            b.Scatter(500, 0f, 0f, 350f, 4f, (x, z) => b.Boulder(x, z, b.Random.Range(0.9f, 2.6f), nature.Rock), IsLand);
 
-            b.Map.Radius = 312f;
-            b.Map.Sky = new CitySky { Sun = 0xFFF2D4, SunPitch = 50f, SunYaw = 200f, Sky = 0x86B4D8, Equator = 0x9AB4BC, Ground = 0x5C6A5C, Fog = 0xC4DCE6, FogDensity = 0.0011f };
-            b.Map.Eye = new V3(-70f, 36f, -84f);
-            b.Map.Target = new V3(10f, 4f, 20f);
+            b.Map.Radius = 350f;
+            b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = 0.0012f };
+            b.Map.Eye = new V3(-84f, 40f, -76f);
+            b.Map.Target = new V3(0f, 10f, 0f);
             return b.Finish();
         }
+
+        #region At sea
+
+        /// <summary>
+        /// A way down from a deck to the water: a ramp along the side and a pontoon that boats lie at. Local, and goes towards negative Z.
+        /// </summary>
+        /// <param name="x">The edge of the deck</param>
+        /// <param name="outwards">1 when the sea is at positive X</param>
+        private static void Gangway(CityBuilder b, float x, float outwards, float top, float from, float length, float pontoon)
+        {
+            const float WIDE = 3.6f, LOW = 0.9f;
+            int steel = b.Paint(0x6E757A), planks = b.Planks(0x8C7A62), yellow = b.Paint(0xD9A62E);
+            float middle = x + outwards * WIDE / 2f;
+            b.Box(middle, top - 0.5f, from + 2.5f, WIDE, 0.5f, 5f, steel);
+            b.Beam(new V3(middle, LOW - 0.02f, from - length - 0.2f), new V3(middle, top, from + 0.1f), WIDE, 0.3f, steel, true, true);
+            b.Box(x + outwards * 3f, LOW - 0.9f, from - length - pontoon / 2f + 4f, 6f, 0.9f, pontoon + 8f, planks);
+            // Rail on the outside
+            b.Beam(new V3(x + outwards * (WIDE - 0.1f), LOW + 1.1f, from - length), new V3(x + outwards * (WIDE - 0.1f), top + 1.1f, from), 0.08f, 0.08f, yellow, false);
+            for (float along = 0f; along <= length; along += length / 5f)
+                b.Box(x + outwards * (WIDE - 0.1f), CityMath.Lerp(top, LOW, along / length), from - along, 0.08f, 1.1f, 0.08f, yellow, -1, 0f, false);
+            for (float along = 3f; along < pontoon; along += 8f)
+                b.Cylinder(x + outwards * 5.5f, LOW, from - length - along, 0.18f, 0.6f, steel, 6, false);
+        }
+
+        /// <summary>
+        /// A pier from the land at this spot, with a pontoon and boats at its end.
+        /// </summary>
+        private static void Landing(CityBuilder b, float x, float z, float yaw, float length)
+        {
+            float top = b.Height(x, z) + 0.05f;
+            int posts = b.Paint(0x6B5238);
+            b.At(x, 0f, z, yaw, () =>
+            {
+                b.Box(0f, top - 0.5f, -length / 2f, 3.6f, 0.5f, length, b.Planks());
+                for (float along = 4f; along <= length; along += 7f)
+                {
+                    foreach (float side in new[] { -1.5f, 1.5f })
+                        b.Cylinder(side, -8f, -along, 0.3f, top + 7.4f, posts, 6, false);
+                }
+                Gangway(b, -1.8f, 1f, top, -length, 10f, 14f);
+                b.VehicleOn(CityVehicleType.Dinghy, -5.3f, 0.4f, -length - 15f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 9f, 0.4f, -length - 14f, 180f);
+            });
+        }
+
+        /// <summary>
+        /// The ship that a team starts on. It lies at anchor, with helicopters on its deck and boats on both sides.
+        /// </summary>
+        private static void Flagship(CityBuilder b, int point, float x, float z, float way)
+        {
+            const float TOP = 10f, HALF = 15f, LONG = 74f;
+            int hull = b.Paint(0x7C868C), dark = b.Paint(0x4A5257), deck = b.Material(CityTexture.Asphalt, 0x5B6064, 0x4E5357, 6f), white = b.Paint(0xE4E4DC), red = b.Paint(0x8C3A30), yellow = b.Paint(0xD9A62E), glass = b.Paint(0x26323A);
+            float yaw = way > 0f ? 0f : 180f;
+            b.At(x, 0f, z, yaw, () =>
+            {
+                // Positive X looks at the enemy, and the bow is at negative Z.
+                b.Box(0f, -7f, 6f, 26f, 8f, LONG * 2f - 24f, red);
+                b.Box(0f, 1f, 4f, 28f, TOP - 1.6f, LONG * 2f - 20f, hull);
+                b.Taper(0f, -7f, -LONG + 7f, 8f, 3f, TOP + 6.4f, 28f, 16f, hull, -1, 0f, true, 0f, -4f);
+                b.Box(0f, TOP - 0.6f, 0f, HALF * 2f, 0.6f, LONG * 2f, dark, deck);
+                // Lines on the deck
+                for (float along = -LONG + 6f; along < LONG - 6f; along += 9f)
+                    b.Box(-3f, TOP, along, 0.5f, 0.03f, 5f, white, -1, 0f, false);
+                foreach (float side in new[] { -HALF + 0.5f, HALF - 0.5f })
+                    b.Box(side, TOP, 0f, 0.25f, 0.03f, LONG * 2f - 2f, yellow, -1, 0f, false);
+                foreach (float end in new[] { -46f, 46f })
+                {
+                    for (int i = 0; i < 16; i++)
+                        b.Box(-3f + CityMath.Sin(i * 22.5f) * 7f, TOP, end + CityMath.Cos(i * 22.5f) * 7f, 2.9f, 0.04f, 0.35f, white, -1, i * 22.5f, false);
+                    b.Box(-3f, TOP, end, 0.5f, 0.05f, 5f, white, -1, 0f, false);
+                    foreach (float side in new[] { -1.8f, 1.8f })
+                        b.Box(-3f + side, TOP, end, 0.5f, 0.05f, 6f, white, -1, 0f, false);
+                }
+                // The tower
+                b.Box(-10.6f, TOP, 4f, 7f, 7f, 26f, hull, dark);
+                b.Box(-10.8f, TOP + 7f, 1f, 6.4f, 3.4f, 15f, hull, dark);
+                b.Box(-10.8f, TOP + 8.5f, 1f, 6.55f, 1.1f, 15.15f, glass, -1, 0f, false);
+                b.Box(-10.8f, TOP + 10.4f, 1f, 7.4f, 0.4f, 16f, dark);
+                b.Box(-10.8f, TOP + 7f, 12f, 3.6f, 6f, 5f, dark);
+                b.At(-10.8f, TOP + 10.8f, 2f, 0f, () => b.LatticeTower(new[] { dark, hull }, 3, 0f, 1.1f, 0.16f, 6f, 0.6f, 0.12f, 13f, 0.15f, 0.08f));
+                b.Box(-10.8f, TOP + 15f, 2f, 5f, 0.5f, 0.3f, white, -1, 30f, false);
+                b.Box(-7.05f, TOP, -3f, 0.1f, 2.3f, 1.2f, dark, -1, 0f, false);
+                // Things to hide behind
+                foreach (var spot in new[] { new V3(6f, 0f, -18f), new V3(9f, 90f, 20f), new V3(4f, 0f, 66f), new V3(-10f, 90f, -26f), new V3(8f, 0f, -66f) })
+                {
+                    b.At(spot.X, TOP, spot.Z, spot.Y, () =>
+                    {
+                        b.Box(0f, 0f, 0f, 2.4f, 2.5f, 6f, b.Corrugated(b.Random.Pick(0x6E7A5C, 0x5C6B78, 0x8A7A54)));
+                        b.Box(2.3f, 0f, 1.6f, 1.4f, 1.2f, 1.4f, b.Planks(0x8A7048));
+                    });
+                }
+                Plane(b, 9.5f, TOP, 4f, 250f);
+                Plane(b, 9.5f, TOP, 36f, 250f);
+                Plane(b, 9f, TOP, -38f, 290f);
+                foreach (float side in new[] { -1f, 1f })
+                    Gangway(b, side * HALF, side, TOP, 24f, 24f, 52f);
+                // The chain of the anchor
+                b.Beam(new V3(3f, 7f, -LONG - 1f), new V3(5f, -13f, -LONG - 16f), 0.25f, 0.25f, dark, false);
+
+                foreach (float end in new[] { -62f, -52f, -30f, -8f, 12f, 28f, 56f, 64f })
+                {
+                    for (float side = -12f; side < 14f; side += 5f)
+                    {
+                        bool isFree = Math.Abs(side + 3f) > 8f || Math.Abs(Math.Abs(end) - 46f) > 11f;
+                        if (isFree && b.IsOpen(side, TOP, end))
+                            b.SpawnOn(point, side, TOP, end);
+                    }
+                }
+                b.PointOn(point, 1f, TOP, -4f);
+                b.VehicleOn(CityVehicleType.AttackHelicopter, -3f, TOP, -46f, 90f);
+                b.VehicleOn(CityVehicleType.TransportHelicopter, -3f, TOP, 46f, 90f);
+                b.TurretOn(CityTurretType.AntiAir, 11f, TOP, -56f, 90f);
+                b.TurretOn(CityTurretType.AntiAir, 11f, TOP, 56f, 90f);
+                b.TurretOn(CityTurretType.AntiTank, 12f, TOP, -10f, 90f);
+                b.TurretOn(CityTurretType.MachineGun, 12.5f, TOP, 14f, 90f);
+                b.TurretOn(CityTurretType.MachineGun, -12.5f, TOP, -40f, 270f);
+                // Boats at the pontoons, with more room for the larger ones
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.VehicleOn(CityVehicleType.Dinghy, side * 24.5f, 0.4f, -6f, 180f);
+                    b.VehicleOn(CityVehicleType.Dinghy, side * 24.5f, 0.4f, -18f, 180f);
+                    b.VehicleOn(CityVehicleType.AttackBoat, side * 26f, 0.4f, -32f, 180f);
+                    b.VehicleOn(CityVehicleType.AttackBoat, side * 26f, 0.4f, -47f, 180f);
+                }
+            });
+        }
+
+        /// <summary>
+        /// A parked jet, only for the looks and to hide behind.
+        /// </summary>
+        private static void Plane(CityBuilder b, float x, float y, float z, float yaw)
+        {
+            int body = b.Paint(0x8A949A), dark = b.Paint(0x5A646A), glass = b.Paint(0x26323A);
+            b.At(x, y, z, yaw, () =>
+            {
+                b.Box(0f, 1f, 1f, 1.5f, 1.3f, 8f, body);
+                b.Taper(0f, 1f, -4.6f, 1.5f, 3.2f, 1.3f, 0.7f, 2f, body, -1, 0f, false, 0f, 0.5f);
+                b.Box(0f, 2.3f, -2f, 0.9f, 0.6f, 2f, glass, -1, 0f, false);
+                b.Box(0f, 1.5f, 1.6f, 8f, 0.16f, 2.6f, dark, body);
+                b.Box(0f, 1.6f, 4.8f, 4.2f, 0.14f, 1.3f, dark, body, 0f, false);
+                foreach (float side in new[] { -0.9f, 0.9f })
+                    b.Taper(side, 2.2f, 4.3f, 0.14f, 1.8f, 1.9f, 0.1f, 0.9f, dark, -1, 0f, false, 0f, 0.5f);
+                foreach (var wheel in new[] { new V3(0f, 0f, -3f), new V3(-1f, 0f, 2f), new V3(1f, 0f, 2f) })
+                    b.Box(wheel.X, 0f, wheel.Z, 0.2f, 1f, 0.4f, dark, -1, 0f, false);
+            });
+        }
+
+        private static void OilRig(CityBuilder b, int point, float x, float z)
+        {
+            const float TOP = 10f, HALF = 20f;
+            int yellow = b.Paint(0xD9A02E), steel = b.Paint(0x7A8288), dark = b.Paint(0x4A5257), red = b.Paint(0xB5432F), deck = b.Material(CityTexture.Asphalt, 0x7C827F, 0x6E7471, 5f), white = b.Paint(0xE4E4DC), rust = b.Paint(0x8A5A3C);
+            b.At(x, 0f, z, 0f, () =>
+            {
+                foreach (float sx in new[] { -14f, 14f })
+                {
+                    foreach (float sz in new[] { -14f, 14f })
+                    {
+                        b.Cylinder(sx, -14f, sz, 1.9f, TOP + 13.4f, yellow, 12);
+                        b.Cylinder(sx, -1f, sz, 2.2f, 2.4f, rust, 12, false);
+                    }
+                    b.Beam(new V3(sx, 2.2f, -14f), new V3(sx, TOP - 1.4f, 14f), 0.7f, 0.7f, yellow, false);
+                    b.Beam(new V3(sx, TOP - 1.4f, -14f), new V3(sx, 2.2f, 14f), 0.7f, 0.7f, yellow, false);
+                    b.Beam(new V3(-14f, sx > 0f ? 2.2f : TOP - 1.4f, 14f * Math.Sign(sx)), new V3(14f, sx > 0f ? TOP - 1.4f : 2.2f, 14f * Math.Sign(sx)), 0.7f, 0.7f, yellow, false);
+                }
+                b.Box(0f, TOP - 1.2f, 0f, HALF * 2f, 1.2f, HALF * 2f, yellow, deck);
+                // The upper deck, with a ramp from both sides
+                b.Box(0f, TOP + 4.6f, 9f, 26f, 0.5f, 18f, dark, deck);
+                foreach (float sx in new[] { -12f, 0f, 12f })
+                {
+                    foreach (float sz in new[] { 1f, 17f })
+                        b.Box(sx, TOP, sz, 0.6f, 4.6f, 0.6f, yellow);
+                }
+                foreach (float side in new[] { -1f, 1f })
+                    b.Ramp(side * 16f, TOP - 0.02f, 9f, 5f, 5.12f, 14f, steel, 0f);
+                foreach (float side in new[] { -1f, 1f })
+                    b.Box(side * 15.75f, TOP + 4.6f, 17f, 5.5f, 0.5f, 2f, steel);
+                // Rooms for the crew
+                b.Box(-7f, TOP, 12f, 9f, 3.4f, 7f, white, steel);
+                b.Box(7f, TOP, 12f, 9f, 3.4f, 7f, white, steel);
+                foreach (float side in new[] { -7f, 7f })
+                    b.Box(side, TOP + 1.4f, 8.45f, 6f, 1f, 0.1f, dark, -1, 0f, false);
+                // The tower that drills
+                b.At(0f, TOP, -9f, 0f, () => b.LatticeTower(new[] { red, white }, 5, 0f, 4f, 0.5f, 15f, 2.6f, 0.36f, 32f, 1.1f, 0.26f));
+                b.Cylinder(0f, -14f, -9f, 0.5f, TOP + 30f, steel, 8, false);
+                b.Box(0f, TOP + 31.5f, -9f, 3f, 0.4f, 3f, dark, -1, 0f, false);
+                // Tanks and pipes
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.Round(side * 14f, TOP, -14f, 14, white, true, 3.2f, 0f, 3.2f, 4.5f, 0.4f, 5.4f);
+                    b.Beam(new V3(side * 12f, TOP + 0.7f, -11f), new V3(side * 3f, TOP + 0.7f, 2f), 0.4f, 0.4f, red, false);
+                }
+                // The arm with the flame
+                b.Beam(new V3(18f, TOP + 0.5f, -18f), new V3(34f, TOP + 16f, -34f), 0.8f, 0.8f, steel, false);
+                b.Taper(34f, TOP + 15.8f, -34f, 1f, 1f, 4f, 0.1f, 0.1f, b.Paint(0xF2A63A), -1, 0f, false);
+                // A crane
+                b.Cylinder(-16f, TOP, -2f, 1f, 9f, yellow, 10);
+                b.Box(-16f, TOP + 9f, -2f, 3f, 2.4f, 4f, yellow);
+                b.Beam(new V3(-16f, TOP + 11f, -3f), new V3(-30f, TOP + 20f, -20f), 0.7f, 0.9f, yellow, false);
+                b.Beam(new V3(-29.6f, TOP + 20f, -19.6f), new V3(-29.6f, TOP + 9f, -19.6f), 0.1f, 0.1f, dark, false);
+                // Where helicopters land
+                b.Round(0f, TOP + 9.4f, 24f, 16, dark, true, 8.5f, 0f, 8.5f, 0.5f);
+                b.Cylinder(0f, TOP + 5.1f, 20f, 1f, 4.4f, yellow, 8);
+                foreach (float side in new[] { -2f, 2f })
+                    b.Box(side, TOP + 9.9f, 24f, 0.6f, 0.04f, 6f, white, -1, 0f, false);
+                b.Box(0f, TOP + 9.9f, 24f, 4f, 0.04f, 0.6f, white, -1, 0f, false);
+                // Things to hide behind
+                foreach (var spot in new[] { new V3(8f, 20f, -6f), new V3(-8f, 70f, -4f), new V3(0f, 0f, 2.4f), new V3(10f, 90f, -17f), new V3(-9f, 90f, -17.5f) })
+                    b.At(spot.X, TOP, spot.Z, spot.Y, () => b.Box(0f, 0f, 0f, 1.6f, 1.4f, 3.2f, b.Random.Chance(0.5f) ? rust : steel));
+                foreach (var spot in new[] { new V3(-5f, 0f, 9f), new V3(6f, 40f, 12f) })
+                    b.At(spot.X, TOP + 5.1f, spot.Z, spot.Y, () => b.Box(0f, 0f, 0f, 1.6f, 1.3f, 3f, steel));
+                // A rail with gaps
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.Box(side * (HALF - 0.1f), TOP + 1f, -13f, 0.1f, 0.1f, 13f, yellow, -1, 0f, false);
+                    b.Box(side * 11f, TOP + 1f, -HALF + 0.1f, 17f, 0.1f, 0.1f, yellow, -1, 0f, false);
+                }
+                Gangway(b, HALF, 1f, TOP, 4f, 22f, 16f);
+                b.At(0f, 0f, 0f, 180f, () => Gangway(b, HALF, 1f, TOP, -6f, 22f, 16f));
+
+                for (float sx = -17f; sx < 18f; sx += 4f)
+                {
+                    for (float sz = -18f; sz < 6f; sz += 4f)
+                    {
+                        if (b.IsOpen(sx, TOP, sz))
+                            b.SpawnOn(point, sx, TOP, sz);
+                    }
+                }
+                b.PointOn(point, 4f, TOP, -2f);
+                b.TurretOn(CityTurretType.AntiAir, 9f, TOP + 5.1f, 4f, 90f);
+                b.TurretOn(CityTurretType.AntiTank, -9f, TOP + 5.1f, 4f, 270f);
+                b.TurretOn(CityTurretType.MachineGun, 18f, TOP, -12f, 90f);
+                b.TurretOn(CityTurretType.MachineGun, -18f, TOP, -12f, 270f);
+                b.VehicleOn(CityVehicleType.Dinghy, 29.5f, 0.4f, -28f, 180f);
+                b.VehicleOn(CityVehicleType.Dinghy, -29.5f, 0.4f, 38f, 0f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 31f, 0.4f, -13f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, -31f, 0.4f, 23f, 0f);
+            });
+        }
+
+        /// <summary>
+        /// A fort on two thick legs, as those in the mouth of the Thames.
+        /// </summary>
+        private static void SeaFort(CityBuilder b, int point, float x, float z, float yaw)
+        {
+            const float TOP = 9f;
+            int concrete = b.Concrete(0x9C9A90), rust = b.Paint(0x7A5240), dark = b.Paint(0x4A4A46), deck = b.Concrete(0x86857C);
+            b.At(x, 0f, z, yaw, () =>
+            {
+                foreach (float end in new[] { -7f, 7f })
+                {
+                    b.Cylinder(0f, -14f, end, 3.8f, TOP + 13f, concrete, 14);
+                    b.Cylinder(0f, -1f, end, 4f, 2.4f, dark, 14, false);
+                }
+                b.Box(0f, TOP - 1f, 0f, 20f, 1f, 30f, concrete, deck);
+                // The house in the middle can be walked through.
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.Box(side * 5f, TOP, 0f, 0.5f, 3.4f, 12f, rust);
+                    foreach (float end in new[] { -5.75f, 5.75f })
+                        b.Box(side * 3.1f, TOP, end, 3.4f, 3.4f, 0.5f, rust);
+                }
+                b.Box(0f, TOP + 3.4f, 0f, 11f, 0.4f, 13f, rust, dark);
+                b.Box(0f, TOP + 3.8f, 1f, 4f, 2.6f, 4f, rust, dark);
+                b.Box(0f, TOP + 5f, -1.05f, 3.2f, 0.9f, 0.1f, b.Paint(0x26323A), -1, 0f, false);
+                b.Cylinder(0f, TOP + 6.4f, 1f, 0.12f, 7f, dark, 6, false);
+                // Walls to hide behind
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    foreach (float end in new[] { -14.7f, 14.7f })
+                        b.Box(side * 6f, TOP, end, 7f, 1.1f, 0.5f, concrete);
+                    b.Box(side * 9.7f, TOP, side * -7f, 0.5f, 1.1f, 9f, concrete);
+                    b.Box(side * 2.5f, TOP, side * 10f, 2.4f, 1.3f, 1.2f, b.Planks(0x8A7048));
+                }
+                Gangway(b, 10f, 1f, TOP, 4f, 20f, 12f);
+
+                for (float sx = -8f; sx <= 8f; sx += 4f)
+                {
+                    for (float sz = -13f; sz <= 13f; sz += 3.25f)
+                    {
+                        if (b.IsOpen(sx, TOP, sz))
+                            b.SpawnOn(point, sx, TOP, sz);
+                    }
+                }
+                b.PointOn(point, 0f, TOP, 0f);
+                b.TurretOn(CityTurretType.AntiAir, -7f, TOP, 11.5f, 0f);
+                b.TurretOn(CityTurretType.AntiTank, 6.5f, TOP, -11.5f, 180f);
+                b.TurretOn(CityTurretType.MachineGun, -8f, TOP, -6f, 270f);
+                b.VehicleOn(CityVehicleType.Dinghy, 19.5f, 0.4f, -14f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 21f, 0.4f, -28f, 180f);
+            });
+        }
+
+        /// <summary>
+        /// What is left of the front half of a freighter: ribs, and a few plates that are still on them. Lies on the ground, with the bow at negative Z.
+        /// </summary>
+        private static void Wreck(CityBuilder b, float x, float z, float yaw)
+        {
+            const int RIBS = 15;
+            const float STEP = 3.6f;
+            int rust = b.Paint(0x7A4A34), dark = b.Paint(0x4E342A), plate = b.Corrugated(0x8A5A42);
+            b.At(x, b.Height(x, z) - 1.2f, z, yaw, () =>
+            {
+                b.Box(0f, 0f, 0f, 1.2f, 1.5f, RIBS * STEP + 4f, dark);
+                for (int i = 0; i < RIBS; i++)
+                {
+                    float along = (i - (RIBS - 1) / 2f) * STEP, wide = CityMath.Lerp(2.4f, 7f, Math.Min(1f, i / 6f)), high = b.Random.Range(4.5f, 9.5f);
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        float top = b.Random.Chance(0.15f) ? 3f : high;
+                        b.Beam(new V3(0f, 1f, along), new V3(side * wide * 0.8f, 1.7f, along), 0.45f, 0.5f, rust);
+                        b.Beam(new V3(side * wide * 0.8f, 1.6f, along), new V3(side * wide, 3.6f, along), 0.45f, 0.5f, rust);
+                        b.Beam(new V3(side * wide, 3.4f, along), new V3(side * wide * 1.06f, top + 0.5f, along), 0.45f, 0.5f, rust);
+                        float next = CityMath.Lerp(2.4f, 7f, Math.Min(1f, (i + 1) / 6f));
+                        if (i < RIBS - 1 && i % 5 != 2 && b.Random.Chance(0.75f))
+                            b.Beam(new V3(side * (wide + 0.2f), 2.9f, along), new V3(side * (next + 0.2f), 2.9f, along + STEP), 0.15f, 2.6f, b.Random.Chance(0.5f) ? plate : rust);
+                        if (i < RIBS - 1 && top > 7f && b.Random.Chance(0.6f))
+                            b.Beam(new V3(side * (wide + 0.4f), 5.9f, along), new V3(side * (next + 0.4f), 5.9f, along + STEP), 0.15f, 2.4f, b.Random.Chance(0.5f) ? plate : rust);
+                    }
+                    if (i % 4 == 1)
+                        b.Beam(new V3(-wide, 5f, along), new V3(wide, 5f, along), 0.4f, 0.4f, dark);
+                }
+                // The stem, and a mast that fell over
+                b.Beam(new V3(0f, 0.5f, -RIBS * STEP / 2f), new V3(0f, 10f, -RIBS * STEP / 2f - 4f), 0.7f, 1.2f, rust);
+                b.Beam(new V3(-3f, 2f, 12f), new V3(12f, 1.6f, 26f), 0.6f, 0.6f, dark);
+            });
+        }
+
+        private static void Buoy(CityBuilder b, float x, float z, int color)
+        {
+            int paint = b.Paint(color), dark = b.Paint(0x3A4046);
+            b.At(x, 0f, z, 0f, () =>
+            {
+                b.Cylinder(0f, -0.5f, 0f, 1.1f, 1.1f, paint, 10, false);
+                b.Taper(0f, 0.6f, 0f, 1.3f, 1.3f, 2.6f, 0.4f, 0.4f, paint, -1, 0f, false);
+                b.Box(0f, 3.2f, 0f, 0.5f, 0.5f, 0.5f, dark, -1, 0f, false);
+            });
+        }
+
+        #endregion
 
         #region Places
 
         /// <summary>
         /// Where one side starts: tents and walls of earth, eight vehicles and two helicopters. `way` is 1 when the enemy is in the east.
         /// </summary>
-        private static void Camp(CityBuilder b, Nature nature, float x, float z, float way, bool isSmall = false)
+        private static void Camp(CityBuilder b, Nature nature, float x, float z, float way)
         {
-            float back = isSmall ? 34f : 42f, reach = isSmall ? 34f : 44f;
-            b.Plaza(x - way * 8f, z, isSmall ? 62f : 84f, isSmall ? 62f : 92f, 0f, -1, float.NaN, 14f);
-            b.Plaza(x - way * (back - 9f), z, 26f, isSmall ? 44f : 58f, 0f, nature.Path, float.NaN, 8f);
+            const float back = 42f, reach = 44f, front = 36f;
+            b.Plaza(x - way * 8f, z, 84f, 92f, 0f, -1, float.NaN, 14f);
+            b.Plaza(x - way * (back - 9f), z, 26f, 58f, 0f, nature.Path, float.NaN, 8f);
             float yaw = way > 0f ? 90f : 270f;
             var types = new[] { CityVehicleType.Tank, CityVehicleType.Apc, CityVehicleType.ArmedJeep, CityVehicleType.Jeep, CityVehicleType.Apc, CityVehicleType.Tank, CityVehicleType.Quad, CityVehicleType.ArmedJeep };
             for (int i = 0; i < 8; i++)
-                b.VehicleAt(types[i], x - way * (i < 4 ? back - 16f : back - 2f), z + (i % 4 - 1.5f) * (isSmall ? 10f : 13f), yaw);
-            b.VehicleAt(CityVehicleType.TransportHelicopter, x + way * (isSmall ? 2f : 0f), z + reach - (isSmall ? 6f : 4f), yaw);
-            b.VehicleAt(CityVehicleType.AttackHelicopter, x + way * (isSmall ? 2f : 0f), z - reach + (isSmall ? 6f : 4f), yaw);
-            if (!isSmall)
-            {
-                b.Camp(x + way * 22f, z + 21f, yaw);
-                b.Camp(x + way * 22f, z - 21f, yaw);
-            }
-            float front = isSmall ? 31f : 36f;
+                b.VehicleAt(types[i], x - way * (i < 4 ? back - 16f : back - 2f), z + (i % 4 - 1.5f) * 13f, yaw);
+            b.VehicleAt(CityVehicleType.TransportHelicopter, x, z + reach - 4f, yaw);
+            b.VehicleAt(CityVehicleType.AttackHelicopter, x, z - reach + 4f, yaw);
+            b.Camp(x + way * 22f, z + 21f, yaw);
+            b.Camp(x + way * 22f, z - 21f, yaw);
             foreach (float side in new[] { -1f, 1f })
             {
                 b.Hesco(x + way * front, z + side * 11f, 90f);
                 b.Hesco(x + way * front, z + side * 16f, 90f);
-                b.Turret(side < 0f ? CityTurretType.AntiTank : CityTurretType.MachineGun, x + way * (front - 6f), z + side * (isSmall ? 12f : 9f), yaw);
+                b.Turret(side < 0f ? CityTurretType.AntiTank : CityTurretType.MachineGun, x + way * (front - 6f), z + side * 9f, yaw);
                 b.Drums(x - way * 4f, z + side * 20f, yaw);
             }
             b.Turret(CityTurretType.AntiAir, x + way * 10f, z + 13f, yaw);
@@ -516,18 +846,9 @@ namespace RavenM.Cities.Layouts
         /// <summary>
         /// A pier with six boats. Two of their places have room for larger ships.
         /// </summary>
-        private static void Harbor(CityBuilder b, float x, float z, float side, bool isNorth = false)
+        private static void Harbor(CityBuilder b, float x, float z, float side)
         {
-            float way = isNorth ? 1f : -1f, yaw = isNorth ? 0f : 180f;
-            if (isNorth)
-            {
-                // The islands have half of their boats on the other side.
-                b.Pier(x, z, x, z + 34f, 4f);
-                b.VehicleAt(CityVehicleType.Dinghy, x - 9f, z + 30f, yaw);
-                b.VehicleAt(CityVehicleType.Dinghy, x + 9f, z + 30f, yaw);
-                b.VehicleAt(CityVehicleType.AttackBoat, x - side * 30f, z + 46f, yaw);
-                return;
-            }
+            const float way = -1f, yaw = 180f;
             b.Pier(x, z, x, z + way * 48f, 4f);
             b.VehicleAt(CityVehicleType.Dinghy, x - 9f, z + way * 40f, yaw);
             b.VehicleAt(CityVehicleType.Dinghy, x + 9f, z + way * 40f, yaw);
@@ -736,7 +1057,7 @@ namespace RavenM.Cities.Layouts
 
     public static class SeaIslands
     {
-        public static CityMap Build() => Battlefield.Islands("sea_islands", "Island Sea", 1805);
+        public static CityMap Build() => Battlefield.OpenSea("sea_islands", "Open Sea", 1805);
     }
 
     public static class FieldJungle

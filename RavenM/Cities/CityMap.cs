@@ -126,6 +126,8 @@ namespace RavenM.Cities
         public V3 Position;
         public float CaptureRange = 18f;
         public float ProtectRange = 65f;
+        /// <summary>Is it on something that stands in the sea? Boats next to it count as well then</summary>
+        public bool IsAtSea;
         public List<V3> Spawns = new List<V3>();
         public List<int> Links = new List<int>();
         /// <summary>The links that boats can take</summary>
