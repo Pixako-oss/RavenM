@@ -220,6 +220,13 @@ namespace RavenM.Strategy
         private static readonly HashSet<string> LARGE_CITIES = new HashSet<string> { "new_york", "london", "beijing", "tokyo" };
         private static readonly HashSet<string> SMALL_CITIES = new HashSet<string> { "nairobi", "cape_town", "buenos_aires", "lagos", "sydney", "dubai" };
 
+        // Where the map of the city has enough deep water on both sides.
+        private static readonly HashSet<string> DESTROYER_CITIES = new HashSet<string>
+        {
+            "cape_town", "dubai", "hong_kong", "istanbul", "lagos", "mumbai", "new_york", "singapore", "sydney", "tokyo",
+        };
+        private static readonly HashSet<string> CARRIER_CITIES = new HashSet<string> { "cape_town", "new_york" };
+
         #endregion
 
         /// <summary>
@@ -1153,9 +1160,13 @@ namespace RavenM.Strategy
                 : city != -1 && Cities[city].Owner != -1 ? 1 - Cities[city].Owner
                 : red.IsMoving && !blue.IsMoving ? 1 : 0;
 
+            // The map of the city has no water for them, so they fight on the coast nearby.
+            if (city != -1 && !(HasRoomFor(city, blue) && HasRoomFor(city, red)))
+                city = -1;
+
             var battle = new StrategyBattle { Attacker = attacker, Position = position, City = city };
             bool allowShips = isSea || city == -1 || Cities[city].IsCoastal;
-            ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : allowShips || !DesignOf(x).IsNaval);
+            ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : (allowShips || !DesignOf(x).IsNaval) && (city == -1 || HasRoomFor(city, x)));
             battle.HasShips = battle.Units.Any(x => x.Any(id => DesignOf(GetUnit(id)).IsNaval));
 
             battle.MapKey = city != -1 ? Cities[city].Id : isSea ? "sea_islands" : (battle.HasShips ? "coast_" : "field_") + GetBiomeKey(position);
@@ -1165,6 +1176,16 @@ namespace RavenM.Strategy
             foreach (var unit in battle.Units.SelectMany(x => x).Select(GetUnit))
                 CancelRepair(unit);
             AddLog($"{TeamName(attacker)} attacks at {battle.Place}");
+        }
+
+        /// <summary>
+        /// Can both sides have the large ships of this unit on the map of a city?
+        /// </summary>
+        private bool HasRoomFor(int city, StrategyUnit unit)
+        {
+            bool Has(string kind) => DesignOf(unit).Vehicles.Where((x, i) => x.Kind == kind && unit.Vehicles[i] > 0).Any();
+            string id = Cities[city].Id;
+            return (!Has("destroyer") || DESTROYER_CITIES.Contains(id)) && (!Has("aircraft_carrier") || CARRIER_CITIES.Contains(id));
         }
 
         private static string GetBiomeKey(BoardPoint position)

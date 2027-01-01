@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using SimpleJSON;
+using RavenM.Vehicles;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
@@ -87,6 +88,8 @@ namespace RavenM.Strategy
         /// <returns>null if there is none</returns>
         public static GameObject FindVehicle(string kind, int team)
         {
+            if (VehicleModels.Find(kind) != null)
+                return Vehicles.Vehicles.Find(kind)?.Prefab;
             var type = (VehicleSpawner.VehicleSpawnType)Enum.Parse(typeof(VehicleSpawner.VehicleSpawnType), kind);
             var prefab = VehicleSpawner.RollPrefab(team, type, RarityTier.Common, RarityTierFallback.LowerThenHigher, false);
             return prefab != null ? prefab : FindDefaultVehicle(type);
@@ -97,6 +100,9 @@ namespace RavenM.Strategy
         /// </summary>
         public static GameObject FindUsualVehicle(string kind, int team)
         {
+            // The game can't take photos of our own ones, so they only have a symbol.
+            if (VehicleModels.Find(kind) != null)
+                return null;
             var type = (VehicleSpawner.VehicleSpawnType)Enum.Parse(typeof(VehicleSpawner.VehicleSpawnType), kind);
             var usual = GameManager.instance.gameInfo.team[team].vehicleSlot[type].All().FirstOrDefault(x => x?.prefab != null);
             return usual != null ? usual.prefab : FindDefaultVehicle(type);

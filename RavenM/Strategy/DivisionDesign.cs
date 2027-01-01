@@ -217,6 +217,12 @@ namespace RavenM.Strategy
                 },
                 new DivisionDesign
                 {
+                    Name = "Artillery",
+                    Soldiers = { Riflemen(15), Crew(9), Rockets(4), Medics(2) },
+                    Vehicles = { new VehicleGroup { Kind = "mobile_artillery", Count = 2 }, new VehicleGroup { Kind = "JeepMachineGun", Count = 1 } },
+                },
+                new DivisionDesign
+                {
                     Name = "Airborne",
                     Soldiers = { Riflemen(20), Marksmen(4), Medics(2), Rockets(4) },
                     Vehicles = { new VehicleGroup { Kind = "TransportHelicopter", Count = 1 }, new VehicleGroup { Kind = "AttackHelicopter", Count = 1 } },
@@ -234,6 +240,13 @@ namespace RavenM.Strategy
                     IsNaval = true,
                     Soldiers = { Crew(20), Rockets(6), Gunners(4) },
                     Vehicles = { new VehicleGroup { Kind = "AttackBoat", Count = 4 } },
+                },
+                new DivisionDesign
+                {
+                    Name = "Carrier group",
+                    IsNaval = true,
+                    Soldiers = { Crew(24), Medics(2), Rockets(4) },
+                    Vehicles = { new VehicleGroup { Kind = "aircraft_carrier", Count = 1 }, new VehicleGroup { Kind = "destroyer", Count = 1 } },
                 },
                 new DivisionDesign
                 {

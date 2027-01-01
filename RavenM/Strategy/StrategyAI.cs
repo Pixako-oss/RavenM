@@ -70,6 +70,8 @@ namespace RavenM.Strategy
                 int wings = mine.Count(x => state.DesignOf(x).IsAir) + cities.Sum(x => state.Cities[x].Builds.Count(b => state.Designs[b.Design].IsAir));
                 bool allowsPlanes = mine.Count >= 5 && wings < 1 + mine.Count / 8;
                 var choices = designs.Where(x => x.IsNaval == needsShips && (allowsPlanes || !x.IsAir)).ToList();
+                // Don't save for ages.
+                choices.RemoveAll(x => x.Price > Math.Max(1100f, state.GetIncome(team) * 3f) && choices.IndexOf(x) > 0);
                 wanted = choices[mine.Count < 4 ? 0 : random.Next(choices.Count)];
             }
 
