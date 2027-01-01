@@ -218,8 +218,12 @@ namespace RavenM.Cities
             if (float.IsNaN(height))
                 height = Height(x, z);
             float reach = (width + depth) / 2f + blend;
-            Move(x, z, reach, (px, pz, h) => new V3(height,
-                1f - CityMath.Smooth(0.8f, blend, OutsideOf(px, pz, x, z, width, depth, yaw)), 0f));
+            var roads = RoadsNear(x, z, reach);
+            Move(x, z, reach, (px, pz, h) =>
+            {
+                float outside = OutsideOf(px, pz, x, z, width, depth, yaw);
+                return new V3(height, (1f - CityMath.Smooth(0.8f, blend, outside)) * (outside > 0f ? AwayFrom(roads, px, pz) : 1f), 0f);
+            });
             if (material >= 0)
             {
                 CoverNear(x, z, reach, material, (px, pz) => OutsideOf(px, pz, x, z, width, depth, yaw) <= 0f);
@@ -229,13 +233,62 @@ namespace RavenM.Cities
             return height;
         }
 
+        /// <summary>
+        /// A height for a large building that fits the street next to it, if there is one.
+        /// </summary>
+        private float StreetLevel(float x, float z, float width, float depth, float yaw)
+        {
+            const float REACH = 14f;
+            float height = Height(x, z), closest = REACH, street = height;
+            foreach (var road in RoadsNear(x, z, (width + depth) / 2f))
+            {
+                foreach (var spot in road.Path)
+                {
+                    float distance = OutsideOf(spot.X, spot.Z, x, z, width, depth, yaw) - road.Width / 2f;
+                    if (distance >= closest)
+                        continue;
+                    closest = distance;
+                    street = spot.Y;
+                }
+            }
+            return Math.Abs(street - height) > 5f ? height : CityMath.Lerp(height, street, 0.8f * CityMath.Smooth(REACH, 5f, closest));
+        }
+
+        private List<CityRoad> RoadsNear(float x, float z, float reach)
+        {
+            return Roads.FindAll(road => road.Path.Exists(spot => Flat(spot, new V3(x, 0f, z)) < reach + road.Width / 2f + 12f));
+        }
+
+        /// <summary>
+        /// 0 on the streets and 1 behind their sidewalks. Keeps a level square from pulling a street next to it up or down.
+        /// </summary>
+        private static float AwayFrom(List<CityRoad> roads, float x, float z)
+        {
+            float part = 1f;
+            foreach (var road in roads)
+            {
+                for (int i = 0; i + 1 < road.Path.Count; i++)
+                {
+                    V3 a = road.Path[i], b = road.Path[i + 1];
+                    float distance = CityMath.DistanceToLine(x, z, a.X, a.Z, b.X, b.Z, out _) - road.Width / 2f;
+                    if (distance < 7f)
+                        part = Math.Min(part, CityMath.Smooth(2.4f, 7.5f, distance));
+                }
+            }
+            return part;
+        }
+
         public float RoundPlaza(float x, float z, float radius, int material = -1, float height = float.NaN, float blend = 10f)
         {
             if (float.IsNaN(height))
                 height = Height(x, z);
             float Distance(float px, float pz) => (float)Math.Sqrt((px - x) * (px - x) + (pz - z) * (pz - z));
-            Move(x, z, radius + blend, (px, pz, h) => new V3(height,
-                1f - CityMath.Smooth(radius + 0.8f, radius + blend, Distance(px, pz)), 0f));
+            var roads = RoadsNear(x, z, radius + blend);
+            Move(x, z, radius + blend, (px, pz, h) =>
+            {
+                float distance = Distance(px, pz);
+                return new V3(height, (1f - CityMath.Smooth(radius + 0.8f, radius + blend, distance)) * (distance > radius ? AwayFrom(roads, px, pz) : 1f), 0f);
+            });
             if (material >= 0)
                 CoverNear(x, z, radius, material, (px, pz) => Distance(px, pz) <= radius);
             return height;
@@ -357,9 +410,15 @@ namespace RavenM.Cities
         {
             var oldOrigin = origin;
             float oldTurn = turn;
-            origin = World(x, y, z);
+            origin = Level(x, y, z);
             SetTurn(turn + yaw);
+#if HALLS
+            var before = Feet.Before(this);
             build();
+            Feet.After(this, before);
+#else
+            build();
+#endif
             origin = oldOrigin;
             SetTurn(oldTurn);
         }
@@ -367,7 +426,56 @@ namespace RavenM.Cities
         /// <summary>
         /// Builds something on the ground.
         /// </summary>
-        public void OnGround(float x, float z, float yaw, Action build) => At(x, Height(x, z), z, yaw, build);
+        public void OnGround(float x, float z, float yaw, Action build, float foot = 0.3f)
+        {
+            // The side that looks down a slope must not stand in the air.
+            float height = Math.Min(Height(x, z), Math.Min(Math.Min(Height(x - foot, z), Height(x + foot, z)), Math.Min(Height(x, z - foot), Height(x, z + foot))));
+            // Large things on a cliff would disappear in it.
+            height = Math.Max(height, Height(x, z) - Math.Max(0.5f, foot));
+            At(x, height, z, yaw, build);
+        }
+
+        /// <summary>
+        /// Builds something low that lies on the ground and leans with it, like a car or a row of sandbags.
+        /// </summary>
+        public void AlongGround(float x, float z, float yaw, Action build)
+        {
+            slopeX = CityMath.Clamp((Height(x + LEAN, z) - Height(x - LEAN, z)) / (2f * LEAN), -0.6f, 0.6f);
+            slopeZ = CityMath.Clamp((Height(x, z + LEAN) - Height(x, z - LEAN)) / (2f * LEAN), -0.6f, 0.6f);
+            isOnSlope = true;
+            At(x, Height(x, z) - Math.Min(0.5f, Hollow(x, z)), z, yaw, build);
+            isOnSlope = false;
+        }
+
+        private bool isOnSlope;
+        private float slopeX, slopeZ;
+        private const float LEAN = 1.6f;
+
+        /// <summary>How far the ground around a spot falls below the slope at it</summary>
+        private float Hollow(float x, float z)
+        {
+            float deepest = 0f, height = Height(x, z);
+            for (int i = 0; i < 8; i++)
+            {
+                float sideX = LEAN * CityMath.Sin(i * 45f), sideZ = LEAN * CityMath.Cos(i * 45f);
+                deepest = Math.Max(deepest, height + sideX * slopeX + sideZ * slopeZ - Height(x + sideX, z + sideZ));
+            }
+            return deepest;
+        }
+
+        /// <summary>If something low would lie on the ground there, and not stick out of a steep or bumpy slope</summary>
+        private bool IsSmooth(float x, float z, float radius)
+        {
+            float height = Height(x, z);
+            for (int i = 0; i < 4; i++)
+            {
+                float sideX = radius * CityMath.Sin(i * 45f), sideZ = radius * CityMath.Cos(i * 45f);
+                float one = Height(x + sideX, z + sideZ), other = Height(x - sideX, z - sideZ);
+                if (Math.Abs(one - other) > radius || Math.Abs((one + other) / 2f - height) > 0.35f)
+                    return false;
+            }
+            return true;
+        }
 
         private void SetTurn(float yaw)
         {
@@ -377,6 +485,15 @@ namespace RavenM.Cities
         }
 
         private V3 World(float x, float y, float z)
+        {
+            var spot = Level(x, y, z);
+            if (isOnSlope)
+                spot.Y += (spot.X - origin.X) * slopeX + (spot.Z - origin.Z) * slopeZ;
+            return spot;
+        }
+
+        /// <summary>Without the slope of the ground</summary>
+        private V3 Level(float x, float y, float z)
         {
             return new V3(origin.X + x * turnCos + z * turnSin, origin.Y + y, origin.Z - x * turnSin + z * turnCos);
         }

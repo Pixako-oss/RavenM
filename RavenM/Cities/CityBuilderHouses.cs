@@ -375,6 +375,55 @@ namespace RavenM.Cities
         /// </summary>
         public Func<float, float, bool> NoHouses;
 
+        private readonly List<Lawn> houses = new List<Lawn>();
+
+        private float StreetAt(float x, float z, float depth, float yaw)
+        {
+            float away = depth / 2f + 1.5f;
+            return Height(x - CityMath.Sin(yaw) * away, z - CityMath.Cos(yaw) * away);
+        }
+
+        /// <summary>How much of the ground gets the height of a house, which ends in a gentle slope if it's much higher or lower</summary>
+        private static float LevelPart(float px, float pz, float x, float z, float width, float depth, float yaw, float difference)
+        {
+            return 1f - CityMath.Smooth(1.6f, 1.6f + CityMath.Clamp(Math.Abs(difference) * 2.6f, 2.9f, 8f), OutsideOf(px, pz, x, z, width, depth, yaw));
+        }
+
+        /// <summary>
+        /// 0 on a street and next to it, and 1 far enough away for the ground to follow a house. The corners of streets are round,
+        /// so this isn't the same as what is marked as a road.
+        /// </summary>
+        private float AwayFromStreet(float x, float z)
+        {
+            if (edges == null)
+                return 1f;
+            int row = (int)CityMath.Clamp((z + CityMap.SIZE / 2f) / CELL + 0.5f, 0f, CityMap.HEIGHT_POINTS - 1), column = (int)CityMath.Clamp((x + CityMap.SIZE / 2f) / CELL + 0.5f, 0f, CityMap.HEIGHT_POINTS - 1);
+            return CityMath.Smooth(0.2f, 3.2f, edges[row, column]);
+        }
+
+        /// <summary>
+        /// Would the ground next to a street have to be much higher or lower for this house? That happens at the corners of steep
+        /// streets, and leaves pits and bumps in the sidewalk.
+        /// </summary>
+        private bool BendsStreet(float x, float z, float width, float depth, float yaw)
+        {
+            float street = StreetAt(x, z, depth, yaw), cos = CityMath.Cos(yaw), sin = CityMath.Sin(yaw);
+            for (float a = -width / 2f - 3f; a <= width / 2f + 3f; a += 1.5f)
+            {
+                for (float b = -depth / 2f - 3f; b <= depth / 2f + 3f; b += 1.5f)
+                {
+                    float px = x + a * cos + b * sin, pz = z - a * sin + b * cos;
+                    float away = AwayFromStreet(px, pz);
+                    if (away >= 1f)
+                        continue;
+                    float difference = Math.Abs(Height(px, pz) - street), outside = OutsideOf(px, pz, x, z, width, depth, yaw);
+                    if (difference > 1f || outside < 1f && difference * (1f - away) > 0.4f)
+                        return true;
+                }
+            }
+            return false;
+        }
+
         private bool TryHouse(CityStyle style, float x, float z, float width, float depth, float yaw)
         {
             if (style.Others != null && Random.Chance(style.Mix))
@@ -382,7 +431,7 @@ namespace RavenM.Cities
             if (NoHouses != null && NoHouses(x, z) || !IsFree(x, z, width, depth, yaw))
                 return false;
             GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
-            if (highest - lowest > 7f || lowest < 1f)
+            if (highest - lowest > 7f || lowest < 1f || BendsStreet(x, z, width, depth, yaw))
                 return false;
 
             House(style, x, z, width, depth, yaw, Random.Range(style.MinFloors, style.MaxFloors + 1));
@@ -397,11 +446,21 @@ namespace RavenM.Cities
             GroundUnder(x, z, width, depth, yaw, out float lowest, out float highest);
             {
                 // The door has to be at the height of the street.
-                float sin = CityMath.Sin(yaw), cos = CityMath.Cos(yaw);
-                float street = Height(x - sin * (depth / 2f + 1.5f), z - cos * (depth / 2f + 1.5f));
-                Move(x, z, (width + depth) / 2f + 5f, (px, pz, h) => new V3(street, (UsedAt(px, pz) & ROAD) != 0 ? 0f
-                    : 1f - CityMath.Smooth(1.6f, 4.5f, OutsideOf(px, pz, x, z, width, depth, yaw)), 0f));
+                float street = StreetAt(x, z, depth, yaw);
+                var others = houses.FindAll(o => Flat(new V3(o.X, 0f, o.Z), new V3(x, 0f, z)) < (o.Width + o.Depth + width + depth) / 2f + 10f);
+                Move(x, z, (width + depth) / 2f + 10f, (px, pz, h) =>
+                {
+                    float part = (UsedAt(px, pz) & ROAD) != 0 ? 0f : LevelPart(px, pz, x, z, width, depth, yaw, street - h) * AwayFromStreet(px, pz);
+                    // Must not fill the lowest floor of the houses next to it.
+                    if (street > h)
+                    {
+                        foreach (var other in others)
+                            part *= CityMath.Smooth(1.6f, 3f, OutsideOf(px, pz, other.X, other.Z, other.Width, other.Depth, other.Yaw));
+                    }
+                    return new V3(street, part, 0f);
+                });
                 GroundUnder(x, z, width, depth, yaw, out lowest, out highest);
+                houses.Add(new Lawn { X = x, Z = z, Width = width, Depth = depth, Yaw = yaw });
             }
             Mark(x, z, width, depth, yaw, BUILT);
 
@@ -411,7 +470,8 @@ namespace RavenM.Cities
             float bottom = shop == -1 ? style.FloorHeight : SHOP_HEIGHT, height = bottom + (floors - 1) * style.FloorHeight;
             bool toRoof = style.Roof == CityRoof.Flat;
             // The lowest floor is a bit above the ground.
-            float under = highest - lowest + 1.5f;
+            // Goes deep, because the ground next to it may get lower for the next house.
+            float under = highest - lowest + 4f;
 
             At(x, highest + 0.1f, z, yaw, () =>
             {

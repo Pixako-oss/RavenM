@@ -409,7 +409,7 @@ namespace RavenM.Cities.Layouts
         {
             if (!b.IsClear(x, z, 1.8f, 3f, yaw))
                 return;
-            b.OnGround(x, z, yaw, () =>
+            b.AlongGround(x, z, yaw, () =>
             {
                 int yellow = b.Paint(0xE9B52E), green = b.Paint(0x2F6B4C), black = b.Paint(0x232425);
                 b.Box(0f, 0.3f, 0.1f, 1.35f, 0.8f, 2.1f, green);

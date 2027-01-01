@@ -208,7 +208,7 @@ namespace RavenM.Cities.Layouts
             for (int i = 0; i < TEXT.Length; i++)
             {
                 float x = -58f + i * 14.5f, z = 284f + 2f * CityMath.Sin(i * 57f);
-                b.Sign(TEXT[i].ToString(), x, b.Height(x, z) + 0.6f, z, 0f, 13f, white, 0.8f);
+                b.Sign(TEXT[i].ToString(), x, Math.Min(b.Height(x, z), Math.Min(b.Height(x - 4f, z), b.Height(x + 4f, z))) - 0.5f, z, 0f, 13f, white, 0.8f);
                 foreach (float side in new[] { -3f, 3f })
                     b.OnGround(x + side, z + 1f, 0f, () => b.Beam(new V3(0f, 9f, 0f), new V3(0f, -1f, 5f), 0.3f, 0.3f, b.Paint(0x7A7466), false));
             }

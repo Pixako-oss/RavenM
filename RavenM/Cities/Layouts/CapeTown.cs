@@ -37,7 +37,7 @@ namespace RavenM.Cities.Layouts
             }
             float Lion(float x, float z)
             {
-                float d = CityMath.DistanceToLine(x, z, -300f, 30f, -318f, -110f, out float t);
+                float d = CityMath.DistanceToLine(x, z, -302f, -8f, -318f, -110f, out float t);
                 return (30f + 34f * CityMath.Smooth(0.45f, 1f, t)) * (1f - CityMath.Smooth(4f, 88f, d));
             }
             float Hill(float x, float z) => Math.Max(Mountain(x, z), Lion(x, z));
@@ -122,7 +122,7 @@ namespace RavenM.Cities.Layouts
             b.LinkByWater(green, water, water, docks);
 
             Fort(b, FORT_X, FORT_Z, ocher, white);
-            StadiumBowl(b, -232f, 102f, white, grass);
+            StadiumBowl(b, -232f, 98f, white, grass);
             CityHall(b, 112f, -62f, white);
             CableCar(b, white);
             ClockTower(b, 22f, 196f, white);
@@ -232,7 +232,7 @@ namespace RavenM.Cities.Layouts
 
         private static void StadiumBowl(CityBuilder b, float x, float z, int white, int grass)
         {
-            b.Stadium(x, z, 90f, 64f, 84f, b.Paint(0x8FA0A8), b.Paint(0xD9DDDD), grass);
+            b.Stadium(x, z, 90f, 57f, 84f, b.Paint(0x8FA0A8), b.Paint(0xD9DDDD), grass);
             // The white skin floats around the seats.
             const int SIDES = 36;
             int skin = b.Paint(0xE6EAEA);
@@ -241,7 +241,7 @@ namespace RavenM.Cities.Layouts
                 V3 On(int i, float r, float y)
                 {
                     float a = 360f * i / SIDES;
-                    return new V3(CityMath.Sin(a) * 48f * r, y + 2f * CityMath.Cos(a * 2f) * (y > 8f ? 1f : 0.3f), CityMath.Cos(a) * 38f * r);
+                    return new V3(CityMath.Sin(a) * 48f * r, y + 2f * CityMath.Cos(a * 2f) * (y > 8f ? 1f : 0.3f), CityMath.Cos(a) * 33f * r);
                 }
                 for (int i = 0; i < SIDES; i++)
                 {
