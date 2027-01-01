@@ -482,8 +482,13 @@ namespace RavenM.Strategy
         /// </summary>
         public float GetIncome(int team)
         {
-            return Cities.Where(x => x.Owner == team).Sum(x => x.Income) - Units.Where(x => x.Team == team).Sum(x => DesignOf(x).Price) * UPKEEP;
+            return Cities.Where(x => x.Owner == team).Sum(x => x.Income) - Units.Where(x => x.Team == team).Sum(GetUpkeep);
         }
+
+        /// <summary>
+        /// What a unit costs in each minute.
+        /// </summary>
+        public float GetUpkeep(StrategyUnit unit) => DesignOf(unit).Price * UPKEEP;
 
         public string CheckStart(int team, int city)
         {
