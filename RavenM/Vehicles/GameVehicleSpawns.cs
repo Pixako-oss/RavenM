@@ -60,7 +60,7 @@ namespace RavenM.Vehicles
         /// <summary>
         /// Nobody owns a ship before someone gets in. Until then it belongs to the point that it lies at.
         /// </summary>
-        private static int TeamOf(Vehicle vehicle)
+        public static int TeamOf(Vehicle vehicle)
         {
             if (vehicle.ownerTeam >= 0)
                 return vehicle.ownerTeam;

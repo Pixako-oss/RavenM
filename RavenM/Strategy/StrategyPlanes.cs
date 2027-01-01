@@ -8,7 +8,7 @@ using UnityEngine;
 namespace RavenM.Strategy
 {
     /// <summary>
-    /// Planes in the battles of the strategy mode. They start in the air, and fly off the map to get new ammo.
+    /// Planes in the battles of the strategy mode. They start from the carrier of their team, or in the air if there is none, and fly off the map to get new ammo.
     /// </summary>
     public static class StrategyPlanes
     {
@@ -74,12 +74,12 @@ namespace RavenM.Strategy
         }
 
         /// <summary>
-        /// The planes of a team that are in the air.
+        /// The planes of a team that are in the air, or about to start from a carrier.
         /// </summary>
         public static List<Airplane> GetFlying(int team)
         {
             return ActorManager.instance.vehicles.OfType<Airplane>().Where(x => x != null && !x.dead && !x.burning && x.HasDriver()
-                && x.Driver().team == team && x.altitude > 20f).ToList();
+                && x.Driver().team == team && (x.altitude > 20f || Vehicles.CarrierDeck.IsWaiting(x))).ToList();
         }
 
         /// <summary>

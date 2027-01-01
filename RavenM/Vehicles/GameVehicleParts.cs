@@ -14,6 +14,7 @@ namespace RavenM.Vehicles
         public Vector3 halfSize;
         public bool isShip, isBig;
         public float boardingDistance;
+        public float draft;
 
         public bool hasCenterOfMass;
         public Vector3 centerOfMass;
@@ -195,13 +196,13 @@ namespace RavenM.Vehicles
             body.AddForce(-side * Vector3.Dot(now, side) * 1.2f - Vector3.up * now.y * 2f, ForceMode.Acceleration);
         }
 
-        private bool IsOnBoard(Vector3 position, float margin, float top)
+        public bool IsOnBoard(Vector3 position, float margin, float top)
         {
             var local = transform.InverseTransformPoint(position);
             return Mathf.Abs(local.x) < halfSize.x + margin && Mathf.Abs(local.z) < halfSize.z + margin && local.y > -3f && local.y < top;
         }
 
-        private bool StandsOnMe(Vector3 position, float reach)
+        public bool StandsOnMe(Vector3 position, float reach)
         {
             return Physics.Raycast(position + Vector3.up * 0.5f, Vector3.down, out var hit, reach + 0.5f, GROUND | VEHICLES) && hit.rigidbody == body;
         }
@@ -260,15 +261,27 @@ namespace RavenM.Vehicles
                 var other = ride.Key;
                 if (other == null || other.dead || other.rigidbody == null)
                     continue;
-                // Holds it at its spot on the deck, but lets the springs and the sea move it up and down.
-                var spot = transform.TransformPoint(ride.Value.Position);
-                var offset = other.transform.position - transform.position;
-                var wanted = velocity + Vector3.Cross(Vector3.up * turning, offset) + Vector3.ClampMagnitude((spot - other.transform.position) * 3f, 3f);
-                other.rigidbody.velocity = new Vector3(wanted.x, other.rigidbody.velocity.y, wanted.z);
-                float yaw = Mathf.DeltaAngle(other.transform.eulerAngles.y, transform.eulerAngles.y + ride.Value.Yaw) * Mathf.Deg2Rad;
-                var spin = other.rigidbody.angularVelocity;
-                other.rigidbody.angularVelocity = new Vector3(spin.x, turning + Mathf.Clamp(yaw * 3f, -1f, 1f), spin.z);
+                Hold(other, ride.Value.Position, ride.Value.Yaw, 0f);
             }
+        }
+
+        /// <summary>
+        /// The speed of a place on the ship
+        /// </summary>
+        public Vector3 VelocityAt(Vector3 position) => velocity + Vector3.Cross(Vector3.up * turning, position - transform.position);
+
+        /// <summary>
+        /// Holds something at a spot on the deck, but lets the springs and the sea move it up and down.
+        /// </summary>
+        /// <param name="ahead">How fast the spot itself moves along the deck</param>
+        public void Hold(Vehicle other, Vector3 place, float facing, float ahead)
+        {
+            var spot = transform.TransformPoint(place);
+            var wanted = VelocityAt(other.transform.position) + transform.forward * ahead + Vector3.ClampMagnitude((spot - other.transform.position) * 3f, 3f + Mathf.Abs(ahead) * 0.3f);
+            other.rigidbody.velocity = new Vector3(wanted.x, other.rigidbody.velocity.y, wanted.z);
+            float yaw = Mathf.DeltaAngle(other.transform.eulerAngles.y, transform.eulerAngles.y + facing) * Mathf.Deg2Rad;
+            var spin = other.rigidbody.angularVelocity;
+            other.rigidbody.angularVelocity = new Vector3(spin.x, turning + Mathf.Clamp(yaw * 3f, -1f, 1f), spin.z);
         }
 
         private void FindRiders()

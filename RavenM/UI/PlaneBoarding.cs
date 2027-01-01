@@ -43,16 +43,17 @@ namespace RavenM.UI
 
         private void TryEnter()
         {
-            // The one that has the most space below.
-            var plane = StrategyPlanes.GetFlying(LocalPlayer.actor.team).Where(x => x.Driver().aiControlled).OrderByDescending(x => x.altitude).FirstOrDefault();
+            // First those that still wait on a carrier, then the one that has the most space below.
+            var plane = StrategyPlanes.GetFlying(LocalPlayer.actor.team).Where(x => x.Driver().aiControlled).OrderBy(x => Vehicles.CarrierDeck.IsWaiting(x) ? 0 : 1).ThenByDescending(x => x.altitude).FirstOrDefault();
             if (plane != null)
             {
                 wantsPlane = false;
+                bool isOnDeck = Vehicles.CarrierDeck.IsWaiting(plane);
                 if (LocalPlayer.actor.EnterSeat(plane.seats[0], true, true))
                 {
                     awayTime = 0f;
                     isRearmed = false;
-                    IngameUI.ShowOverlayText("FLY OFF THE MAP FOR NEW AMMO", 5f);
+                    IngameUI.ShowOverlayText(isOnDeck ? "SPEED UP TO TAKE OFF, AND FLY OFF THE MAP FOR NEW AMMO" : "FLY OFF THE MAP FOR NEW AMMO", 6f);
                 }
             }
             else if (aliveTime > MAX_WAIT || battleTime > START_TIME + MAX_WAIT)

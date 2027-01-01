@@ -571,6 +571,7 @@ namespace RavenM.Vehicles
             bool isShip = model.Draft > 0f;
             extras.halfSize = ToVector(model.Size) / 2f;
             extras.isShip = isShip;
+            extras.draft = model.Draft;
             extras.isBig = model.Size.Z > 50f;
             extras.boardingDistance = VehicleModels.BOARDING_DISTANCE;
             extras.deckHeight = model.Id == VehicleModels.AIRCRAFT_CARRIER ? AircraftCarrier.DECK_Y : 0f;
@@ -620,6 +621,8 @@ namespace RavenM.Vehicles
                 box.center = new Vector3((area.Left + area.Right) / 2f, AircraftCarrier.DECK_Y - 0.145f, (area.Back + area.Front) / 2f);
             }
             extras.runway = runway;
+            root.AddComponent<CarrierDeck>();
+            root.AddComponent<CarrierPlanes>();
         }
 
         #endregion
@@ -830,6 +833,12 @@ namespace RavenM.Vehicles
                 var artillery = parts[gun].gameObject.AddComponent<ArtilleryGun>();
                 artillery.weapon = weapon;
                 artillery.charges = charges;
+            }
+            if (setup.Kind == GunKind.Ship || setup.Kind == GunKind.Cannon)
+            {
+                var gunOfShip = parts[gun].gameObject.AddComponent<ShipGun>();
+                gunOfShip.weapon = weapon;
+                gunOfShip.isBig = isBig;
             }
         }
 

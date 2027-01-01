@@ -270,6 +270,7 @@ namespace RavenM
                 lobbyObject.AddComponent<UI.MultiplayerScreen>();
                 lobbyObject.AddComponent<UI.MapLoadingScreen>();
                 lobbyObject.AddComponent<Vehicles.CarrierSpawn>();
+                lobbyObject.AddComponent<Vehicles.Fleet>();
                 DontDestroyOnLoad(lobbyObject);
 
                 var chatObject = new GameObject();
