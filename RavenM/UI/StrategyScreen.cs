@@ -111,6 +111,10 @@ namespace RavenM.UI
             model.Fight = () => StrategyGame.Current.StartBattle();
             model.SaveDesign = DesignStore.Save;
             model.DeleteDesign = DesignStore.Delete;
+            model.GetWeaponPicture = x => GamePictures.GetWeapon(x.Id);
+            model.GetVehiclePicture = x => GamePictures.GetVehicle(x.Id, model.Team);
+            model.GetSoldierPicture = () => GamePictures.GetSoldier(model.Team);
+            model.RefreshPictures = GamePictures.Refresh;
         }
 
         /// <summary>
@@ -182,6 +186,8 @@ namespace RavenM.UI
             try
             {
                 UpdateBoard();
+                if (IsShown)
+                    GamePictures.Update();
             }
             catch (Exception e)
             {

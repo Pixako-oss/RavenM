@@ -52,6 +52,12 @@ namespace RavenM.UI
         public Func<DivisionDesign, string, string> SaveDesign;
         public Func<string, string> DeleteDesign;
 
+        // The pictures of the game, or null where there is none.
+        public Func<WeaponKind, Picture> GetWeaponPicture = x => null;
+        public Func<VehicleKind, Picture> GetVehiclePicture = x => null;
+        public Func<Picture> GetSoldierPicture = () => null;
+        public Action RefreshPictures = () => { };
+
         public bool CanCommand => State != null && Team != -1 && State.IsStarted && State.Winner == -1 && State.Battle == null;
     }
 
@@ -831,8 +837,20 @@ namespace RavenM.UI
             MenuGui.Fill(row, isSelected ? new Color(0.2f, 0.45f, 1f, 0.5f) : new Color(1f, 1f, 1f, 0.06f));
             MenuGui.Texture(new Rect(row.x + 10f, row.y + 16f, 40f, 24f), symbols.Get(design), color);
             MenuGui.Label(new Rect(row.x + 60f, row.y + 4f, row.width - 150f, 28f), design.Name, 20, color);
-            string info = $"{design.SoldierCount} soldiers" + (design.VehicleCount > 0 ? $", {design.VehicleCount} {(design.IsNaval ? "ships" : "vehicles")}" : string.Empty);
-            MenuGui.Label(new Rect(row.x + 60f, row.y + 30f, row.width - 150f, 24f), info, 16, MenuGui.DIM);
+            // What it is made of.
+            float x = row.x + 60f;
+            var dim = color * new Color(1f, 1f, 1f, 0.7f);
+            Icons.Draw(new Rect(x, row.y + 33f, 18f, 18f), "soldier", dim);
+            MenuGui.Label(new Rect(x + 20f, row.y + 30f, 30f, 24f), design.SoldierCount.ToString(), 16, dim);
+            x += 50f;
+            foreach (var group in design.Vehicles)
+            {
+                if (x + 58f > row.xMax - 80f)
+                    break;
+                Icons.Draw(new Rect(x, row.y + 32f, 40f, 20f), group.Kind, dim);
+                MenuGui.Label(new Rect(x + 43f, row.y + 30f, 16f, 24f), group.Count.ToString(), 16, dim);
+                x += 62f;
+            }
             MenuGui.Label(new Rect(row.xMax - 90f, row.y, 80f, row.height), $"${design.Price}", 20, enabled ? MenuGui.YELLOW : color, TextAnchor.MiddleRight);
             bool clicked = MenuGui.Clickable(row);
             GUI.enabled = previous;
