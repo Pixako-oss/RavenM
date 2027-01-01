@@ -144,6 +144,11 @@ namespace RavenM.Cities
         /// <summary>
         /// Small gardens wherever there is still some space.
         /// </summary>
+        /// <summary>
+        /// Where there are no street lamps and no little gardens, such as on hills and in the wilderness.
+        /// </summary>
+        public Func<float, float, bool> Wild;
+
         public void Gardens(int count, int grass, CityTree kind, float reach = 270f, float size = 0.9f)
         {
             Scatter(count, 0f, 0f, reach, 15f, (x, z) =>
@@ -155,7 +160,7 @@ namespace RavenM.Cities
                     Tree(kind, x + CityMath.Sin(i * 130f) * radius * 0.6f, z + CityMath.Cos(i * 130f) * radius * 0.6f, size);
                 if (Random.Chance(0.5f))
                     Tree(CityTree.Bush, x + 1.5f, z - radius * 0.5f);
-            });
+            }, (x, z) => Wild == null || !Wild(x, z));
         }
 
         public void Bus(float x, float z, float yaw, int color, bool tall = false)
@@ -364,7 +369,7 @@ namespace RavenM.Cities
                     float yaw = Direction(road.Path[i - 1].X, road.Path[i - 1].Z, road.Path[i].X, road.Path[i].Z);
                     float away = side * (road.Width / 2f + 3f);
                     float x = road.Path[i].X + CityMath.Cos(yaw) * away, z = road.Path[i].Z - CityMath.Sin(yaw) * away;
-                    if (IsFree(x, z, 1.2f, 1.2f, 0f))
+                    if (IsFree(x, z, 1.2f, 1.2f, 0f) && (Wild == null || !Wild(x, z)))
                         Lamp(x, z);
                 }
             }
@@ -538,6 +543,7 @@ namespace RavenM.Cities
             }
             Surroundings();
             Borders();
+            Separate();
             return Map;
         }
 

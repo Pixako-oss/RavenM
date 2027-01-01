@@ -55,11 +55,11 @@ namespace RavenM.Cities
             return PALETTE_OFFSET + index;
         }
 
-        public int Material(CityTexture texture, int color, int accent = 0, float width = 4f, float height = 0f, float gloss = 0f)
+        public int Material(CityTexture texture, int color, int accent = 0, float width = 4f, float height = 0f, float gloss = 0f, bool hasWindows = false)
         {
             if (height <= 0f)
                 height = width;
-            string key = $"{texture} {color} {accent} {(int)(width * 100f)} {(int)(height * 100f)}";
+            string key = $"{texture} {color} {accent} {(int)(width * 100f)} {(int)(height * 100f)} {hasWindows}";
             if (!materials.TryGetValue(key, out int index))
             {
                 index = Map.Materials.Count;
@@ -71,10 +71,23 @@ namespace RavenM.Cities
                     Width = width,
                     Height = height,
                     Gloss = gloss,
+                    HasWindows = hasWindows,
                 });
                 materials[key] = index;
             }
             return index;
+        }
+
+        /// <summary>
+        /// The same wall with windows in its picture. Flat models of windows would flicker from far away.
+        /// </summary>
+        public int WithWindows(int wall, float floorHeight)
+        {
+            const float WIDTH = 7f;
+            if (wall >= PALETTE_OFFSET)
+                return Material(CityTexture.Plaster, Map.Palette[wall - PALETTE_OFFSET], 0, WIDTH, floorHeight * 2f, 0f, true);
+            var material = Map.Materials[wall];
+            return HasWholeTiles(wall) ? wall : Material(material.Texture, material.Color, material.Accent, WIDTH, floorHeight * 2f, material.Gloss, true);
         }
 
         public int Windows(int wall, int glass = 0x3E5361) => Material(CityTexture.Windows, wall, glass, 7f, 7f);
@@ -280,6 +293,11 @@ namespace RavenM.Cities
         /// </summary>
         public void MarkProp(float x, float z, float width, float depth, float yaw = 0f) => Mark(x, z, width, depth, yaw, PROP);
 
+        /// <summary>
+        /// Whether nothing stands at a spot, which may be on a road.
+        /// </summary>
+        public bool IsClear(float x, float z, float width, float depth, float yaw) => IsFree(x, z, width, depth, yaw, RESERVED | BUILT | PROP);
+
         public void ReserveCircle(float x, float z, float radius)
         {
             EachCell(x, z, radius * 2f, radius * 2f, 0f, (row, column) =>
@@ -291,7 +309,7 @@ namespace RavenM.Cities
             });
         }
 
-        private bool IsFree(float x, float z, float width, float depth, float yaw, byte uses = 255, float lowest = 0.8f)
+        public bool IsFree(float x, float z, float width, float depth, float yaw, byte uses = 255, float lowest = 0.8f)
         {
             return EachCell(x, z, width, depth, yaw, (row, column) => InMap(row, column) && (used[row, column] & uses) == 0
                 && Height(column + 0.5f - CityMap.SIZE / 2f, row + 0.5f - CityMap.SIZE / 2f) > lowest);
@@ -471,7 +489,7 @@ namespace RavenM.Cities
             if (surface >= PALETTE_OFFSET)
                 return false;
             var texture = Map.Materials[surface].Texture;
-            return texture == CityTexture.Windows || texture == CityTexture.Haussmann || texture == CityTexture.Shops || texture == CityTexture.Glass;
+            return Map.Materials[surface].HasWindows || texture == CityTexture.Windows || texture == CityTexture.Haussmann || texture == CityTexture.Shops || texture == CityTexture.Glass;
         }
 
         /// <summary>
@@ -531,6 +549,8 @@ namespace RavenM.Cities
                 mesh.UV.Add(0f);
             }
             AddTriangles(mesh.Triangles, first, a, b, c, d);
+            if (mesh.Detail == CityDetail.Always && Math.Abs(normal.Y) < 0.3f)
+                walls.Add(new Side { Mesh = mesh, First = first, Surface = surface, Size = V3.Cross(c - a, d - b).Length / 2f });
 
             if (solid)
             {
