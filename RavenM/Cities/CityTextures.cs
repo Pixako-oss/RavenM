@@ -39,7 +39,7 @@ namespace RavenM.Cities
 
         private static byte ToByte(float value) => (byte)CityMath.Clamp(value + 0.5f, 0f, 255f);
 
-        public static int SizeOf(CityMaterial material) => material.Texture == CityTexture.Palette ? 64 : material.Texture == CityTexture.Asphalt ? 512 : 256;
+        public static int SizeOf(CityMaterial material) => material.Texture == CityTexture.Palette ? 64 : material.Texture == CityTexture.Asphalt || material.HasWindows ? 512 : 256;
 
         /// <summary>
         /// Four bytes for each pixel, starting at the bottom left corner.
@@ -88,6 +88,23 @@ namespace RavenM.Cities
         private static bool In(float value, float from, float to) => value >= from && value < to;
 
         private static Pixel Shade(CityMaterial material, float u, float v)
+        {
+            if (!material.HasWindows)
+                return Surface(material, u, v);
+
+            float x = u * 2f % 1f, y = v * 2f % 1f;
+            if (In(x, 0.3f, 0.7f) && In(y, 0.28f, 0.78f))
+            {
+                if (!In(x, 0.325f, 0.675f) || !In(y, 0.3f, 0.76f) || In(x, 0.49f, 0.51f) || In(y, 0.58f, 0.6f))
+                    return new Pixel(0xE4DFD2);
+                int cell = (int)(u * 2f) + (int)(v * 2f) * 2;
+                return new Pixel(0x3A4850) * (0.75f + 0.45f * CityMath.Smooth(0.2f, 0.9f, y - 0.35f * x + 0.12f * cell));
+            }
+            // The stones keep their size.
+            return Surface(material, u * 3f % 1f, v * 3f % 1f);
+        }
+
+        private static Pixel Surface(CityMaterial material, float u, float v)
         {
             var main = new Pixel(material.Color);
             var accent = new Pixel(material.Accent);

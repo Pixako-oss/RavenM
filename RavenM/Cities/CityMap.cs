@@ -43,6 +43,8 @@ namespace RavenM.Cities
         public float Width = 1f;
         public float Height = 1f;
         public float Gloss;
+        /// <summary>Windows are painted on it, two on each of two floors.</summary>
+        public bool HasWindows;
     }
 
     public enum CityDetail
