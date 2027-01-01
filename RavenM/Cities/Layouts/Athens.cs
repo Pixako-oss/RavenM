@@ -756,7 +756,7 @@ namespace RavenM.Cities.Layouts
         /// <summary>
         /// A ferry to the islands, with the ramp at its back and a wide funnel
         /// </summary>
-        private static void Ferry(CityBuilder b, float x, float z, float yaw, int color)
+        internal static void Ferry(CityBuilder b, float x, float z, float yaw, int color)
         {
             int hull = b.Paint(color), white = b.Paint(0xF6F4EC), glass = b.Paint(0x3A4A56), deck = b.Paint(0x5F7A6A), orange = b.Paint(0xE0762E);
             b.At(x, 0f, z, yaw, () =>

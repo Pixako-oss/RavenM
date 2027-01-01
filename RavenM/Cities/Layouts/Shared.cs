@@ -5,7 +5,7 @@ namespace RavenM.Cities.Layouts
     /// <summary>
     /// Small things that many of the city layouts need.
     /// </summary>
-    internal static class Shared
+    internal static partial class Shared
     {
         public static float Away(float x, float z, float cx, float cz) => (float)Math.Sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
 
