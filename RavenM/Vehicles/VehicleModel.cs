@@ -26,6 +26,11 @@ namespace RavenM.Vehicles
         /// <summary>Where planes begin to roll, straight to the front</summary>
         public V3? TakeoffStart;
 
+        /// <summary>The height of the lowest deck of a big ship, or 0 if nobody has to climb up to it</summary>
+        public float BoardingHeight;
+        /// <summary>Where people stand on that deck after they climbed up the side of the ship</summary>
+        public readonly List<V3> BoardingSpots = new List<V3>();
+
         public ModelPart Find(string part) => Parts.Find(x => x.Name == part);
     }
 

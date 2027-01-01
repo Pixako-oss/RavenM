@@ -63,6 +63,16 @@ namespace RavenM.Vehicles
             Stern(b);
             Island(b);
             Guns(b);
+            b.Model.BoardingHeight = HANGAR_Y;
+            // Ladders to the hangar and the open deck behind it, with a hatch where there is a wall
+            foreach (float z in new[] { -78f, -56f, -30f, 15f, 38f })
+                b.HullLadder(Spot, STEPS, 4, 1f, z, HANGAR_Y, ModelBuilder.YELLOW);
+            foreach (float z in new[] { -78f, -56f, -28f, -4f, 24f, 50f })
+                b.HullLadder(Spot, STEPS, 4, -1f, z, HANGAR_Y, ModelBuilder.YELLOW);
+            foreach (float z in new[] { -56f, 15f })
+                b.Door(SIDE, HANGAR_Y, z, DARK, -90f);
+            foreach (float z in new[] { -56f, -28f, -4f, 24f, 50f })
+                b.Door(-SIDE, HANGAR_Y, z, DARK, 90f);
             return b.Finish();
         }
 

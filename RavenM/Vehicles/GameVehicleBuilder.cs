@@ -605,6 +605,7 @@ namespace RavenM.Vehicles
             extras.isSupply = model.Id == VehicleModels.CONVOY_SHIP;
             extras.boardingDistance = VehicleModels.BOARDING_DISTANCE;
             extras.deckHeight = model.Id == VehicleModels.AIRCRAFT_CARRIER ? AircraftCarrier.DECK_Y : 0f;
+            extras.boardingSpots = model.BoardingSpots.Select(ToVector).ToArray();
             extras.planeSpots = model.PlaneSpots.Select(ToVector).ToArray();
             extras.hasTakeoff = model.TakeoffStart.HasValue;
             if (model.TakeoffStart.HasValue)

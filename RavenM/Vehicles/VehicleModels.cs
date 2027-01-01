@@ -45,7 +45,9 @@ namespace RavenM.Vehicles
                 var seats = model.Seats.OrderBy(x => (int)x.Kind).ThenBy(x => x.IsEnclosed ? 0 : 1).ToList();
                 model.Seats.Clear();
                 model.Seats.AddRange(seats);
-                new ModelExits(model).Find();
+                var exits = new ModelExits(model);
+                exits.Find();
+                exits.FindBoarding();
                 models[id] = model;
             }
             return model;

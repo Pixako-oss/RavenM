@@ -48,7 +48,7 @@ namespace RavenM.UI
         public Action<int, DivisionDesign> Build;
         public Action<List<int>, BoardPoint, int> Move;
         public Action<List<int>, List<BoardPoint>> MoveToLine;
-        public Action<List<int>> Stop, Repair, HoldFront, Conquer, GuardConvoys;
+        public Action<List<int>> Stop, Repair, Disband, HoldFront, Conquer, GuardConvoys;
         public Action<int, string> Rename;
         public Action<List<int>, bool> SetAirSupport, SetAutomatic;
 
@@ -109,8 +109,13 @@ namespace RavenM.UI
 
         private readonly HashSet<int> selected = new HashSet<int>();
         private int selectedCity = -1;
+        private bool isHelpOpen;
+        // What was selected when the help was opened. Something else closes it.
+        private int helpSelection;
         private bool confirmLeave;
         private bool confirmSurrender;
+        // The divisions that the player was asked about, as nothing brings them back.
+        private readonly HashSet<int> confirmDisband = new HashSet<int>();
         private Vector2 designScroll;
 
         // The division that gets a new name, or -1.
@@ -142,7 +147,7 @@ namespace RavenM.UI
         {
             selected.Clear();
             selectedCity = -1;
-            confirmLeave = confirmSurrender = false;
+            confirmLeave = confirmSurrender = isHelpOpen = false;
             renamed = -1;
             heldButton = -1;
             isDrawingLine = false;
@@ -518,7 +523,7 @@ namespace RavenM.UI
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, area.width - 4f, 3f), Color.black);
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, (area.width - 4f) * health, 3f), health > 0.6f ? MenuGui.GREEN : health > 0.3f ? MenuGui.YELLOW : MenuGui.RED);
 
-            int cargo = stack.Units.Sum(x => state.CargoOf(x).Count() + state.WingsOf(x).Count());
+            int cargo = stack.Units.Where(x => state.DesignOf(x).IsNaval).Sum(x => state.CargoOf(x).Count() + state.WingsOf(x).Count());
             if (stack.Units.Count > 1)
                 Badge(new Rect(area.xMax - 6f, area.y - 12f, 20f, 18f), stack.Units.Count.ToString(), Color.black);
             if (cargo > 0)
@@ -769,6 +774,13 @@ namespace RavenM.UI
         {
             var state = model.State;
             MenuGui.Label(new Rect(24f, 14f, 500f, 56f), "EARTH STRATEGY", 42, MenuGui.TEXT);
+            int selection = selected.Aggregate(selectedCity, (key, id) => key * 31 + id);
+            isHelpOpen &= selection == helpSelection;
+            if (MenuGui.Button(new Rect(map.xMax - 44f, 20f, 44f, 44f), "?", 24, true, isHelpOpen ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null))
+            {
+                isHelpOpen = !isHelpOpen;
+                helpSelection = selection;
+            }
             if (state == null || !state.IsStarted)
                 return;
 
@@ -835,26 +847,28 @@ namespace RavenM.UI
             {
                 float income = state.GetIncome(model.Team);
                 MenuGui.Label(new Rect(x, y, width, 40f), $"${(int)state.Money[model.Team]}", 30, MenuGui.YELLOW);
-                MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.RoundToInt(Mathf.Abs(income) * StrategyState.PACE)} each minute", 18, MenuGui.DIM);
+                MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.RoundToInt(Mathf.Abs(income) * StrategyState.PACE)}/min", 20, income < 0f ? MenuGui.YELLOW : MenuGui.DIM, TextAnchor.MiddleRight);
                 y += 42f;
                 int convoys = state.CountConvoys(model.Team), needed = state.CountNeededConvoys(model.Team);
-                MenuGui.Label(new Rect(x, y, 200f, 26f), $"Convoys: {convoys}/{needed} needed", 18, convoys < needed ? MenuGui.YELLOW : MenuGui.DIM);
+                Row(x, ref y, width, "Convoys / needed", $"{convoys}/{needed}", convoys < needed ? MenuGui.YELLOW : (Color?)null);
                 int oil = state.CountOil(model.Team);
                 if (oil > 0)
-                    MenuGui.Label(new Rect(x + 200f, y, width - 200f, 26f), $"Oil: {oil}, vehicles -{state.GetOilDiscount(model.Team) * 100f:0}%", 18, MenuGui.DIM);
-                y += 32f;
+                    Row(x, ref y, width, "Oil / vehicle price", $"{oil} / -{state.GetOilDiscount(model.Team) * 100f:0}%");
+                y += 8f;
             }
             if (model.Error != string.Empty)
                 Text(x, ref y, width, model.Error, 19, MenuGui.YELLOW);
 
-            if (!state.IsStarted)
+            if (isHelpOpen)
+                DrawHelp(model, x, ref y, width);
+            else if (!state.IsStarted)
                 DrawPick(model, x, ref y, width);
             else if (selected.Count > 0)
                 DrawUnits(model, x, ref y, width, bottom);
             else if (state.GetCity(selectedCity) != null)
                 DrawSelectedCity(model, x, ref y, width, bottom);
             else
-                DrawHelp(model, x, ref y, width, bottom);
+                DrawOverview(model, x, ref y, width, bottom);
         }
 
         private void DrawBottom(StrategyModel model, float x, ref float y, float width)
@@ -893,33 +907,85 @@ namespace RavenM.UI
             var state = model.State;
             if (model.Team == -1)
             {
-                Text(x, ref y, width, "Both sides are choosing where to start.", 20, MenuGui.DIM);
+                Text(x, ref y, width, "Both sides are choosing a city", 20, MenuGui.DIM);
                 return;
             }
             Text(x, ref y, width, "Choose your first city", 28, MenuGui.TEXT);
-            Text(x, ref y, width, "Click a city on the map. The other side only sees it once both have chosen. You start with two infantry divisions, and with boats and a convoy if the city is at the sea.", 19, MenuGui.DIM);
             var city = state.GetCity(selectedCity);
             if (city != null)
             {
-                Text(x, ref y, width, $"{city.Name}: +${city.Income * StrategyState.PACE:0.#} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 20, MenuGui.TEXT);
+                Row(x, ref y, width, "Income", PerMinute(city.Income));
+                Row(x, ref y, width, "Harbor", city.IsCoastal ? "Yes" : "No");
+                y += 8f;
                 if (MenuGui.Button(new Rect(x, y, width, 54f), $"START IN {city.Name.ToUpperInvariant()}", 22, model.OwnPick != selectedCity, START_BUTTON))
                     model.Pick(selectedCity);
                 y += 66f;
             }
             if (state.HasPicked[model.Team])
-                Text(x, ref y, width, (model.OwnPick != -1 ? "You have" : "Your side has") + " chosen. Waiting for the other side. You can still change it.", 19, MenuGui.GREEN);
+                Text(x, ref y, width, "Waiting for the other side", 19, MenuGui.GREEN);
             if (state.Log.Count > 0)
                 Text(x, ref y, width, state.Log[state.Log.Count - 1], 19, MenuGui.YELLOW);
         }
 
-        private void DrawHelp(StrategyModel model, float x, ref float y, float width, float bottom)
+        /// <summary>
+        /// Everything that a new player has to know. The rest of the sidebar only shows numbers.
+        /// </summary>
+        private void DrawHelp(StrategyModel model, float x, ref float y, float width)
         {
-            string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
+            Text(x, ref y, width, "Help", 28, MenuGui.TEXT);
+            string help = model.Team == -1 && model.State != null ? "You are watching. Choose a side in the lobby to command it.\n\n" : string.Empty;
+            help += model.State == null ? "Command divisions on the whole Earth. Take cities, earn money with them, and build divisions of your own design.\n\n"
+                    + "Where enemies meet, everything nearby joins a battle with up to 180 soldiers. You fight it yourselves, and losses are gone until you pay for repairs. The map stands still during a battle.\n\n"
+                    + "If no friend is on the red side, the computer plays it.\n\nWorkshop maps are only used for places without a map of their own.\n\nWith fog of war, both sides only see enemies close to them."
+                : !model.State.IsStarted ? "Click a city on the map and press the button to start there. The other side only sees it once both have chosen, and you can change it until then.\n\n"
+                    + "You start with two infantry divisions, and with boats and a convoy if the city is at the sea."
                 : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
-                + (model.FogTeam != -1 ? "You only see enemies close to your land, cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
-                + "Cities give you money. Hold one for a few seconds to take it. Divisions take the land that they move through, and are slower on enemy land.\n\nDivisions get supplies over your land from your cities. Cut off, they fight with fewer soldiers, and later lose some.\n\nConvoys carry troops over the sea and supply them there, all on their own. Warships can guard them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
+                    + "Draw a line: hold the left button on the map. The divisions spread out along it.\n\n"
+                    + "Hold a city for a few seconds to take it. Divisions take the land that they move through. Oil makes vehicles cheaper.\n\n"
+                    + "Supplies come over your land from your cities. Divisions that are cut off fight with fewer soldiers, and later lose some.\n\n"
+                    + "Repairs are quick at your cities, and slow on land with supplies. Divisions have to stand still. Deleting one that isn't cut off pays back a tenth.\n\n"
+                    + "Convoys carry troops and supplies over the sea on their own. Warships can guard them.\n\nPlanes join battles in their range. They only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);
-            var log = model.State.Log;
+        }
+
+        /// <summary>
+        /// A name on the left and its value on the right.
+        /// </summary>
+        private static void Row(float x, ref float y, float width, string name, string value, Color? color = null)
+        {
+            MenuGui.Label(new Rect(x, y, width, 28f), name, 18, MenuGui.DIM);
+            MenuGui.Label(new Rect(x, y, width, 28f), value, 18, color ?? MenuGui.TEXT, TextAnchor.MiddleRight);
+            y += 28f;
+        }
+
+        private static string PerMinute(float money) => $"{(money < 0f ? "-" : "+")}${Mathf.Abs(money) * StrategyState.PACE:0.#}/min";
+
+        private static string Seconds(float time) => $"{Mathf.CeilToInt(StrategyState.ToRealTime(time))} s";
+
+        /// <summary>
+        /// The numbers of the whole side, while nothing is selected.
+        /// </summary>
+        private void DrawOverview(StrategyModel model, float x, ref float y, float width, float bottom)
+        {
+            var state = model.State;
+            if (model.Team != -1)
+            {
+                var units = state.Units.Where(u => u.Team == model.Team).ToList();
+                float upkeep = units.Sum(state.GetUpkeep);
+                Row(x, ref y, width, "Cities", PerMinute(state.GetIncome(model.Team) + upkeep));
+                Row(x, ref y, width, "Upkeep", PerMinute(-upkeep));
+                y += 8f;
+                Row(x, ref y, width, "Soldiers", $"{units.Sum(u => u.SoldierCount)}/{units.Sum(u => state.DesignOf(u).SoldierCount)}");
+                Row(x, ref y, width, "Land divisions", units.Count(state.IsLand).ToString());
+                Row(x, ref y, width, "Naval divisions", units.Count(u => state.DesignOf(u).IsNaval).ToString());
+                Row(x, ref y, width, "Air divisions", units.Count(u => state.DesignOf(u).IsAir).ToString());
+                int builds = state.Cities.Where(c => c.Owner == model.Team).Sum(c => c.Builds.Count), repairs = units.Count(u => u.Repair > 0f), cutOff = units.Count(u => u.Supply < 1f && state.IsCutOff(u));
+                y += 8f;
+                Row(x, ref y, width, "Being built", builds.ToString());
+                Row(x, ref y, width, "In repair", repairs.ToString());
+                Row(x, ref y, width, "Cut off", cutOff.ToString(), cutOff > 0 ? MenuGui.YELLOW : (Color?)null);
+            }
+            var log = state.Log;
             // As many of the latest events as there is space for.
             for (int i = log.Count - 1; i >= 0 && bottom - 24f > y; i--)
             {
@@ -959,6 +1025,28 @@ namespace RavenM.UI
                 }
             }
             y += 50f;
+        }
+
+        private void DrawDisband(StrategyModel model, List<StrategyUnit> units, float x, ref float y, float width)
+        {
+            var state = model.State;
+            var able = units.Where(u => state.CheckDisband(u) == null).ToList();
+            bool isAsked = able.Count > 0 && confirmDisband.SetEquals(able.Select(u => u.Id));
+            if (!isAsked)
+                confirmDisband.Clear();
+            string what = units.Count == 1 ? string.Empty : able.Count == units.Count || able.Count == 0 ? $" {units.Count} DIVISIONS" : $" {able.Count} OF {units.Count}";
+            string text = able.Count == 0 ? $"DELETE{what}" : $"{(isAsked ? "REALLY DELETE" : "DELETE")}{what} (+${able.Sum(state.GetRefund)})";
+            if (MenuGui.Button(new Rect(x, y, width, 40f), text, 18, model.CanCommand && able.Count > 0, isAsked ? new Color(0.6f, 0.15f, 0.1f) : (Color?)null))
+            {
+                if (isAsked)
+                {
+                    model.Disband(able.Select(u => u.Id).ToList());
+                    confirmDisband.Clear();
+                }
+                else
+                    confirmDisband.UnionWith(able.Select(u => u.Id));
+            }
+            y += 46f;
         }
 
         private void DrawUnits(StrategyModel model, float x, ref float y, float width, float bottom)
@@ -1016,18 +1104,32 @@ namespace RavenM.UI
                     y += 52f;
                 }
             }
+            DrawDisband(model, units, x, ref y, width);
             y += 4f;
-            if (isDrawingLine)
-                Text(x, ref y, width, "Hold the left button and draw a line on the map. The divisions spread out along it.", 17, MenuGui.YELLOW);
-            if (price > 0 && units.All(u => u.Repair <= 0f) && units.All(u => state.CheckRepair(u) != null))
-                Text(x, ref y, width, state.CheckRepair(units.First(u => state.GetRepairPrice(u) > 0)), 17, MenuGui.DIM);
+            Row(x, ref y, width, "Soldiers", $"{units.Sum(u => u.SoldierCount)}/{units.Sum(u => state.DesignOf(u).SoldierCount)}");
+            int vehicles = units.Sum(u => state.DesignOf(u).VehicleCount);
+            if (vehicles > 0)
+                Row(x, ref y, width, "Vehicles", $"{units.Sum(u => u.VehicleCount)}/{vehicles}");
+            Row(x, ref y, width, "Value", $"${units.Sum(state.GetStrength)} / ${units.Sum(u => state.DesignOf(u).Price)}");
+            Row(x, ref y, width, "Upkeep", PerMinute(-units.Sum(state.GetUpkeep)));
+            if (units.Any(state.IsLand))
+            {
+                float supply = units.Where(state.IsLand).Min(u => u.Supply);
+                Row(x, ref y, width, units.Count > 1 ? "Lowest supplies" : "Supplies", $"{supply * 100f:0}%", supply < 1f ? MenuGui.YELLOW : (Color?)null);
+            }
+            y += 8f;
 
             // The planes on a carrier are not on the map.
-            var rows = units.SelectMany(u => new[] { u }.Concat(state.WingsOf(u))).Distinct().ToList();
-            foreach (var unit in rows)
+            var rows = units.SelectMany(u => state.DesignOf(u).IsNaval ? new[] { u }.Concat(state.WingsOf(u)) : new[] { u }).Distinct().ToList();
+            for (int i = 0; i < rows.Count; i++)
             {
-                if (y + 62f > bottom)
+                var unit = rows[i];
+                // The last place tells how many don't fit.
+                if (y + (i < rows.Count - 1 ? 88f : 62f) > bottom)
+                {
+                    MenuGui.Label(new Rect(x, y, width, 26f), $"and {rows.Count - i} more", 17, MenuGui.DIM);
                     break;
+                }
                 var row = new Rect(x, y, width, 58f);
                 MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.06f));
                 MenuGui.Fill(new Rect(x + 8f, y + 14f, 44f, 28f), COUNTERS[unit.Team]);
@@ -1074,15 +1176,17 @@ namespace RavenM.UI
             var state = model.State;
             var city = state.Cities[selectedCity];
             Text(x, ref y, width, city.Name, 28, MenuGui.TEXT);
-            string owner = city.Owner == -1 ? "Nobody holds it" : city.Owner == model.Team ? "Yours" : $"Held by {model.Players[city.Owner]}";
-            Text(x, ref y, width, $"{owner}, +${city.Income * StrategyState.PACE:0.#} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 18, MenuGui.DIM);
+            Row(x, ref y, width, "Owner", city.Owner == -1 ? "Nobody" : model.Players[city.Owner]);
+            Row(x, ref y, width, "Income", PerMinute(city.Income));
+            Row(x, ref y, width, "Harbor", city.IsCoastal ? "Yes" : "No");
             float hour = state.GetHour(city.Position.X);
-            Text(x, ref y, width, $"Local time: {(int)hour}:{(int)(hour * 6f) % 6}0{(StrategyState.IsNight(hour) ? ", night" : "")}", 18, MenuGui.DIM);
+            Row(x, ref y, width, "Local time", $"{(int)hour}:{(int)(hour * 6f) % 6}0{(StrategyState.IsNight(hour) ? ", night" : "")}");
             if (city.Owner != model.Team || model.Team == -1)
                 return;
 
             if (city.Unrest > 0f)
-                Text(x, ref y, width, $"It was just taken, and can build in {Mathf.CeilToInt(StrategyState.ToRealTime(city.Unrest))} seconds.", 18, MenuGui.YELLOW);
+                Row(x, ref y, width, "Can build in", Seconds(city.Unrest), MenuGui.YELLOW);
+            y += 8f;
             if (city.Builds.Count > 0)
             {
                 var build = city.Builds[0];
@@ -1100,7 +1204,7 @@ namespace RavenM.UI
                 y += 50f;
             }
 
-            MenuGui.Label(new Rect(x, y, width, 30f), "BUILD A DIVISION", 20, MenuGui.TEXT);
+            MenuGui.Label(new Rect(x, y, width, 30f), "BUILD", 20, MenuGui.TEXT);
             y += 34f;
             var designs = model.Designs.Concat(model.OwnDesigns).ToList();
             var list = new Rect(x, y, width, Mathf.Max(60f, bottom - y));
@@ -1150,15 +1254,12 @@ namespace RavenM.UI
             float x = area.x + 24f;
             float width = area.width - 48f;
             float y = 24f;
-            Text(x, ref y, width, "Command divisions on the whole Earth in real time. Take cities, earn money with them, and build divisions of your own design.", 21, MenuGui.TEXT);
-            Text(x, ref y, width, "Where enemies meet, everything nearby joins a battle with up to 180 soldiers. You fight it yourselves, and the soldiers and vehicles you lose are gone until you pay for repairs. The map stands still during a battle.", 19, MenuGui.DIM);
-            Text(x, ref y, width, "Near a city, the battle is in that city. If no friend is on the red side, the computer plays it.", 19, MenuGui.DIM);
             model.UseWorkshopMaps = MenuGui.Toggle(new Rect(x, y, width, 50f), "USE WORKSHOP MAPS TOO", model.UseWorkshopMaps);
             y += 60f;
-            Text(x, ref y, width, "Only for places that have no map of their own yet.", 17, MenuGui.DIM);
             model.UseFog = MenuGui.Toggle(new Rect(x, y, width, 50f), "FOG OF WAR", model.UseFog);
-            y += 60f;
-            Text(x, ref y, width, "Both sides only see enemies that are close to their cities and divisions.", 17, MenuGui.DIM);
+            y += 70f;
+            if (isHelpOpen)
+                DrawHelp(model, x, ref y, width);
 
             float bottom = area.yMax - 18f;
             if (BottomButton(x, ref bottom, width, "BACK TO THE LOBBY"))

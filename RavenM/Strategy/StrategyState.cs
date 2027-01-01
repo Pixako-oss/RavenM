@@ -249,7 +249,8 @@ namespace RavenM.Strategy
         private const float FIELD_REPAIR_TIME = 4f;
         private const float BUILD_SPEED = 20f;
         private const int MAX_BUILDS = 5;
-        public const int MAX_UNITS = 50;
+        // The part of its price that is left of a deleted division.
+        private const float REFUND = 0.1f;
         /// <summary>
         /// Land divisions that fit on a naval one.
         /// </summary>
@@ -366,7 +367,24 @@ namespace RavenM.Strategy
 
         #region Questions
 
-        public StrategyUnit GetUnit(int id) => id == -1 ? null : Units.Find(x => x.Id == id);
+        /// <returns>null if it is gone</returns>
+        public StrategyUnit GetUnit(int id)
+        {
+            // They are always in the order in which they were built.
+            int from = 0, to = Units.Count - 1;
+            while (from <= to)
+            {
+                int middle = (from + to) / 2;
+                if (Units[middle].Id == id)
+                    return Units[middle];
+                if (Units[middle].Id < id)
+                    from = middle + 1;
+                else
+                    to = middle - 1;
+            }
+            return null;
+        }
+
         public DivisionDesign DesignOf(StrategyUnit unit) => Designs[unit.Design];
         public string NameOf(StrategyUnit unit) => unit.Name != string.Empty ? unit.Name : DesignOf(unit).Name;
         public StrategyCity GetCity(int index) => index >= 0 && index < Cities.Count ? Cities[index] : null;
@@ -421,11 +439,40 @@ namespace RavenM.Strategy
         /// </summary>
         private IEnumerable<StrategyUnit> GroupOf(StrategyUnit unit)
         {
-            bool Travels(StrategyUnit x) => x.IsMoving && !x.IsAboard && x.Retreat <= 0f;
             if (unit.Group == -1 || !Travels(unit))
                 return new[] { unit };
             bool isAir = DesignOf(unit).IsAir;
             return Units.Where(x => x.Group == unit.Group && x.Team == unit.Team && Travels(x) && DesignOf(x).IsAir == isAir);
+        }
+
+        private static bool Travels(StrategyUnit unit) => unit.IsMoving && !unit.IsAboard && unit.Retreat <= 0f;
+
+        /// <summary>
+        /// The speed of each unit, where a group is as slow as its slowest member. See `GroupOf`.
+        /// </summary>
+        private float[] GetSpeeds()
+        {
+            var speeds = new float[Units.Count];
+            Dictionary<int, float> slowest = null;
+            int KeyOf(StrategyUnit unit) => unit.Group * 4 + unit.Team * 2 + (DesignOf(unit).IsAir ? 1 : 0);
+            for (int i = 0; i < speeds.Length; i++)
+            {
+                var unit = Units[i];
+                if (!unit.IsMoving)
+                    continue;
+                speeds[i] = GetSpeed(unit);
+                if (unit.Group == -1 || !Travels(unit))
+                    continue;
+                slowest ??= new Dictionary<int, float>();
+                int key = KeyOf(unit);
+                slowest[key] = slowest.TryGetValue(key, out float other) ? Math.Min(other, speeds[i]) : speeds[i];
+            }
+            for (int i = 0; i < speeds.Length && slowest != null; i++)
+            {
+                if (Units[i].Group != -1 && Travels(Units[i]))
+                    speeds[i] = slowest[KeyOf(Units[i])];
+            }
+            return speeds;
         }
 
         public bool IsInGroup(StrategyUnit unit) => GroupOf(unit).Skip(1).Any();
@@ -435,8 +482,13 @@ namespace RavenM.Strategy
         /// </summary>
         public float GetIncome(int team)
         {
-            return Cities.Where(x => x.Owner == team).Sum(x => x.Income) - Units.Where(x => x.Team == team).Sum(x => DesignOf(x).Price) * UPKEEP;
+            return Cities.Where(x => x.Owner == team).Sum(x => x.Income) - Units.Where(x => x.Team == team).Sum(GetUpkeep);
         }
+
+        /// <summary>
+        /// What a unit costs in each minute.
+        /// </summary>
+        public float GetUpkeep(StrategyUnit unit) => DesignOf(unit).Price * UPKEEP;
 
         public string CheckStart(int team, int city)
         {
@@ -457,8 +509,6 @@ namespace RavenM.Strategy
                 return $"{city.Name} can build in {(int)Math.Ceiling(city.Unrest)} seconds.";
             if (city.Builds.Count >= MAX_BUILDS)
                 return $"{city.Name} is busy.";
-            if (Units.Count(x => x.Team == team) + Cities.Where(x => x.Owner == team).Sum(x => x.Builds.Count) >= MAX_UNITS)
-                return $"You can't have more than {MAX_UNITS} divisions.";
             if (Money[team] < GetBuildPrice(team, design))
                 return "You don't have enough money.";
             return null;
@@ -557,6 +607,7 @@ namespace RavenM.Strategy
                 case "auto": error = ForUnits(team, order, x => SetAutomatic(x, order["value"].AsBool)); break;
                 case "stop": error = ForUnits(team, order, Stop); break;
                 case "repair": error = ForUnits(team, order, StartRepair); break;
+                case "disband": error = ForUnits(team, order, Disband); break;
                 default: return "This order is unknown.";
             }
             Changed();
@@ -735,6 +786,39 @@ namespace RavenM.Strategy
                 return "Planes can't stop in the air.";
             ClearOrders(unit);
             unit.IsManual = IsConvoy(unit);
+            return null;
+        }
+
+        /// <summary>
+        /// What its owner gets for deleting this unit.
+        /// </summary>
+        public int GetRefund(StrategyUnit unit) => (int)(GetStrength(unit) * REFUND) + (unit.Repair > 0f ? unit.RepairPrice : 0);
+
+        /// <returns>why it can't be deleted, or null if it can</returns>
+        public string CheckDisband(StrategyUnit unit)
+        {
+            if (unit.Retreat > 0f)
+                return "It is still retreating.";
+            if (unit.IsAboard && IsLand(unit))
+                return "It has to land first.";
+            if (IsCutOff(unit))
+                return "It is cut off, so nobody gets out.";
+            if (!DesignOf(unit).IsNaval)
+                return null;
+            if (CargoOf(unit).Any())
+                return "The troops on board have to land first.";
+            // The sea has no supplies, so this is what being surrounded means for ships.
+            return Units.Any(x => x.Team != unit.Team && !x.IsAboard && x.Retreat <= 0f && DesignOf(x).IsNaval && x.Position.DistanceTo(unit.Position) < BATTLE_RADIUS && CanSee(unit.Team, x))
+                ? "Enemy ships are too close." : null;
+        }
+
+        private string Disband(StrategyUnit unit)
+        {
+            string error = CheckDisband(unit);
+            if (error != null)
+                return error;
+            Money[unit.Team] += GetRefund(unit);
+            Remove(unit);
             return null;
         }
 
@@ -1011,7 +1095,7 @@ namespace RavenM.Strategy
             }
 
             // Before anyone moves, so that it is the same for the whole group.
-            var speeds = Units.Select(x => GroupOf(x).Min(GetSpeed)).ToList();
+            var speeds = GetSpeeds();
             for (int i = 0; i < Units.Count; i++)
             {
                 var unit = Units[i];
@@ -1287,13 +1371,16 @@ namespace RavenM.Strategy
         {
             StrategyUnit first = null, second = null;
             float best = CONTACT;
+            var reds = Units.Where(x => x.Team == 1 && CanFight(x)).ToList();
             foreach (var a in Units)
             {
                 if (a.Team != 0 || !CanFight(a))
                     continue;
-                foreach (var b in Units)
+                float y = a.Position.Y;
+                foreach (var b in reds)
                 {
-                    if (b.Team != 1 || !CanFight(b))
+                    // Most of them are far away, and this is called all the time.
+                    if (Math.Abs(b.Position.Y - y) >= best)
                         continue;
                     // Ships only fight with troops on land if someone wants it.
                     if (DesignOf(a).IsNaval != DesignOf(b).IsNaval && a.Target != b.Id && b.Target != a.Id)
@@ -1415,6 +1502,7 @@ namespace RavenM.Strategy
         {
             var battle = Battle;
             Battle = null;
+            sightTime = -1f;
             foreach (var unit in battle.Units.SelectMany(x => x).Select(GetUnit).ToList())
             {
                 if (survivors.TryGetValue(unit.Id, out var left))
@@ -1433,6 +1521,12 @@ namespace RavenM.Strategy
 
         private void Destroy(StrategyUnit unit)
         {
+            Remove(unit);
+            AddLog($"{TeamName(unit.Team)} lost {NameOf(unit)}");
+        }
+
+        private void Remove(StrategyUnit unit)
+        {
             foreach (var cargo in CargoOf(unit).ToList())
                 Units.Remove(cargo);
             // They find another place to land.
@@ -1441,7 +1535,6 @@ namespace RavenM.Strategy
             foreach (var other in Units.Where(x => x.Boarding == unit.Id))
                 ClearOrders(other);
             Units.Remove(unit);
-            AddLog($"{TeamName(unit.Team)} lost {NameOf(unit)}");
         }
 
         /// <summary>

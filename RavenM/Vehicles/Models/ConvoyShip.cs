@@ -64,6 +64,9 @@ namespace RavenM.Vehicles
                 foreach (float z in new[] { 0.6f, 3f, 5.4f, 7.8f })
                     b.Seat(ModelSeatKind.Passenger, s * 4.95f, MAIN, z, s * 90f);
             });
+            b.Model.BoardingHeight = MAIN;
+            foreach (float z in new[] { -25f, -7f, 11f })
+                ModelBuilder.Both(s => b.HullLadder(Spot, STEPS, 5, s, z, DeckY(z), ModelBuilder.YELLOW));
             return b.Finish();
         }
 
