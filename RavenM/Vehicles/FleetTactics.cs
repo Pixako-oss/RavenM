@@ -10,6 +10,8 @@ namespace RavenM.Vehicles
         Boat,
         Warship,
         Carrier,
+        /// <summary>Brings supplies and has only light guns</summary>
+        Convoy,
     }
 
     /// <summary>
@@ -44,7 +46,9 @@ namespace RavenM.Vehicles
         internal bool HasGoal, StaysAtGoal;
         internal int Side = 1;
         internal float NextPath, NextPlace, NextTarget, StuckSince = -1f, BackUntil, Phase;
-        internal bool IsEscort, HasPlace;
+        internal bool HasPlace;
+        /// <summary>The ship that this one protects</summary>
+        internal Ship Ward;
         internal float PlaceX, PlaceZ, CourseX, CourseZ, HomeX, HomeZ;
         internal readonly List<float> Path = new List<float>();
 
@@ -53,13 +57,13 @@ namespace RavenM.Vehicles
 
     /// <summary>
     /// How bots fight with ships. Warships keep a distance that suits their guns and show their side to the enemy, so that all guns can
-    /// shoot. Carriers stay far away from enemy warships, and one of several warships stays with them. Nobody sails into land or others.
+    /// shoot. Carriers and convoy ships stay far away from enemy warships, and some of several warships stay with them. Nobody sails into land or others.
     /// </summary>
     public class FleetTactics
     {
         /// <summary>Where the guns of a warship hit well</summary>
         public const float WARSHIP_RANGE = 450f;
-        private const float WEAK_RANGE = 700f, HUNT_RANGE = 280f, BOAT_RANGE = 130f, BOAT_BIG_RANGE = 220f, BOAT_SIGHT = 900f;
+        private const float WEAK_RANGE = 700f, HUNT_RANGE = 280f, BOAT_RANGE = 130f, BOAT_BIG_RANGE = 220f, BOAT_SIGHT = 900f, SUPPLY_DANGER = 500f;
         private const float MAX_SAFETY = 800f;
         private const int COURSES = 32;
         private const float DEGREES = (float)Math.PI / 180f;
@@ -76,7 +80,7 @@ namespace RavenM.Vehicles
 
         private readonly SeaChart chart;
         private readonly Random random;
-        /// <summary>How far carriers stay away from enemy warships. Less on a small map.</summary>
+        /// <summary>How far carriers and convoy ships stay away from enemy warships. Less on a small map.</summary>
         private readonly float safety;
         private float time;
 
@@ -116,7 +120,9 @@ namespace RavenM.Vehicles
                 ship.WantedX = ship.WantedZ = ship.WantedSpeed = 0f;
                 ChooseTarget(ship);
                 if (ship.Kind == ShipKind.Carrier)
-                    LeadCarrier(ship);
+                    KeepAway(ship);
+                else if (ship.Kind == ShipKind.Convoy)
+                    LeadConvoy(ship);
                 else
                     LeadWarship(ship);
                 if (ship.HasGoal)
@@ -141,13 +147,27 @@ namespace RavenM.Vehicles
         {
             for (int team = 0; team < 2; team++)
             {
-                var carrier = Ships.FirstOrDefault(x => x.Kind == ShipKind.Carrier && x.Team == team);
-                var warships = Ships.Where(x => x.Kind == ShipKind.Warship && x.Team == team && x.IsLed).ToList();
+                var own = Ships.Where(x => x.Team == team).ToList();
+                // One for the carriers and one for the convoy, whose ships stay close to each other
+                var wards = new[] { ShipKind.Carrier, ShipKind.Convoy }.Select(kind => own.FirstOrDefault(x => x.Kind == kind)).Where(x => x != null).ToList();
                 // Someone has to attack.
-                bool isNeeded = carrier != null && Ships.Count(x => x.Kind == ShipKind.Warship && x.Team == team) > 1;
-                var escort = !isNeeded ? null : warships.FirstOrDefault(x => x.IsEscort) ?? warships.OrderBy(x => x.DistanceTo(carrier)).FirstOrDefault();
-                foreach (var ship in warships)
-                    ship.IsEscort = ship == escort;
+                int count = own.Count(x => x.Kind == ShipKind.Warship), escorts = count > 1 ? Math.Max(1, count / 2) : 0;
+                wards = wards.Take(escorts).ToList();
+                var free = own.Where(x => x.Kind == ShipKind.Warship && x.IsLed).ToList();
+                foreach (var ship in own)
+                {
+                    if (!free.Contains(ship) || !wards.Remove(ship.Ward))
+                        ship.Ward = null;
+                }
+                free.RemoveAll(x => x.Ward != null);
+                foreach (var ward in wards)
+                {
+                    var escort = free.OrderBy(x => x.DistanceTo(ward)).FirstOrDefault();
+                    if (escort == null)
+                        break;
+                    escort.Ward = ward;
+                    free.Remove(escort);
+                }
             }
         }
 
@@ -160,15 +180,17 @@ namespace RavenM.Vehicles
             ship.NextTarget = time + 3f;
             Ship best = null;
             float most = 0f;
-            var carrier = ship.IsEscort ? Ships.FirstOrDefault(x => x.Kind == ShipKind.Carrier && x.Team == ship.Team) : null;
+            var supplies = ship.Kind == ShipKind.Warship ? Ships.Where(x => x.Kind == ShipKind.Convoy && x.Team == ship.Team).ToList() : null;
             foreach (var enemy in EnemiesOf(ship))
             {
-                float value = ship.Kind == ShipKind.Boat
+                float value = ship.Kind == ShipKind.Boat || ship.Kind == ShipKind.Convoy
                     // Small boats can't do much against a big ship.
-                    ? enemy.Kind == ShipKind.Boat ? enemy.IsUnarmed ? 1.5f : 1.2f : enemy.Kind == ShipKind.Carrier ? 0.5f : 0.25f
-                    : enemy.Kind == ShipKind.Warship ? 1.2f : enemy.Kind == ShipKind.Carrier ? 1.3f : 0.6f;
-                // An escort cares for what is close to the carrier.
-                float distance = carrier != null ? carrier.DistanceTo(enemy) * 0.7f + ship.DistanceTo(enemy) * 0.3f : ship.DistanceTo(enemy);
+                    ? enemy.Kind == ShipKind.Boat ? enemy.IsUnarmed ? 1.5f : 1.2f : enemy.Kind == ShipKind.Carrier ? 0.5f : enemy.Kind == ShipKind.Convoy ? 1.1f : 0.25f
+                    : enemy.Kind == ShipKind.Warship ? 1.2f : enemy.Kind == ShipKind.Carrier || enemy.Kind == ShipKind.Convoy ? 1.3f : 0.6f;
+                // An escort cares for what is close to the ship it protects.
+                float distance = ship.Ward != null ? ship.Ward.DistanceTo(enemy) * 0.7f + ship.DistanceTo(enemy) * 0.3f : ship.DistanceTo(enemy);
+                if (supplies != null && supplies.Any(x => x.DistanceTo(enemy) < SUPPLY_DANGER))
+                    value *= 1.5f;
                 value *= 1.4f - 0.4f * enemy.Health;
                 value /= distance + 200f;
                 if (enemy == ship.Target)
@@ -181,10 +203,28 @@ namespace RavenM.Vehicles
             ship.Target = best;
         }
 
-        private void LeadCarrier(Ship ship)
+        /// <summary>
+        /// Two convoys fight each other if nobody else is there to do it, or the battle would never end.
+        /// </summary>
+        private void LeadConvoy(Ship ship)
+        {
+            if (ship.Target != null && ship.Target.Kind == ShipKind.Convoy && !Ships.Any(x => x.Kind == ShipKind.Warship || x.Kind == ShipKind.Carrier))
+            {
+                ship.IsIdle = false;
+                Fight(ship, ship.Target);
+                return;
+            }
+            KeepAway(ship);
+        }
+
+        /// <summary>
+        /// Goes where enemy warships are far away.
+        /// </summary>
+        private void KeepAway(Ship ship)
         {
             ship.IsIdle = false;
             var threats = EnemiesOf(ship).Where(x => x.Kind == ShipKind.Warship).ToList();
+            var friends = Ships.Where(x => x != ship && x.Team == ship.Team && (x.Kind == ShipKind.Carrier || x.Kind == ShipKind.Convoy)).ToList();
             float closest = threats.Count == 0 ? float.MaxValue : threats.Min(ship.DistanceTo);
             if (threats.Count > 0 && closest < safety && time >= ship.NextPlace)
             {
@@ -195,7 +235,8 @@ namespace RavenM.Vehicles
                     // Rather not past the enemy
                     float way = Distance(ship.X, ship.Z, x, z), pass = threats.Min(t => ToSegment(t.X, t.Z, ship.X, ship.Z, x, z));
                     // It has the planes of its team, so it doesn't go far from where it started.
-                    return -danger + way * 0.2f + Distance(ship.HomeX, ship.HomeZ, x, z) * 0.4f + Math.Max(0f, Math.Min(closest, 400f) - pass) * 2f;
+                    float crowd = friends.Sum(f => Math.Max(0f, 2f * (f.HalfLength + ship.HalfLength) - Distance(x, z, f.HasPlace ? f.PlaceX : f.X, f.HasPlace ? f.PlaceZ : f.Z)));
+                    return -danger + crowd + way * 0.2f + Distance(ship.HomeX, ship.HomeZ, x, z) * 0.4f + Math.Max(0f, Math.Min(closest, 400f) - pass) * 2f;
                 }
                 if (chart.TryFindPlace(LayerOf(ship), ship.X, ship.Z, 900f, ComfortOf(ship), Safety, out float x, out float z)
                     && (!ship.HasPlace || Safety(x, z) < Safety(ship.PlaceX, ship.PlaceZ) - 60f))
@@ -219,16 +260,16 @@ namespace RavenM.Vehicles
                 return;
             }
 
-            if (ship.IsEscort)
+            var ward = ship.Ward;
+            if (ward != null)
             {
-                var carrier = Ships.First(x => x.Kind == ShipKind.Carrier && x.Team == ship.Team);
-                if (target == null || carrier.DistanceTo(target) > WARSHIP_RANGE + 350f)
+                if (target == null || ward.DistanceTo(target) > WARSHIP_RANGE + 350f)
                 {
-                    // Between the carrier and the enemy, or in front of it
-                    float dx = target == null ? (float)Math.Sin(carrier.Heading) : target.X - carrier.X, dz = target == null ? (float)Math.Cos(carrier.Heading) : target.Z - carrier.Z;
+                    // Between that ship and the enemy, or in front of it
+                    float dx = target == null ? (float)Math.Sin(ward.Heading) : target.X - ward.X, dz = target == null ? (float)Math.Cos(ward.Heading) : target.Z - ward.Z;
                     float length = Math.Max(1f, (float)Math.Sqrt(dx * dx + dz * dz));
                     ship.IsIdle = false;
-                    SetGoal(ship, carrier.X + dx / length * 230f, carrier.Z + dz / length * 230f, true);
+                    SetGoal(ship, ward.X + dx / length * 230f, ward.Z + dz / length * 230f, true);
                     return;
                 }
             }
@@ -247,7 +288,7 @@ namespace RavenM.Vehicles
         private void Fight(Ship ship, Ship target)
         {
             bool isBoat = ship.Kind == ShipKind.Boat;
-            float range = isBoat ? target.Kind == ShipKind.Boat ? BOAT_RANGE : BOAT_BIG_RANGE
+            float range = isBoat || ship.Kind == ShipKind.Convoy ? target.Kind == ShipKind.Boat ? BOAT_RANGE : BOAT_BIG_RANGE
                 : target.Kind == ShipKind.Boat ? HUNT_RANGE : ship.Health < 0.3f ? WEAK_RANGE : WARSHIP_RANGE;
             float distance = ship.DistanceTo(target);
             // Land in between: get around it first.

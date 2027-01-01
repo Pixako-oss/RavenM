@@ -209,7 +209,7 @@ namespace RavenM.Vehicles
             float drag = boat.rigidbody == null ? 0f : boat.rigidbody.drag;
             return new Ship
             {
-                Kind = !isBig ? ShipKind.Boat : extras.deckHeight > 0f ? ShipKind.Carrier : ShipKind.Warship,
+                Kind = !isBig ? ShipKind.Boat : extras.deckHeight > 0f ? ShipKind.Carrier : extras.isSupply ? ShipKind.Convoy : ShipKind.Warship,
                 Team = boat.ownerTeam,
                 IsUnarmed = boat.seats.All(x => x == null || x.weapons == null || x.weapons.Length == 0),
                 HalfLength = extras != null ? extras.halfSize.z : Mathf.Clamp(boat.avoidanceSize.y, 3f, 15f),

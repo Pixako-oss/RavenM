@@ -415,7 +415,7 @@ namespace RavenM.Vehicles
         {
             var boat = root.AddComponent<Boat>();
             var donor = Donor(VehicleSpawner.VehicleSpawnType.AttackBoat);
-            bool isCraft = model.Id == VehicleModels.LANDING_CRAFT, isCarrier = model.Id == VehicleModels.AIRCRAFT_CARRIER;
+            bool isCraft = model.Id == VehicleModels.LANDING_CRAFT, isCarrier = model.Id == VehicleModels.AIRCRAFT_CARRIER, isConvoy = model.Id == VehicleModels.CONVOY_SHIP;
             float length = model.Size.Z;
 
             // Lift grows with the depth of some spots and holds the ship where the model has its water line.
@@ -433,7 +433,7 @@ namespace RavenM.Vehicles
             body.mass = isCraft ? 9000f : isCarrier ? 400000f : 90000f;
             body.drag = isCraft ? 0.6f : isCarrier ? 0.25f : 0.35f;
             body.angularDrag = isCraft ? 2f : isCarrier ? 8f : 4f;
-            float knots = isCraft ? 12f : isCarrier ? 10f : 15f;
+            float knots = isCraft ? 12f : isCarrier || isConvoy ? 10f : 15f;
             boat.speed = knots * body.drag;
             boat.reverseMultiplier = 0.5f;
             // Bots take it easy if this is below 1, so slow ships have more drag instead.
@@ -443,7 +443,7 @@ namespace RavenM.Vehicles
             boat.armorDamagedBy = Vehicle.ArmorRating.HeavyArms;
             boat.smallArmsMultiplier = 0f;
             boat.heavyArmsMultiplier = isCraft ? 1f : 0.5f;
-            boat.maxHealth = isCraft ? DamageOf(GunKind.Ship) * 1.5f : DamageOf(GunKind.Ship) * boat.heavyArmsMultiplier * (isCarrier ? 30f : 14f);
+            boat.maxHealth = isCraft ? DamageOf(GunKind.Ship) * 1.5f : DamageOf(GunKind.Ship) * boat.heavyArmsMultiplier * (isCarrier ? 30f : isConvoy ? 7f : 14f);
             boat.crashDamageSpeedThrehshold = 7f;
             boat.crashDamageMultiplier = boat.maxHealth * 0.01f;
 
@@ -528,8 +528,9 @@ namespace RavenM.Vehicles
             // On top of what people see first: the houses of the big ships, and the engine of the others
             Vector3 smoke = model.Id == VehicleModels.DESTROYER ? new Vector3(0f, 9f, -8f)
                 : model.Id == VehicleModels.AIRCRAFT_CARRIER ? new Vector3(17f, 20f, 6f)
+                : model.Id == VehicleModels.CONVOY_SHIP ? new Vector3(1.3f, 11.6f, -27.2f)
                 : isShip ? new Vector3(0f, 2f, -length * 0.35f) : new Vector3(0.75f, 1.8f, 1.35f);
-            float deck = model.Id == VehicleModels.AIRCRAFT_CARRIER ? 13f : model.Id == VehicleModels.DESTROYER ? 4.5f : 1.5f;
+            float deck = model.Id == VehicleModels.AIRCRAFT_CARRIER ? 13f : model.Id == VehicleModels.DESTROYER || model.Id == VehicleModels.CONVOY_SHIP ? 4.5f : 1.5f;
             var spots = length > 50f ? new[] { 0f, 0.3f, -0.3f, 0.15f, -0.15f }.Select(x => new Vector3(0f, deck, x * length)).ToArray() : new[] { new Vector3(0f, deck, 0f) };
 
             T First<T>(Func<Vehicle, T> get) where T : Object => new[] { donor }.Concat(Donors()).Select(get).FirstOrDefault(x => x != null);
@@ -573,6 +574,7 @@ namespace RavenM.Vehicles
             extras.isShip = isShip;
             extras.draft = model.Draft;
             extras.isBig = model.Size.Z > 50f;
+            extras.isSupply = model.Id == VehicleModels.CONVOY_SHIP;
             extras.boardingDistance = VehicleModels.BOARDING_DISTANCE;
             extras.deckHeight = model.Id == VehicleModels.AIRCRAFT_CARRIER ? AircraftCarrier.DECK_Y : 0f;
             extras.planeSpots = model.PlaneSpots.Select(ToVector).ToArray();
@@ -714,6 +716,8 @@ namespace RavenM.Vehicles
                 return new GunSetup { Kind = GunKind.Ship, Turn = 140f, Up = 40f, Down = 7f, Speed = 40f };
             if (model.Id == VehicleModels.DESTROYER && turret.StartsWith("cannon"))
                 return new GunSetup { Kind = GunKind.Cannon, Turn = 85f, Up = 35f, Down = 15f, Speed = 100f };
+            if (model.Id == VehicleModels.CONVOY_SHIP && turret.StartsWith("cannon"))
+                return new GunSetup { Kind = GunKind.Cannon, Turn = 110f, Up = 40f, Down = 10f, Speed = 90f };
             return new GunSetup { Kind = GunKind.MachineGun, Turn = isShip ? 80f : 0f, Up = 45f, Down = 20f };
         }
 

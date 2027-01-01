@@ -12,6 +12,7 @@ namespace RavenM.Vehicles
         public const string LANDING_CRAFT = "landing_craft";
         public const string DESTROYER = "destroyer";
         public const string AIRCRAFT_CARRIER = "aircraft_carrier";
+        public const string CONVOY_SHIP = "convoy_ship";
         public const string MOBILE_ARTILLERY = "mobile_artillery";
 
         /// <summary>How far bots can be from the side of a ship to climb on board</summary>
@@ -22,6 +23,7 @@ namespace RavenM.Vehicles
             [LANDING_CRAFT] = LandingCraft.Build,
             [DESTROYER] = Destroyer.Build,
             [AIRCRAFT_CARRIER] = AircraftCarrier.Build,
+            [CONVOY_SHIP] = ConvoyShip.Build,
             [MOBILE_ARTILLERY] = MobileArtillery.Build,
         };
 
