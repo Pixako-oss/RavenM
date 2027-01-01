@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using RavenM.Conquest;
 using SimpleJSON;
 using Steamworks;
@@ -14,9 +16,9 @@ namespace RavenM
         int HostTeam { get; }
 
         /// <summary>
-        /// Can both sides move at any time? The board then changes while a move is on its way.
+        /// Can friends on the host's side move too?
         /// </summary>
-        bool IsRealTime { get; }
+        bool IsHostTeamShared { get; }
 
         /// <summary>
         /// Called regularly while the host is on the board.
@@ -26,19 +28,19 @@ namespace RavenM
         /// <summary>
         /// The state everyone should see. Leave out anything that changes without a move, as each change is sent.
         /// </summary>
-        /// <param name="turnTeam">The team that has to move, or -1 while nobody can, such as during an animation</param>
+        /// <param name="turnTeam">The team that has to move, `BOTH_TEAMS`, or -1 while nobody can, such as during an animation</param>
         /// <returns>null while the board is not ready</returns>
         JSONNode Capture(out int turnTeam);
 
         /// <summary>
-        /// Check a move of the enemy player against the campaign's rules, and make it if it is legal.
+        /// Check a move of another player against the campaign's rules, and make it if it is legal.
         /// </summary>
         /// <returns>why it is not legal, or null if it was made</returns>
-        string TryMove(JSONNode move);
+        string TryMove(int team, JSONNode move);
     }
 
     /// <summary>
-    /// Shows the host's campaign board to the lobby, and lets one enemy player move on it.
+    /// Shows the host's campaign board to the lobby, and lets the players of both sides move on it.
     /// The board goes through the lobby data, which only the host can write and which late joiners get too. Moves
     /// go through lobby messages. There is no match connection between battles.
     /// </summary>
@@ -46,8 +48,9 @@ namespace RavenM
     {
         private const string LOBBYDATA_BOARD_HEADER = "campaignBoard";
         private const string LOBBYDATA_BOARD_CHUNK = "campaignBoard_";
-        private const string LOBBYDATA_MOVE_RESULT = "campaignMoveResult";
+        private const string LOBBYDATA_MOVE_RESULT = "campaignMoveResult_";
         private const float HOST_INTERVAL = 0.5f;
+        private const float MOVE_TIMEOUT = 10f;
 
         // Host
         private static ICampaignBoard board;
@@ -59,6 +62,7 @@ namespace RavenM
         // Client
         private static string receivedHeader;
         private static int lastMoveNumber;
+        private static float lastMoveTime;
 
         /// <summary>
         /// The latest board from the host, or null if there is none yet. Client only.
@@ -72,9 +76,13 @@ namespace RavenM
         /// </summary>
         public static string MoveError { get; private set; } = string.Empty;
 
+        /// <summary>
+        /// The team that this player moves for, or -1 if they only watch. Client only.
+        /// </summary>
+        public static int OwnTeam => Received?.TeamOf(SteamUser.GetSteamID().m_SteamID) ?? -1;
+
         public static bool IsOurTurn => Received != null
-            && Received.Commander == SteamUser.GetSteamID().m_SteamID
-            && Received.TurnTeam == CampaignBoardMap.ENEMY_TEAM
+            && Received.CanMove(OwnTeam)
             && LobbySystem.instance.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
 
         private static bool IsHosting => LobbySystem.instance != null
@@ -83,9 +91,23 @@ namespace RavenM
             && LobbySystem.instance.IsLobbyOwner;
 
         /// <summary>
-        /// The player who takes the turns of the campaign's enemy, or 0 if the campaign AI has to. Host only.
+        /// The players who move for a team. The campaign AI has to play the enemy if there are none.
         /// </summary>
-        public static ulong CurrentCommander => IsHosting && board != null ? FindCommander() : 0;
+        public static List<ulong> GetPlayers(int team)
+        {
+            if (LobbySystem.instance.IsLobbyOwner)
+                return IsHosting && board != null ? FindPlayers()[team] : new List<ulong>();
+            return Received?.Players[team] ?? new List<ulong>();
+        }
+
+        /// <summary>
+        /// Everyone who moves for a team, or a name for the AI if there is nobody.
+        /// </summary>
+        public static string GetPlayerNames(int team, string nobody)
+        {
+            var names = GetPlayers(team).Select(x => SteamFriends.GetFriendPersonaName(new CSteamID(x))).ToArray();
+            return names.Length == 0 ? nobody : string.Join(", ", names);
+        }
 
         #region Host
 
@@ -135,7 +157,7 @@ namespace RavenM
             {
                 Session = published?.Session ?? Guid.NewGuid().ToString("N"),
                 TurnTeam = turnTeam,
-                Commander = FindCommander(),
+                Players = FindPlayers(),
                 Board = state,
             };
 
@@ -157,27 +179,25 @@ namespace RavenM
         }
 
         /// <summary>
-        /// One player moves for the enemy. They keep doing so until they leave or change sides.
+        /// Everyone moves for the side that they have chosen in the lobby. The host comes first.
         /// </summary>
-        private static ulong FindCommander()
+        private static List<ulong>[] FindPlayers()
         {
             var lobby = LobbySystem.instance;
-            string enemyTeam = board.HostTeam == 1 ? LobbySystem.HASH_LOBBYDATAM_TEAM_E : LobbySystem.HASH_LOBBYDATAM_TEAM_R;
-            ulong first = 0;
+            var players = new[] { new List<ulong>(), new List<ulong>() };
+            players[board.HostTeam].Add(lobby.OwnerID.m_SteamID);
 
-            foreach (var member in lobby.GetLobbyMembers())
+            foreach (var member in lobby.GetLobbyMembers().OrderBy(x => x.m_SteamID))
             {
-                if (member == lobby.OwnerID
-                    || lobby.GetLobbyMemberData(member, "loaded") != "yes"
-                    || lobby.GetLobbyMemberData(member, "team") != enemyTeam)
+                if (member == lobby.OwnerID || lobby.GetLobbyMemberData(member, "loaded") != "yes")
                     continue;
 
-                if (published != null && published.Commander == member.m_SteamID)
-                    return member.m_SteamID;
-                if (first == 0)
-                    first = member.m_SteamID;
+                string side = lobby.GetLobbyMemberData(member, "team");
+                int team = side == LobbySystem.HASH_LOBBYDATAM_TEAM_E ? 0 : side == LobbySystem.HASH_LOBBYDATAM_TEAM_R ? 1 : -1;
+                if (team != -1 && (team != board.HostTeam || board.IsHostTeamShared))
+                    players[team].Add(member.m_SteamID);
             }
-            return first;
+            return players;
         }
 
         private static void OnMoveRequest(ulong sender, CampaignMoveRequest request)
@@ -194,10 +214,10 @@ namespace RavenM
                 {
                     // Judge the move by the board as it is now, which may not have been sent yet.
                     Publish();
-                    error = request.Refuse(published, board.HostTeam, sender, board.IsRealTime);
+                    error = request.Refuse(published, sender);
                     if (error == null)
                     {
-                        error = board.TryMove(request.Move);
+                        error = board.TryMove(published.TeamOf(sender), request.Move);
                         Publish();
                     }
                 }
@@ -209,7 +229,7 @@ namespace RavenM
             }
 
             Plugin.logger.LogInfo($"Campaign move {request.Number} of {sender}: {error ?? "accepted"}");
-            LobbySystem.instance.SetLobbyDataDedup(LOBBYDATA_MOVE_RESULT, $"{sender}:{request.Session}:{request.Number}:{error}");
+            LobbySystem.instance.SetLobbyDataDedup(LOBBYDATA_MOVE_RESULT + sender, $"{request.Session}:{request.Number}:{error}");
         }
 
         #endregion
@@ -238,17 +258,23 @@ namespace RavenM
             if (!IsWaitingForMove)
                 return;
 
-            string answer = $"{SteamUser.GetSteamID().m_SteamID}:{Received.Session}:{lastMoveNumber}:";
-            string result = lobby.GetLobbyData(LOBBYDATA_MOVE_RESULT);
+            // Each player has their own place, so that answers to several of them don't get lost.
+            string answer = $"{Received.Session}:{lastMoveNumber}:";
+            string result = lobby.GetLobbyData(LOBBYDATA_MOVE_RESULT + SteamUser.GetSteamID().m_SteamID);
             if (result.StartsWith(answer, StringComparison.Ordinal))
             {
                 IsWaitingForMove = false;
                 MoveError = result.Substring(answer.Length);
             }
+            else if (Time.unscaledTime > lastMoveTime + MOVE_TIMEOUT)
+            {
+                IsWaitingForMove = false;
+                MoveError = "The host did not answer.";
+            }
         }
 
         /// <summary>
-        /// Ask the host to make a move for the enemy.
+        /// Ask the host to make a move for our side.
         /// </summary>
         public static void SendMove(JSONNode move)
         {
@@ -264,6 +290,7 @@ namespace RavenM
             };
             MoveError = string.Empty;
             IsWaitingForMove = true;
+            lastMoveTime = Time.unscaledTime;
             ChatManager.instance.SendLobbyChat(request.Serialize());
         }
 

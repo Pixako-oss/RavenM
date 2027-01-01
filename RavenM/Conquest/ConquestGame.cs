@@ -86,7 +86,7 @@ namespace RavenM.Conquest
 
         public override void Update()
         {
-            if (!State.IsWaitingForMove || State.Turn != ENEMY_TEAM || CampaignBoardSync.CurrentCommander != 0)
+            if (!State.IsWaitingForMove || State.Turn != ENEMY_TEAM || CampaignBoardSync.GetPlayers(ENEMY_TEAM).Count > 0)
             {
                 nextAIMove = Time.unscaledTime + AI_DELAY;
                 return;
@@ -105,9 +105,7 @@ namespace RavenM.Conquest
             return State.ToJson();
         }
 
-        public override string TryMove(JSONNode move) => TryMove(ENEMY_TEAM, move);
-
-        public string TryMove(int team, JSONNode move)
+        public override string TryMove(int team, JSONNode move)
         {
             string error;
             switch (move["type"].Value)

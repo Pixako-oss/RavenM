@@ -27,7 +27,6 @@ namespace RavenM
         // The player always is the blue team in Conquest.
         public int HostTeam => 0;
 
-        public bool IsRealTime => false;
 
         private CampaignLuaBoard(ScriptedBehaviour source, Table environment)
         {
@@ -35,7 +34,7 @@ namespace RavenM
             script = environment.OwnerScript;
 
             environment.Set("RavenMHasCommander", DynValue.NewCallback(
-                (context, args) => DynValue.NewBoolean(CampaignBoardSync.CurrentCommander != 0)));
+                (context, args) => DynValue.NewBoolean(CampaignBoardSync.GetPlayers(CampaignBoardMap.ENEMY_TEAM).Count > 0)));
             environment.Set("RavenMCommanderName", DynValue.NewCallback(
                 (context, args) => DynValue.NewString(CommanderName())));
 
@@ -87,7 +86,12 @@ namespace RavenM
             return json;
         }
 
-        public string TryMove(JSONNode move)
+        /// <summary>
+        /// The host plays their own side in the campaign of the game, which only has room for one player.
+        /// </summary>
+        public bool IsHostTeamShared => false;
+
+        public string TryMove(int team, JSONNode move)
         {
             var from = new Table(script);
             // Comes from another player. One more than allowed is enough to be refused.
@@ -126,9 +130,8 @@ namespace RavenM
 
         private static string CommanderName()
         {
-            ulong id = CampaignBoardSync.CurrentCommander;
             // The turn log supports rich text.
-            return id == 0 ? string.Empty : SteamFriends.GetFriendPersonaName(new CSteamID(id)).Replace("<", "").Replace(">", "");
+            return CampaignBoardSync.GetPlayerNames(CampaignBoardMap.ENEMY_TEAM, string.Empty).Replace("<", "").Replace(">", "");
         }
 
         private static JSONNode ToJson(DynValue value)

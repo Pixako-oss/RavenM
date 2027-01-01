@@ -41,12 +41,12 @@ namespace RavenM.Conquest
         protected GameModeParameters BattleParameters;
 
         public int HostTeam => HOST_TEAM;
-        public virtual bool IsRealTime => false;
+        public bool IsHostTeamShared => true;
         protected abstract bool HasBattle { get; }
 
         public abstract void Update();
         public abstract JSONNode Capture(out int turnTeam);
-        public abstract string TryMove(JSONNode move);
+        public abstract string TryMove(int team, JSONNode move);
 
         /// <summary>
         /// Put the result of the match that is ending on the board.

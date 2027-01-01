@@ -205,10 +205,9 @@ namespace RavenM.UI
             model.IsWaiting = !model.IsHost && CampaignBoardSync.IsWaitingForMove;
             model.Error = model.IsSetup ? string.Empty : model.IsHost ? hostError : CampaignBoardSync.MoveError;
 
-            ulong commander = model.IsHost ? CampaignBoardSync.CurrentCommander : CampaignBoardSync.Received?.Commander ?? 0;
-            model.Team = model.IsSetup ? -1 : model.IsHost ? 0 : commander == SteamUser.GetSteamID().m_SteamID ? 1 : -1;
-            model.Players[0] = SteamFriends.GetFriendPersonaName(LobbySystem.instance.OwnerID);
-            model.Players[1] = commander == 0 ? "The computer" : SteamFriends.GetFriendPersonaName(new CSteamID(commander));
+            model.Team = model.IsSetup ? -1 : model.IsHost ? 0 : CampaignBoardSync.OwnTeam;
+            model.Players[0] = CampaignBoardSync.GetPlayerNames(0, SteamFriends.GetFriendPersonaName(LobbySystem.instance.OwnerID));
+            model.Players[1] = CampaignBoardSync.GetPlayerNames(1, "The computer");
         }
     }
 }
