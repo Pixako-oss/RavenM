@@ -458,6 +458,9 @@ namespace RavenM.Cities
             var group = holder.AddComponent<LODGroup>();
             var near = parts[(int)CityDetail.Near];
             var hollow = parts[(int)CityDetail.Hollow];
+            // The sun would shine in through the windows and out again on the other side of a house, and leave bright spots in its
+            // shadow. The plain insides stop it, and stay for that when the real rooms replace them.
+            near = near.Concat(hollow.Select(ShadowOf)).ToList();
             // How much of the screen's height a sphere of this size takes up from there, with a normal view of 60 degrees
             float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
             float At(float distance) => Mathf.Min(0.95f, size / (2f * (distance + size / 2f) * Mathf.Tan(30f * Mathf.Deg2Rad)));
@@ -472,6 +475,16 @@ namespace RavenM.Cities
             group.fadeMode = LODFadeMode.None;
             if (inside != null)
                 rooms.Add(inside, group, bounds, hollow);
+
+            Renderer ShadowOf(Renderer renderer)
+            {
+                var shadow = Create("Shadow", renderer.transform);
+                shadow.AddComponent<MeshFilter>().sharedMesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                var copy = shadow.AddComponent<MeshRenderer>();
+                copy.sharedMaterial = renderer.sharedMaterial;
+                copy.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                return copy;
+            }
 
             // Renderers don't know their bounds while they are switched off.
             Bounds BoundsOf(Renderer renderer) => renderer.GetComponent<MeshFilter>().sharedMesh.bounds;
