@@ -231,7 +231,7 @@ namespace RavenM.Cities.Layouts
                 b.Disc(0f, 42f, -23.3f, 1.7f, glass, 16);
                 // The nave
                 b.Hall(0f, -1f, 3f, 17f, 16f, 32f, b.Windows(0xCFCCC2, 0x55646E), wall);
-                b.Gable(0f, 15f, 3f, 18f, 33f, 9f, b.Concrete(0x8F9694), pale);
+                b.Gable(0f, 15f, 3f, 33f, 18f, 9f, b.Concrete(0x8F9694), pale, 90f);
                 for (int i = 0; i < 6; i++)
                     foreach (float side in new[] { -1f, 1f })
                         b.Taper(side * 9.4f, -1f, -9f + i * 5f, 1.8f, 1.2f, 18f, 0.5f, 1f, pale);

@@ -237,8 +237,8 @@ namespace RavenM.Cities.Layouts
                 for (int tier = 0; tier < 3; tier++)
                 {
                     float wide = width + 3.4f - tier * width * 0.22f, deep = depth + 5f - tier * depth * 0.2f, y = height + 0.6f + tier * width * 0.17f, rise = wide * (0.42f + tier * 0.16f);
-                    b.Gable(0f, y, 0f, wide, deep, rise, first, tier == 2 ? gold : white);
-                    b.Gable(0f, y + 0.06f, 0f, wide * 0.7f, deep * 0.985f + 0.2f, rise * 0.7f + rise * 0.31f, second, gold);
+                    b.Gable(0f, y, 0f, deep, wide, rise, first, tier == 2 ? gold : white, 90f);
+                    b.Gable(0f, y + rise * 0.3f + 0.1f, 0f, deep * 0.94f, wide * 0.7f, rise * 0.7f, second, gold, 90f);
                     foreach (float end in new[] { -1f, 1f })
                     {
                         foreach (float side in new[] { -1f, 1f })
@@ -290,10 +290,11 @@ namespace RavenM.Cities.Layouts
                 {
                     b.Box(side, -1f, -7.8f, 9f, 11.5f, 2.6f, b.Plaster(0xF8EED4));
                     for (int tier = 0; tier < 3; tier++)
-                        b.Gable(side, 10.5f + tier * 2f, 0f, 15f - tier * 3.4f, 19f - tier * 2f, 5.4f - tier * 0.2f, tier == 1 ? green : orange, gold);
+                        b.Gable(side, 10.5f + tier * 2f, 0f, 19f - tier * 2f, 15f - tier * 3.4f, 7f - tier * 1.2f, tier == 1 ? green : orange, gold, 90f);
                     b.Round(side, 18f, 0f, 8, gold, false, 1.9f, 0f, 1.3f, 2f, 0.9f, 3f, 0.3f, 7f, 0f, side == 0f ? 14f : 11f);
                 }
-                b.Gable(0f, 10.5f, 0f, 15f, 70f, 4.6f, orange, white, 90f);
+                b.Gable(0f, 10.5f, 0f, 70f, 15f, 5.4f, orange, white);
+                b.Gable(0f, 12.8f, 0f, 66f, 8.6f, 3.3f, green, white);
             });
             // Guards of stone at the gate
             foreach (float side in new[] { -1f, 1f })
@@ -361,14 +362,27 @@ namespace RavenM.Cities.Layouts
                 for (int i = 0; i < 7; i++)
                     foreach (float row in new[] { -7f, 7f })
                         b.Box(-15f + i * 5f, 0.5f, row, 0.8f, 9f, 0.8f, white);
-                b.Gable(0f, 9.5f, 0f, 18f, 35f, 5.4f, orange, gold, 90f);
-                b.Gable(0f, 9.6f, 0f, 12f, 35.3f, 5.5f, green, gold, 90f);
+                b.Gable(0f, 9.5f, 0f, 35f, 18f, 6.4f, orange, gold);
+                b.Gable(0f, 11.7f, 0f, 32f, 12f, 4.3f, green, gold);
                 b.Box(0f, 0.5f, 1f, 27f, 1f, 5f, tile);
                 b.Beam(new V3(-7f, 3.2f, 1f), new V3(12.4f, 2.4f, 1f), 3f, 2.8f, gold);
                 b.Beam(new V3(-9f, 3.9f, 1f), new V3(0f, 3.4f, 1f), 3.2f, 3.6f, gold);
                 b.Box(12.6f, 1.5f, 1f, 1.2f, 3.2f, 2.8f, gold);
-                b.Round(-11f, 4.6f, 1f, 12, gold, true, 0.8f, 0f, 1.5f, 0.9f, 1.4f, 2f, 0.4f, 2.8f, 0f, 3.6f);
-                b.Beam(new V3(-9.4f, 2f, -0.8f), new V3(-11.4f, 4.6f, -0.6f), 0.8f, 0.8f, gold, false);
+                // The head rests on a hand and looks out of the hall
+                b.Round(-11.4f, 3.4f, 0.6f, 14, gold, true, 1f, 0f, 1.7f, 0.9f, 1.95f, 2f, 1.8f, 3f, 1.2f, 3.8f, 0.7f, 4.2f, 0.6f, 4.8f, 0f, 6f);
+                foreach (float eye in new[] { -0.75f, 0.75f })
+                {
+                    b.Box(-11.4f + eye, 5.5f, -1.34f, 0.8f, 0.16f, 0.14f, black, -1, 0f, false);
+                    b.Box(-11.4f + eye, 5.95f, -1.3f, 0.9f, 0.12f, 0.14f, tile, -1, 0f, false);
+                    b.Box(-11.4f + eye * 2.55f, 4.7f, 0.5f, 0.3f, 1.9f, 0.6f, gold, -1, 0f, false);
+                }
+                b.Box(-11.4f, 4.9f, -1.4f, 0.36f, 0.8f, 0.3f, gold, -1, 0f, false);
+                b.Box(-11.4f, 4.45f, -1.25f, 0.9f, 0.2f, 0.16f, b.Paint(0xB5483A), -1, 0f, false);
+                b.Beam(new V3(-8.6f, 2f, -1.4f), new V3(-12.6f, 2.2f, -1.6f), 0.9f, 0.9f, gold, false);
+                b.Beam(new V3(-12.6f, 2.2f, -1.6f), new V3(-13.2f, 4.6f, -0.4f), 0.9f, 0.8f, gold, false);
+                b.Beam(new V3(-7.6f, 4.6f, -0.9f), new V3(3.6f, 4.2f, -0.8f), 0.9f, 0.9f, gold, false);
+                for (int fold = 0; fold < 6; fold++)
+                    b.Beam(new V3(-6f + fold * 3f, 4.6f - fold * 0.14f, -0.56f), new V3(-5f + fold * 3f, 1.6f, -0.56f), 0.14f, 0.14f, b.Paint(0xB58420), false);
                 b.Box(-11.2f, 1.5f, 1f, 2.6f, 1.6f, 2.6f, tile);
                 b.Box(13.24f, 2f, 1f, 0.06f, 2f, 2f, black, -1, 0f, false);
             });
@@ -473,7 +487,7 @@ namespace RavenM.Cities.Layouts
                         for (int i = 0; i < 6; i++)
                             b.Box(x - 17.5f + i * 7f, HIGH + 1.2f, side * 1.2f, 0.4f, 4.4f, 0.4f, grey);
                     }
-                    b.Gable(x, HIGH + 5.6f, 0f, 19f, 42f, 2f, roof, roof, 90f);
+                    b.Gable(x, HIGH + 5.6f, 0f, 42f, 19f, 2.4f, roof, roof);
                 }
             });
             foreach (float x in new[] { 118f, 284f })
@@ -520,17 +534,17 @@ namespace RavenM.Cities.Layouts
         private static void Gate(CityBuilder b, float x, float z, int gold)
         {
             int red = b.Paint(0xC9302E), green = b.RoofTiles(0x2F7A5A);
-            b.OnGround(x, z, 12f, () =>
+            b.OnGround(x, z, 102f, () =>
             {
                 foreach (float side in new[] { -9.4f, 9.4f })
                     b.Cylinder(side, -0.5f, 0f, 0.8f, 10f, red, 12);
                 b.Box(0f, 8.4f, 0f, 20f, 1.6f, 1.2f, red, -1, 0f, false);
                 b.Sign("CHINATOWN", 0f, 8.6f, -0.7f, 0f, 1.2f, gold);
-                b.Gable(0f, 10f, 0f, 4f, 22f, 1.8f, green, red, 90f);
-                b.Gable(0f, 12f, 0f, 3.4f, 9f, 1.8f, green, red, 90f);
+                b.Gable(0f, 10f, 0f, 22f, 4f, 1.8f, green, red);
+                b.Gable(0f, 12f, 0f, 9f, 3.4f, 1.8f, green, red);
             });
             foreach (float side in new[] { -9.4f, 9.4f })
-                b.Reserve(x + side, z, 2f, 2f);
+                b.Reserve(x - side * 0.2f, z + side, 2f, 2f);
         }
 
         private static void Floating(CityBuilder b)

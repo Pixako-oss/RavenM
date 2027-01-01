@@ -321,7 +321,7 @@ namespace RavenM.Cities.Layouts
 
         private static void Union(CityBuilder b, int stone)
         {
-            int wall = b.Windows(0xCDBF9F, 0x5A625E), roof = b.Concrete(0xA9A08A), trim = b.Stone(0xD9CDB0);
+            int wall = b.Windows(0xCDBF9F, 0x5A625E), roof = b.Concrete(0xA9A08A), trim = b.Paint(0xF0E8D4);
             b.Landmark(20f, -36f, 180f, 84f, 26f, () =>
             {
                 b.Hall(0f, -1f, 3f, 30f, 17f, 18f, wall, roof);
@@ -373,21 +373,41 @@ namespace RavenM.Cities.Layouts
         /// </summary>
         private static void Museum(CityBuilder b)
         {
-            int wall = b.Windows(0xC4AE86, 0x55544C), metal = b.Paint(0xC3C9CC), glass = b.Glass(0x54707E), roof = b.Concrete(0x9C9484);
+            int wall = b.Windows(0xC4AE86, 0x55544C), metal = b.Paint(0xD6DBDD), window = b.Paint(0x35505E), edge = b.Paint(0x8F989C), roof = b.Concrete(0x9C9484);
             b.Landmark(MUSEUM_X, MUSEUM_Z, 0f, 52f, 40f, () =>
             {
                 b.Hall(0f, -1f, 9f, 50f, 15f, 18f, wall, roof);
-                void Crystal(float x, float y, float z, float wide, float high, float deep, float yaw, float lean) => b.At(x, y, z, yaw, () =>
+                // Five shards of metal and glass that lean out over the street
+                void Shard(float x, float y, float z, float wide, float high, float deep, float yaw, float lean, float forward) => b.At(x, y, z, yaw, () =>
                 {
-                    b.Taper(0f, 0f, 0f, wide, deep, high, wide * 0.3f, deep * 0.7f, metal, -1, 0f, true, lean, -2f);
-                    for (int i = 0; i < 3; i++)
-                        b.Beam(new V3(-wide * 0.3f + i * 3f, high * 0.15f + i * 2f, -deep * 0.5f - 0.2f), new V3(wide * 0.1f + i * 1.4f, high * 0.5f + i * 2f, -deep * 0.47f - 1f), 0.9f, 0.5f, glass, false);
+                    V3 Low(int k) => new V3((k == 0 || k == 3 ? -0.5f : 0.5f) * wide * (k < 2 ? 1f : 0.7f), k == 1 ? 2.4f : 0f, k < 2 ? -deep * 0.5f : deep * 0.5f);
+                    V3 High(int k) => new V3((k == 0 || k == 3 ? -0.5f : 0.5f) * wide * (k < 2 ? 0.46f : 0.3f) + lean, high * (k == 0 ? 1f : k == 1 ? 0.72f : 0.86f), (k < 2 ? -deep * 0.5f : deep * 0.4f) - forward);
+                    b.Solid(lean * 0.4f, 0f, -forward * 0.3f, wide * 0.6f, high * 0.8f, deep * 0.8f);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int n = (k + 1) % 4;
+                        // Glass in slanted bands across the metal
+                        float[] along = { 0f, 0.1f, 0.5f, 0.54f, 0.9f, 1f }, up = { 0f, 0.14f, 0.42f, 0.56f, 0.8f, 1f };
+                        V3 On(int i, int row)
+                        {
+                            float a = along[i], h = up[row] + (row == 0 || row == 5 ? 0f : (a - 0.5f) * 0.16f);
+                            return V3.Lerp(V3.Lerp(Low(k), Low(n), a), V3.Lerp(High(k), High(n), a), h);
+                        }
+                        for (int i = 0; i < 5; i++)
+                            for (int row = 0; row < 5; row++)
+                                b.Panel(On(i, row), On(i, row + 1), On(i + 1, row + 1), On(i + 1, row), row % 2 == 1 && i % 2 == 1 && k != 2 ? window : metal);
+                        b.Beam(Low(k), High(k), 0.35f, 0.35f, edge, false);
+                        b.Beam(High(k), High(n), 0.35f, 0.35f, edge, false);
+                    }
+                    b.Panel(High(0), High(3), High(2), High(1), metal);
                 });
-                Crystal(-9f, 3.6f, -7f, 20f, 19f, 13f, 14f, 5f);
-                Crystal(8f, 3.2f, -8f, 17f, 15f, 12f, -22f, -5f);
-                Crystal(0f, 11f, 2f, 15f, 14f, 13f, 30f, 3f);
-                foreach (float side in new[] { -14f, -3f, 5f, 14f })
-                    b.Beam(new V3(side, -1f, -9f), new V3(side * 0.9f, 5f, -7f), 1f, 1f, metal);
+                Shard(-15f, 2.6f, -6f, 13f, 17f, 13f, 12f, -5f, 3f);
+                Shard(-4f, 2.6f, -8f, 13f, 25f, 12f, -8f, 3f, 5f);
+                Shard(8f, 2.6f, -6f, 12f, 19f, 13f, 10f, 6f, 4f);
+                Shard(18f, 2.6f, -4f, 11f, 14f, 13f, -14f, 5f, 3f);
+                Shard(3f, 13f, 6f, 20f, 16f, 15f, 24f, -6f, 1f);
+                foreach (float side in new[] { -16f, -5f, 7f, 17f })
+                    b.Box(side, -1f, -6f, 1.2f, 4f, 1.2f, metal);
             });
         }
 
