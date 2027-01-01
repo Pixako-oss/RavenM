@@ -152,6 +152,8 @@ namespace RavenM.Cities
         Destroyer,
         AircraftCarrier,
         MobileArtillery,
+        Cruiser,
+        Battleship,
     }
 
     public struct CityVehicle
@@ -166,6 +168,8 @@ namespace RavenM.Cities
         {
             CityVehicleType.LandingCraft => "landing_craft",
             CityVehicleType.Destroyer => "destroyer",
+            CityVehicleType.Cruiser => "cruiser",
+            CityVehicleType.Battleship => "battleship",
             CityVehicleType.AircraftCarrier => "aircraft_carrier",
             CityVehicleType.MobileArtillery => "mobile_artillery",
             _ => null,
@@ -173,7 +177,8 @@ namespace RavenM.Cities
 
         public static bool IsBoat(CityVehicleType type) => type == CityVehicleType.Dinghy || type == CityVehicleType.AttackBoat || IsShip(type);
 
-        public static bool IsShip(CityVehicleType type) => type == CityVehicleType.LandingCraft || type == CityVehicleType.Destroyer || type == CityVehicleType.AircraftCarrier;
+        public static bool IsShip(CityVehicleType type) => type == CityVehicleType.LandingCraft || type == CityVehicleType.Destroyer || type == CityVehicleType.AircraftCarrier
+            || type == CityVehicleType.Cruiser || type == CityVehicleType.Battleship;
     }
 
     /// <summary>

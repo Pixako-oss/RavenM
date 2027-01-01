@@ -15,6 +15,8 @@ namespace RavenM.Vehicles
         public bool isShip, isBig;
         /// <summary>It brings supplies, and stays away from fights</summary>
         public bool isSupply;
+        /// <summary>How much it is worth in a fight, compared to a destroyer</summary>
+        public float strength = 1f;
         public float boardingDistance;
         public float draft;
 

@@ -55,6 +55,11 @@ namespace RavenM.Vehicles
                 var near = faces.Where(f => Math.Min(f.A.X, Math.Min(f.B.X, f.C.X)) < feet.X + reach && Math.Max(f.A.X, Math.Max(f.B.X, f.C.X)) > feet.X - reach
                     && Math.Min(f.A.Z, Math.Min(f.B.Z, f.C.Z)) < feet.Z + reach && Math.Max(f.A.Z, Math.Max(f.B.Z, f.C.Z)) > feet.Z - reach).ToList();
 
+                // Whoever sits inside a turret has to get out of it, also if there is enough room inside.
+                var walls = seat.IsEnclosed && seat.Turret != null
+                    ? model.Solids.Where(x => x.Part == seat.Part && x.Points != null).Select(x => x.Points.Select(p => ToVehicle(seat.Part, p)).ToList()).ToList() : new List<List<V3>>();
+                bool IsInside(float x, float z) => walls.Any(w => x > w.Min(p => p.X) - RADIUS && x < w.Max(p => p.X) + RADIUS && z > w.Min(p => p.Z) - RADIUS && z < w.Max(p => p.Z) + RADIUS);
+
                 float best = float.MaxValue;
                 for (float distance = 0.35f; distance < FARTHEST && distance < best; distance += 0.25f)
                 {
@@ -65,6 +70,8 @@ namespace RavenM.Vehicles
                         V3 offset = new V3(CityMath.Sin(angle) * distance, 0f, CityMath.Cos(angle) * distance);
                         float cos = CityMath.Cos(yaw), sin = CityMath.Sin(yaw);
                         float x = feet.X + offset.X * cos + offset.Z * sin, z = feet.Z + offset.Z * cos - offset.X * sin;
+                        if (IsInside(x, z))
+                            continue;
                         // Nobody should climb down from a car.
                         foreach (float floor in model.Draft <= 0f ? new[] { 0f } : Floors(near, x, z))
                         {

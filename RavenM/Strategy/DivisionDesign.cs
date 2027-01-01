@@ -254,6 +254,20 @@ namespace RavenM.Strategy
                 },
                 new DivisionDesign
                 {
+                    Name = "Cruiser group",
+                    IsNaval = true,
+                    Soldiers = { Crew(20), Medics(2), Rockets(4) },
+                    Vehicles = { new VehicleGroup { Kind = "cruiser", Count = 1 }, new VehicleGroup { Kind = "destroyer", Count = 1 } },
+                },
+                new DivisionDesign
+                {
+                    Name = "Battleship group",
+                    IsNaval = true,
+                    Soldiers = { Crew(24), Medics(2), Rockets(4) },
+                    Vehicles = { new VehicleGroup { Kind = "battleship", Count = 1 }, new VehicleGroup { Kind = "destroyer", Count = 1 } },
+                },
+                new DivisionDesign
+                {
                     Name = "Carrier group",
                     IsNaval = true,
                     Soldiers = { Crew(24), Medics(2), Rockets(4) },
