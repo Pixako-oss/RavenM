@@ -230,6 +230,16 @@ namespace RavenM.Strategy
         {
             string key = State.Battle.MapKey;
             var entry = ConquestCityMaps.Find(key);
+            // Some cities have no water that ships could come from.
+            if (entry != null && State.Battle.HasShips && !entry.metaData.hasNavalVehicles)
+            {
+                var coast = ConquestCityMaps.Find(State.CoastMapKey);
+                if (coast != null)
+                {
+                    key = State.CoastMapKey;
+                    entry = coast;
+                }
+            }
             if (entry != null)
                 State.SetMap(CITY_MAP + key, entry.GetName());
             else

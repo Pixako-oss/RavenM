@@ -1011,8 +1011,7 @@ namespace RavenM.Strategy
             ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : allowShips || !DesignOf(x).IsNaval);
             battle.HasShips = battle.Units.Any(x => x.Any(id => DesignOf(GetUnit(id)).IsNaval));
 
-            string biome = Grid.GetBiome(Grid.TryFindNearest(position, false, 0, 0.03f, out var land) ? land : position).ToString().ToLowerInvariant();
-            battle.MapKey = city != -1 ? Cities[city].Id : isSea ? "sea_islands" : (battle.HasShips ? "coast_" : "field_") + biome;
+            battle.MapKey = city != -1 ? Cities[city].Id : isSea ? "sea_islands" : (battle.HasShips ? "coast_" : "field_") + GetBiomeKey(position);
             var nearest = Cities.OrderBy(x => x.Position.DistanceTo(position)).First();
             battle.Place = city != -1 ? Cities[city].Name : isSea ? $"the sea near {nearest.Name}" : battle.HasShips ? $"the coast near {nearest.Name}" : $"the land near {nearest.Name}";
             Battle = battle;
@@ -1020,6 +1019,16 @@ namespace RavenM.Strategy
                 CancelRepair(unit);
             AddLog($"{TeamName(attacker)} attacks at {battle.Place}");
         }
+
+        private static string GetBiomeKey(BoardPoint position)
+        {
+            return Grid.GetBiome(Grid.TryFindNearest(position, false, 0, 0.03f, out var land) ? land : position).ToString().ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// The map with a beach that fits to the place of the battle.
+        /// </summary>
+        public string CoastMapKey => "coast_" + GetBiomeKey(Battle.Position);
 
         /// <summary>
         /// The two that met, and then the closest ones until the battle is full. Each team can count on half of the room.
