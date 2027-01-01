@@ -386,27 +386,29 @@ namespace RavenM.Cities.Layouts
         /// </summary>
         public static CityMap OpenSea(string id, string name, int seed)
         {
-            var b = new CityBuilder(id, name, seed);
+            // The largest size of the game's own maps
+            var b = new CityBuilder(id, name, seed, 2048, 1025);
             var nature = new Nature(b, FieldKind.Jungle);
-            const float FLEET = 282f, DEEP = -13.5f;
-            // X, radius and Z of the islands, rocks and reefs. The last two numbers are the height and how long they are.
+            const float FLEET = 820f, DEEP = -13.5f;
+            V3 lightAt = new V3(260f, 0f, 620f), wreckAt = new V3(-260f, 0f, -620f), north = new V3(-330f, 0f, 360f), south = new V3(330f, 0f, -360f);
+            // X, Z and radius of the islands. The last two numbers are the height and how long they are.
+            // Only the first two are fought over, and the others are far away from every route.
             var isles = new[]
             {
-                new[] { 62f, 205f, 46f, 15f, 1.5f }, new[] { -62f, -205f, 38f, 3f, 1.7f },
-                new[] { -140f, 302f, 38f, 34f, 1.2f }, new[] { 142f, -306f, 40f, 38f, 1.2f }, new[] { 214f, 244f, 24f, 22f, 1f }, new[] { -224f, -236f, 26f, 24f, 1.1f },
-                new[] { -126f, 84f, 13f, 17f, 1f }, new[] { -146f, 96f, 8f, 9f, 1f },
-                new[] { 196f, 108f, 15f, 20f, 1.2f }, new[] { 214f, 128f, 9f, 11f, 1f }, new[] { -196f, -108f, 15f, 21f, 1.2f }, new[] { -216f, -126f, 9f, 12f, 1f }, new[] { 126f, -84f, 13f, 17f, 1f }, new[] { 146f, -96f, 8f, 10f, 1f },
-                new[] { -60f, -66f, 9f, 11f, 1f }, new[] { 62f, 70f, 9f, 12f, 1f }, new[] { 10f, 300f, 20f, 20f, 1.4f }, new[] { 0f, -310f, 22f, 24f, 1.5f },
+                new[] { lightAt.X - 8f, lightAt.Z + 9f, 60f, 15f, 1.5f }, new[] { wreckAt.X, wreckAt.Z, 54f, 4f, 1.6f },
+                new[] { -610f, 850f, 74f, 46f, 1.4f }, new[] { 640f, -860f, 78f, 50f, 1.3f }, new[] { 860f, 800f, 58f, 38f, 1.1f }, new[] { -850f, -800f, 60f, 40f, 1.2f },
             };
             float Land(float x, float z, out float high)
             {
-                // The coast isn't round.
-                float wx = x + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed, 3) - 0.5f), wz = z + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed + 50, 3) - 0.5f);
                 float most = -1000f;
                 high = 0f;
+                if (!Array.Exists(isles, i => Math.Abs(x - i[0]) < i[2] * i[4] + 60f && Math.Abs(z - i[1]) < i[2] + 60f))
+                    return most;
+                // The coast isn't round.
+                float wx = x + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed, 3) - 0.5f), wz = z + 34f * (CityMath.Fractal(x / 34f, z / 34f, seed + 50, 3) - 0.5f);
                 foreach (var isle in isles)
                 {
-                    float dx = (wx - isle[0]) / isle[4], dz = (wz - isle[1]) * (isle[4] > 1f ? 1.15f : 1f), land = isle[2] - (float)Math.Sqrt(dx * dx + dz * dz);
+                    float dx = (wx - isle[0]) / isle[4], dz = (wz - isle[1]) * 1.15f, land = isle[2] - (float)Math.Sqrt(dx * dx + dz * dz);
                     if (land <= most)
                         continue;
                     most = land;
@@ -414,13 +416,15 @@ namespace RavenM.Cities.Layouts
                 }
                 return most;
             }
-            V3 lightAt = new V3(70f, 0f, 198f), wreckAt = new V3(-62f, 0f, -203f);
             b.Landscape((x, z) =>
             {
-                float land = Land(x, z, out float high), ground = 2.2f + high * (0.55f + 0.9f * CityMath.Fractal(x / 17f, z / 17f, seed + 7, 3));
+                float land = Land(x, z, out float high);
+                if (land < -15f)
+                    return DEEP;
+                float ground = 2.2f + high * (0.55f + 0.9f * CityMath.Fractal(x / 17f, z / 17f, seed + 7, 3));
                 // Level ground for the two that people fight for
-                ground = CityMath.Lerp(ground, 4.6f, CityMath.Smooth(34f, 18f, Round(x, z, lightAt.X, lightAt.Z)));
-                ground = CityMath.Lerp(ground, 3f, CityMath.Smooth(34f, 18f, Round(x, z, wreckAt.X, wreckAt.Z)));
+                ground = CityMath.Lerp(ground, 4.6f, CityMath.Smooth(38f, 20f, Round(x, z, lightAt.X, lightAt.Z)));
+                ground = CityMath.Lerp(ground, 3f, CityMath.Smooth(38f, 20f, Round(x, z, wreckAt.X, wreckAt.Z)));
                 return CityMath.Lerp(DEEP, ground, CityMath.Smooth(-15f, 4f, land));
             }, nature.Ground);
             b.Cover(nature.Beach, (x, z, h) => h < 3.4f);
@@ -433,45 +437,49 @@ namespace RavenM.Cities.Layouts
             int west = b.Point("West Fleet", -FLEET, 0f, 0, 2f, 34f, 120f);
             int east = b.Point("East Fleet", FLEET, 0f, 1, 2f, 34f, 120f);
             int rig = b.Point("Oil Rig", 0f, 0f, -1, 2f, 52f, 74f);
-            int north = b.Point("North Fort", -122f, 138f, -1, 2f, 42f, 62f);
-            int south = b.Point("South Fort", 122f, -138f, -1, 2f, 42f, 62f);
+            int northFort = b.Point("North Fort", north.X, north.Z, -1, 2f, 42f, 62f);
+            int southFort = b.Point("South Fort", south.X, south.Z, -1, 2f, 42f, 62f);
             int light = b.Point("Lighthouse Rock", lightAt.X, lightAt.Z, -1, 9f, 44f, 72f);
             int wreck = b.Point("Shipwreck", wreckAt.X, wreckAt.Z, -1, 9f, 44f, 72f);
-            b.LinkByWater(west, north, west, rig, west, wreck, north, rig, north, light, rig, light, rig, wreck, rig, south, wreck, south, east, south, east, rig, east, light);
+            b.LinkByWater(west, northFort, west, rig, west, wreck, northFort, rig, northFort, light, rig, light, rig, wreck, rig, southFort, wreck, southFort, east, southFort, east, rig, east, light);
+            foreach (float side in new[] { -FLEET, FLEET })
+                b.Map.Areas.Add(new CityBox { Center = new V3(side, 0f, 0f), Size = new V3(120f, 0f, 260f) });
+            foreach (var spot in new[] { new V3(0f, 0f, 0f), north, south })
+                b.Map.Areas.Add(new CityBox { Center = spot, Size = new V3(170f, 0f, 170f) });
+            foreach (var spot in new[] { lightAt, wreckAt })
+                b.Map.Areas.Add(new CityBox { Center = spot, Size = new V3(250f, 0f, 190f) });
 
             Flagship(b, west, -FLEET, 0f, 1f);
             Flagship(b, east, FLEET, 0f, -1f);
             OilRig(b, rig, 0f, 0f);
-            SeaFort(b, north, -122f, 138f, 0f);
-            SeaFort(b, south, 122f, -138f, 180f);
+            SeaFort(b, northFort, north.X, north.Z, 0f);
+            SeaFort(b, southFort, south.X, south.Z, 180f);
 
-            Lighthouse(b, 78f, 212f);
-            Landing(b, 64f, 182f, 0f, 20f);
-            b.Turret(CityTurretType.AntiTank, 62f, 186f, 190f);
-            b.Turret(CityTurretType.MachineGun, 84f, 190f, 160f);
-            Landing(b, -66f, -188f, 180f, 26f);
-            b.Turret(CityTurretType.AntiTank, -56f, -188f, 10f);
-            b.Turret(CityTurretType.MachineGun, -78f, -190f, 340f);
-            Wreck(b, -34f, -216f, 62f);
-            b.At(0f, -3.2f, 0f, 0f, () => b.Ship(-116f, -224f, 72f, 62f, 0x7A4632, false));
-            foreach (float x in new[] { -52f, -76f })
-                b.Crates(x, -212f, x);
+            Lighthouse(b, lightAt.X + 8f, lightAt.Z + 14f);
+            Landing(b, lightAt.X - 6f, lightAt.Z - 24f, 0f, 34f);
+            b.Turret(CityTurretType.AntiTank, lightAt.X - 14f, lightAt.Z - 14f, 190f);
+            b.Turret(CityTurretType.MachineGun, lightAt.X + 14f, lightAt.Z - 10f, 160f);
+            Landing(b, wreckAt.X - 4f, wreckAt.Z + 24f, 180f, 38f);
+            b.Turret(CityTurretType.AntiTank, wreckAt.X + 8f, wreckAt.Z + 16f, 10f);
+            b.Turret(CityTurretType.MachineGun, wreckAt.X - 16f, wreckAt.Z + 14f, 340f);
+            Wreck(b, wreckAt.X + 28f, wreckAt.Z - 13f, 62f);
+            foreach (float x in new[] { 10f, -14f })
+                b.Crates(wreckAt.X + x, wreckAt.Z - 9f, x);
 
-            foreach (float side in new[] { -1f, 1f })
-            {
-                // Marks the ways around the rocks
-                foreach (var spot in new[] { new V3(-80f, 0f, 80f), new V3(-126f, 0f, 84f), new V3(-44f, 0f, -52f), new V3(-170f, 0f, 30f), new V3(-170f, 0f, -40f), new V3(-20f, 0f, 120f) })
-                    Buoy(b, spot.X * side, spot.Z * side, side < 0f ? 0x3E7350 : 0xB5322B);
-            }
             bool IsLand(float x, float z) => b.Height(x, z) > 1.6f;
-            b.Scatter(1400, 0f, 0f, 350f, 3.4f, (x, z) => b.Tree(CityTree.Round, x, z, b.Random.Range(0.7f, 1.05f)), (x, z) => b.Height(x, z) > 5f && Steep(b, x, z) < 0.9f && b.Random.Chance(0.7f));
-            b.Scatter(900, 0f, 0f, 350f, 4f, (x, z) => b.Tree(CityTree.Palm, x, z, 1f), (x, z) => IsLand(x, z) && b.Height(x, z) < 5f && b.Random.Chance(0.3f));
-            b.Scatter(500, 0f, 0f, 350f, 3f, (x, z) => b.Tree(CityTree.Bush, x, z, b.Random.Range(0.7f, 1.2f)), IsLand);
-            b.Scatter(500, 0f, 0f, 350f, 4f, (x, z) => b.Boulder(x, z, b.Random.Range(0.9f, 2.6f), nature.Rock), IsLand);
+            foreach (var isle in isles)
+            {
+                float x0 = isle[0], z0 = isle[1], reach = isle[2] * isle[4] + 20f;
+                int count = (int)(isle[2] * isle[4]);
+                b.Scatter(count * 6, x0, z0, reach, 3.4f, (x, z) => b.Tree(CityTree.Round, x, z, b.Random.Range(0.7f, 1.05f)), (x, z) => b.Height(x, z) > 5f && Steep(b, x, z) < 0.9f && b.Random.Chance(0.7f));
+                b.Scatter(count * 3, x0, z0, reach, 4f, (x, z) => b.Tree(CityTree.Palm, x, z, 1f), (x, z) => IsLand(x, z) && b.Height(x, z) < 5f && b.Random.Chance(0.4f));
+                b.Scatter(count, x0, z0, reach, 3f, (x, z) => b.Tree(CityTree.Bush, x, z, b.Random.Range(0.7f, 1.2f)), IsLand);
+                b.Scatter(count / 2, x0, z0, reach, 4f, (x, z) => b.Boulder(x, z, b.Random.Range(0.9f, 2.6f), nature.Rock), IsLand);
+            }
 
-            b.Map.Radius = 350f;
+            b.Map.Radius = 980f;
             b.Map.BoatRadius = 5f;
-            b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = 0.0012f };
+            b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = 0.0006f };
             b.Map.Eye = new V3(-84f, 40f, -76f);
             b.Map.Target = new V3(0f, 10f, 0f);
             return b.Finish();
@@ -806,17 +814,6 @@ namespace RavenM.Cities.Layouts
                 // The stem, and a mast that fell over
                 b.Beam(new V3(0f, 0.5f, -RIBS * STEP / 2f), new V3(0f, 10f, -RIBS * STEP / 2f - 4f), 0.7f, 1.2f, rust);
                 b.Beam(new V3(-3f, 2f, 12f), new V3(12f, 1.6f, 26f), 0.6f, 0.6f, dark);
-            });
-        }
-
-        private static void Buoy(CityBuilder b, float x, float z, int color)
-        {
-            int paint = b.Paint(color), dark = b.Paint(0x3A4046);
-            b.At(x, 0f, z, 0f, () =>
-            {
-                b.Cylinder(0f, -0.5f, 0f, 1.1f, 1.1f, paint, 10, false);
-                b.Taper(0f, 0.6f, 0f, 1.3f, 1.3f, 2.6f, 0.4f, 0.4f, paint, -1, 0f, false);
-                b.Box(0f, 3.2f, 0f, 0.5f, 0.5f, 0.5f, dark, -1, 0f, false);
             });
         }
 

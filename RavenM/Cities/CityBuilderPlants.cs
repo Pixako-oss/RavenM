@@ -990,9 +990,9 @@ namespace RavenM.Cities
                     blades[i] = new[] { Paint(Tone(ground.Color, 1.08f)), Paint(Tone(ground.Color, 1.2f)), Paint(Tone(ground.Color, 0.97f)) };
             }
             var flowers = Array.ConvertAll(meadow.Flowers, Paint);
-            for (float z = -CityMap.SIZE / 2f; z < CityMap.SIZE / 2f; z += CELL)
+            for (float z = -Map.Size / 2f; z < Map.Size / 2f; z += CELL)
             {
-                for (float x = -CityMap.SIZE / 2f; x < CityMap.SIZE / 2f; x += CELL)
+                for (float x = -Map.Size / 2f; x < Map.Size / 2f; x += CELL)
                 {
                     int green = 0;
                     for (int i = 0; i < 16; i++)
@@ -1050,7 +1050,7 @@ namespace RavenM.Cities
 
             int LayerAt(float px, float pz)
             {
-                int Spot(float value) => (int)CityMath.Clamp((value + CityMap.SIZE / 2f) * CityMap.GROUND_POINTS / CityMap.SIZE, 0f, CityMap.GROUND_POINTS - 1);
+                int Spot(float value) => (int)CityMath.Clamp((value + Map.Size / 2f) * CityMap.GROUND_POINTS / Map.Size, 0f, CityMap.GROUND_POINTS - 1);
                 return Map.Ground[Spot(pz), Spot(px)];
             }
         }

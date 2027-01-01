@@ -224,7 +224,7 @@ namespace RavenM.Cities
             var biome = biomes.FirstOrDefault(x => x.biome.allowNewMaps);
             if (biome.biome == null)
                 biome = biomes.First();
-            container.Populate(biome, new BiomeTerrainSettings(CityMap.SIZE, CityMap.HEIGHT_POINTS - 1, CityMap.GROUND_POINTS, false));
+            container.Populate(biome, new BiomeTerrainSettings(map.Size, map.HeightPoints - 1, CityMap.GROUND_POINTS, false));
             if (container.GetBackdrop() != null)
                 container.GetBackdrop().SetActive(false);
 
@@ -240,15 +240,15 @@ namespace RavenM.Cities
             var terrain = container.GetTerrain();
             var data = terrain.terrainData;
             const float RANGE = CityMap.HIGHEST - CityMap.LOWEST;
-            data.size = new Vector3(CityMap.SIZE, RANGE, CityMap.SIZE);
-            var heights = new float[CityMap.HEIGHT_POINTS, CityMap.HEIGHT_POINTS];
-            for (int row = 0; row < CityMap.HEIGHT_POINTS; row++)
+            data.size = new Vector3(map.Size, RANGE, map.Size);
+            var heights = new float[map.HeightPoints, map.HeightPoints];
+            for (int row = 0; row < map.HeightPoints; row++)
             {
-                for (int column = 0; column < CityMap.HEIGHT_POINTS; column++)
+                for (int column = 0; column < map.HeightPoints; column++)
                     heights[row, column] = (map.Heights[row, column] - CityMap.LOWEST) / RANGE;
             }
             data.SetHeights(0, 0, heights);
-            terrain.transform.position = new Vector3(-CityMap.SIZE / 2f, water + CityMap.LOWEST, -CityMap.SIZE / 2f);
+            terrain.transform.position = new Vector3(-map.Size / 2f, water + CityMap.LOWEST, -map.Size / 2f);
             terrain.gameObject.layer = GROUND_LAYER;
             yield return null;
 
@@ -624,12 +624,16 @@ namespace RavenM.Cities
         {
             WaterLevelObject().layer = LayerMask.NameToLayer("Water");
 
-            const float WIDTH = CityMap.SIZE + 20f, HEIGHT = CityMap.HIGHEST - CityMap.LOWEST + 20f;
+            const float HEIGHT = CityMap.HIGHEST - CityMap.LOWEST + 20f;
+            float width = map.Size + 20f;
             var middle = new Vector3(0f, water + (CityMap.HIGHEST + CityMap.LOWEST) / 2f, 0f);
-            Box(PathfindingBox.Type.Infantry, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.4f, 0.4f, 0.55f, 45f);
-            Box(PathfindingBox.Type.Car, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.75f, 1.9f, 0.6f, 32f);
+            if (map.Areas.Count == 0)
+                Land(middle, width, width);
+            // Looking for paths on the bottom of the sea would take very long.
+            foreach (var area in map.Areas)
+                Land(middle + new Vector3(area.Center.X, 0f, area.Center.Z), area.Size.X, area.Size.Z);
             if (map.HasBoats)
-                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(WIDTH, 5f, WIDTH), 1f, map.BoatRadius, 0.01f, 1f);
+                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(width, 5f, width), 1f, map.BoatRadius, 0.01f, 1f);
 
             var manager = PathfindingManager.instance;
             if (manager.waterRecastMeshPrefab == null)
@@ -637,6 +641,13 @@ namespace RavenM.Cities
                 var prefab = GameManager.instance.pathfindingPrefab;
                 if (prefab != null)
                     manager.waterRecastMeshPrefab = prefab.GetComponentInChildren<PathfindingManager>(true)?.waterRecastMeshPrefab;
+            }
+
+            void Land(Vector3 position, float wide, float length)
+            {
+                var size = new Vector3(wide, HEIGHT, length);
+                Box(PathfindingBox.Type.Infantry, position, size, 0.4f, 0.4f, 0.55f, 45f);
+                Box(PathfindingBox.Type.Car, position, size, 0.75f, 1.9f, 0.6f, 32f);
             }
 
             void Box(PathfindingBox.Type type, Vector3 position, Vector3 size, float cell, float radius, float climb, float slope)
@@ -664,12 +675,13 @@ namespace RavenM.Cities
         {
             var minimap = assistant.minimapCamera;
             var camera = minimap.GetComponentInChildren<Camera>(true);
-            const float ABOVE = 399f;
-            minimap.transform.position = new Vector3(0f, water + ABOVE, 0f);
+            // The view of large maps would be too wide from there.
+            float above = Math.Max(399f, map.Radius * 1.14f);
+            minimap.transform.position = new Vector3(0f, water + above, 0f);
             camera.transform.position = minimap.transform.position;
-            camera.farClipPlane = ABOVE + 20f;
-            camera.nearClipPlane = ABOVE - CityMap.HIGHEST;
-            camera.fieldOfView = 2f * Mathf.Atan(map.Radius / ABOVE) * Mathf.Rad2Deg;
+            camera.farClipPlane = above + 20f;
+            camera.nearClipPlane = above - CityMap.HIGHEST;
+            camera.fieldOfView = 2f * Mathf.Atan(map.Radius / above) * Mathf.Rad2Deg;
 
             var scenery = assistant.sceneryCamera.transform;
             scenery.position = InGame(map.Eye);
