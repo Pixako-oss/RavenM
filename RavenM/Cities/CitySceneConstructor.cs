@@ -439,7 +439,7 @@ namespace RavenM.Cities
                 point.defaultOwner = (SpawnPoint.Team)source.Owner;
                 point.protectRange = source.ProtectRange;
                 point.captureRange = source.CaptureRange;
-                point.captureFloor = 6f;
+                point.captureFloor = Math.Max(6f, source.Position.Y + 4f);
                 point.captureCeiling = 20f;
                 point.captureRate = 1f;
 

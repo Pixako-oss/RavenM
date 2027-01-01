@@ -382,6 +382,45 @@ namespace RavenM.Cities
                 Sandbags(x + CityMath.Sin(yaw) * 1.7f, z + CityMath.Cos(yaw) * 1.7f, yaw, 3.4f);
         }
 
+        #region On decks
+
+        /// <summary>
+        /// Puts a point on something that stands in the sea. Local, like everything else that is built there.
+        /// </summary>
+        public void PointOn(int point, float x, float y, float z)
+        {
+            Map.Points[point].Position = World(x, y, z);
+            Map.Points[point].IsAtSea = true;
+        }
+
+        public void SpawnOn(int point, float x, float y, float z) => Map.Points[point].Spawns.Add(World(x, y + 0.4f, z));
+
+        public void VehicleOn(CityVehicleType type, float x, float y, float z, float yaw)
+        {
+            V3 spot = World(x, y, z);
+            VehicleAt(type, spot.X, spot.Z, turn + yaw);
+            if (type == CityVehicleType.Dinghy || type == CityVehicleType.AttackBoat)
+                return;
+            CityVehicle vehicle = Map.Vehicles[Map.Vehicles.Count - 1];
+            vehicle.Position.Y = spot.Y + 1f;
+            Map.Vehicles[Map.Vehicles.Count - 1] = vehicle;
+        }
+
+        public void TurretOn(CityTurretType type, float x, float y, float z, float yaw)
+        {
+            V3 spot = World(x, y + 0.05f, z);
+            Map.Turrets.Add(new CityTurret { Type = type, Position = spot, Yaw = turn + yaw });
+        }
+
+        /// <returns>whether nothing solid is where a soldier would stand. Local</returns>
+        public bool IsOpen(float x, float y, float z)
+        {
+            V3 spot = World(x, y, z);
+            return !IsInside(Map.Boxes.FindAll(box => Flat(box.Center, spot) < box.Size.X + box.Size.Z + 2f), new List<V3>(), spot);
+        }
+
+        #endregion
+
         /// <summary>
         /// Things to hide behind around all points, and along the ways between them.
         /// </summary>
@@ -424,6 +463,8 @@ namespace RavenM.Cities
             Meadows();
             foreach (var point in Map.Points)
             {
+                if (point.IsAtSea)
+                    continue;
                 point.Position.Y = Height(point.Position.X, point.Position.Z);
                 var boxes = Map.Boxes.FindAll(x => Flat(x.Center, point.Position) < 70f + x.Size.X + x.Size.Z);
                 var corners = new List<V3>();

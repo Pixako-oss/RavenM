@@ -54,7 +54,7 @@ namespace RavenM.Cities
             Add("mumbai", "Mumbai", Mumbai.Build, true, false, MapMetaData.MapBiome.Jungle),
             Add("singapore", "Singapore", Singapore.Build, true, true, MapMetaData.MapBiome.Jungle),
             // For the battles of the strategy mode that aren't in a city
-            Add("sea_islands", "Island Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add("sea_islands", "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
             Add("field_desert", "Desert", FieldDesert.Build, false, true, MapMetaData.MapBiome.Desert),
             Add("field_temperate", "Countryside", FieldTemperate.Build, false, true),
