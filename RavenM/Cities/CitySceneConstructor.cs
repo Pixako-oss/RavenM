@@ -125,6 +125,7 @@ namespace RavenM.Cities
         public void EndSceneConstruction()
         {
             look.gameObject.SetActive(true);
+            root.gameObject.AddComponent<CitySceneView>();
             Sky();
             assistant.lateAwake.gameObject.SetActive(true);
             PostProcessingManager.FindAndApplyLevelColorGrading(GameManager.GameParameters().nightMode);

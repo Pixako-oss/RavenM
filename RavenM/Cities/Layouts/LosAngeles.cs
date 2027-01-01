@@ -28,6 +28,7 @@ namespace RavenM.Cities.Layouts
             b.Cover(bed, (x, z, h) => x < COAST + 14f && h < 0.4f);
             b.Cover(concrete, (x, z, h) => river.Distance(x, z) < 23f);
             b.Cover(dry, (x, z, h) => h > 7.5f && x > COAST + 14f);
+            b.Wild = (x, z) => Hills(x, z) > 13f;
             b.NoHouses = (x, z) => river.Distance(x, z) < 32f || x < COAST + 24f || Hills(x, z) > 13f || x > -20f && x < 84f && z > -258f && z < -196f;
 
             string[] signs = { "TACOS", "DINER", "MOTEL", "SURF", "DONUTS", "BURGER", "GYM", "MOVIES", "VINYL", "TATTOO", "BAR", "LIQUOR" };
