@@ -368,7 +368,7 @@ namespace RavenM.Cities
                 Type = type,
                 Position = new V3(x, CityVehicle.IsShip(type) ? 0f : boat ? 0.4f : Height(x, z) + 1f, z),
                 Yaw = yaw,
-                RespawnTime = type == CityVehicleType.AircraftCarrier ? 240f : type == CityVehicleType.Destroyer ? 120f
+                RespawnTime = type == CityVehicleType.AircraftCarrier || type == CityVehicleType.Battleship ? 240f : type == CityVehicleType.Cruiser ? 180f : type == CityVehicleType.Destroyer ? 120f
                     : flies || type == CityVehicleType.Tank || type == CityVehicleType.MobileArtillery ? 50f : 25f,
             });
             float size = flies ? 16f : 6f;

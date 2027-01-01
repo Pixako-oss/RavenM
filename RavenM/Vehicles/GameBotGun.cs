@@ -111,18 +111,34 @@ namespace RavenM.Vehicles
         }
     }
 
+    public enum GunState
+    {
+        Ready,
+        Loading,
+        Turning,
+        /// <summary>The ship is in the way, or the target is too far away</summary>
+        CantReach,
+    }
+
     /// <summary>
     /// The guns of our ships. They hit other ships from far away, and also shell enemies on land that the team has spotted. If there is
-    /// nothing like that, the gunner shoots at what they see, like in any other vehicle.
+    /// nothing like that, the gunner shoots at what they see, like in any other vehicle. Main guns also work without a gunner, then
+    /// the driver of the ship has them.
     /// </summary>
     public class ShipGun : BotGun
     {
-        /// <summary>The main guns of a destroyer</summary>
+        /// <summary>A gun for shells, not a fast one</summary>
         public bool isBig;
+        /// <summary>The main guns of a battleship, which reach farther</summary>
+        public bool isHeavy;
         /// <summary>How much stronger it is against small boats</summary>
         public float boatDamage = 1f;
 
-        private const float MAX_RANGE = 1300f, SMALL_RANGE = 600f, COAST_RANGE = 1000f, SAFE_DISTANCE = 35f;
+        /// <summary>The driver of the ship can use it</summary>
+        public bool isMain;
+        /// <summary>How long a gun waits for the next shot before it replaces the shells that it has fired</summary>
+        private const float IDLE_TIME = 5f;
+        private const float HEAVY_RANGE = 1600f, MAX_RANGE = 1300f, SMALL_RANGE = 600f, COAST_RANGE = 1000f, SAFE_DISTANCE = 35f;
 
         private Vehicle ship;
         private Sighting coast;
@@ -131,11 +147,36 @@ namespace RavenM.Vehicles
         private float nextDecision, nextCheck, nextError;
         private int shots, lastAmmo, team;
 
-        public override bool IsInControl => gunner != null && (ship != null || coast != null);
+        private ShipBattery battery;
+        private AudioSource sound;
+        /// <summary>Who uses the gun right now, from its seat or from the bridge</summary>
+        private Actor shooter;
+        /// <summary>A player on the bridge aims it</summary>
+        private bool isOrdered;
+        private float lastShot, silentAt;
 
-        public override bool WantsToFire => canReach && isFree && IsLoaded && Vector3.Angle(Muzzle.forward, aim) < (isBig ? 0.6f : 1.2f);
+        public override bool IsInControl => gunner != null && (isOrdered || HasTarget);
 
-        private float Range => isBig ? MAX_RANGE : SMALL_RANGE;
+        public override bool WantsToFire => canReach && (isOrdered ? battery.IsFiring : isFree) && IsLoaded && IsAligned && !IsOwnShipAhead();
+
+        public bool HasTarget => ship != null || coast != null;
+        /// <summary>The point that it shoots at</summary>
+        public Vector3 Target { get; private set; }
+        public bool IsManned => weapon.seat != null && weapon.seat.IsOccupied();
+        /// <summary>Does it listen to the player on the bridge?</summary>
+        public bool IsForDriver => !IsManned || weapon.seat.occupant.controller is AiActorController;
+        public GunState State => !canReach && isOrdered ? GunState.CantReach : !IsLoaded ? GunState.Loading : !IsAligned || !isOrdered ? GunState.Turning : GunState.Ready;
+
+        private bool IsAligned => Vector3.Angle(Muzzle.forward, aim) < (isBig ? 0.6f : 1.2f);
+
+        private float Range => isHeavy ? HEAVY_RANGE : isBig ? MAX_RANGE : SMALL_RANGE;
+
+        protected override void Start()
+        {
+            base.Start();
+            battery = vehicle.GetComponent<ShipBattery>();
+            sound = GetComponent<AudioSource>();
+        }
 
         protected override void OnNewGunner()
         {
@@ -153,19 +194,38 @@ namespace RavenM.Vehicles
                 SetGunner(null);
                 return;
             }
-            var user = UpdateGunner();
-            if (gunner == null)
-                return;
-            team = user.team;
-            if (isBig)
-                Sightings.Update();
-
-            if (weapon.ammo < lastAmmo && isBig)
+            FindShooter();
+            if (silentAt > 0f && Time.time >= silentAt)
             {
-                shots++;
-                NewError();
+                silentAt = 0f;
+                sound.Stop();
+            }
+            if (weapon.ammo < lastAmmo)
+            {
+                lastShot = Time.time;
+                if (isBig)
+                {
+                    shots++;
+                    NewError();
+                }
             }
             lastAmmo = weapon.ammo;
+            if (shooter == null)
+                return;
+            team = shooter.team;
+            if (!IsManned && !weapon.reloading && !weapon.AmmoFull() && (!weapon.HasLoadedAmmo() || Time.time - lastShot > IDLE_TIME))
+                weapon.Reload(true);
+            if (isOrdered)
+            {
+                ship = null;
+                coast = null;
+                Target = battery.Aim;
+                canReach = Solve(Target, out aim, out _) && IsInReach(aim);
+                return;
+            }
+
+            if (isBig)
+                Sightings.Update();
             if (!isBig && Time.time >= nextError)
             {
                 nextError = Time.time + 0.7f;
@@ -183,9 +243,108 @@ namespace RavenM.Vehicles
 
         private void LateUpdate()
         {
-            if (Time.deltaTime > 0f && vehicle != null && !vehicle.dead && IsInControl && canReach)
+            if (Time.deltaTime <= 0f || vehicle == null || vehicle.dead || shooter == null)
+                return;
+            // As far as possible for a player, so that they see what is in the way.
+            if (isOrdered || HasTarget && canReach)
                 Turn(aim);
+            if (gunner != null || battery.IsRemote)
+                return;
+            if (WantsToFire && weapon.CanFire())
+                FireFor(shooter);
+            else if (weapon.configuration.auto && !WantsToFire)
+                weapon.StopFire();
         }
+
+        #region From the bridge
+
+        private void FindShooter()
+        {
+            var user = UpdateGunner();
+            var driver = isMain && battery != null ? battery.Driver : null;
+            var now = gunner != null ? user : null;
+            isOrdered = false;
+            if (driver != null && battery.IsAimed)
+            {
+                if (!IsManned)
+                    now = driver;
+                isOrdered = !IsManned || gunner != null && battery.HasOrders && user.team == driver.team;
+            }
+            else if (driver != null && battery.IsBot && !IsManned)
+            {
+                now = driver;
+            }
+            if (now == shooter)
+                return;
+            if (weapon.configuration.auto && !IsManned)
+                weapon.StopFire();
+            shooter = now;
+            OnNewGunner();
+        }
+
+        /// <summary>
+        /// The game only lets people shoot with the weapon in front of them. This is without a user, but the hits still count for the driver.
+        /// </summary>
+        private void FireFor(Actor driver)
+        {
+            weapon.killCredit = driver;
+            weapon.Fire(Muzzle.forward, true, true);
+            // The next shell doesn't need another click.
+            if (!weapon.configuration.auto)
+                weapon.StopFire();
+        }
+
+        /// <summary>
+        /// Is a part of this ship right in front of the barrels?
+        /// </summary>
+        private bool IsOwnShipAhead()
+        {
+            return Physics.Raycast(Muzzle.position, Muzzle.forward, out var hit, 80f, SOLID, QueryTriggerInteraction.Ignore) && hit.rigidbody == vehicle.rigidbody;
+        }
+
+        public float DistanceToMuzzle(Vector3 position) => Vector3.Distance(Muzzle.position, position);
+
+        /// <summary>
+        /// Fire and noise of a shot that came over the network.
+        /// </summary>
+        public void ShowShot(Vector3 position)
+        {
+            var muzzle = weapon.configuration.muzzles[0];
+            foreach (var other in weapon.configuration.muzzles)
+            {
+                if ((other.position - position).sqrMagnitude < (muzzle.position - position).sqrMagnitude)
+                    muzzle = other;
+            }
+            var flash = muzzle.GetComponentInChildren<ParticleSystem>();
+            if (flash != null)
+                flash.Play(true);
+            if (sound == null)
+                return;
+            if (weapon.fireClips.Length > 0)
+                sound.PlayOneShot(weapon.fireClips[Random.Range(0, weapon.fireClips.Length)]);
+            else if (!weapon.configuration.auto)
+                sound.Play();
+            else
+            {
+                // The noise of fast guns goes on until somebody stops it.
+                if (!sound.isPlaying)
+                    sound.Play();
+                silentAt = Time.time + 0.4f;
+            }
+        }
+
+        /// <summary>
+        /// Where to aim to hit a moving ship.
+        /// </summary>
+        public Vector3 LeadFor(Vehicle other)
+        {
+            var point = HullOf(other);
+            Solve(point, out _, out float time);
+            Solve(point + Fleet.VelocityOf(other) * time, out _, out time);
+            return point + Fleet.VelocityOf(other) * time;
+        }
+
+        #endregion
 
         #region Targets
 
@@ -198,9 +357,7 @@ namespace RavenM.Vehicles
                 float distance = Vector3.Distance(other.transform.position, transform.position);
                 if (distance > Range || !IsInArc(HullOf(other)))
                     continue;
-                bool isLarge = Fleet.IsLarge(other);
-                // Shells for the big ones, and the fast guns for boats
-                float value = (isBig == isLarge ? 1f : 0.4f) / (distance + 150f);
+                float value = Suits(other) / (distance + 150f);
                 if (other == Fleet.TargetOf(vehicle))
                     value *= 1.5f;
                 if (other == ship)
@@ -231,6 +388,20 @@ namespace RavenM.Vehicles
             canReach = false;
             nextCheck = 0f;
             NewError();
+        }
+
+        /// <summary>
+        /// Shells for the big ones, and the fast guns for boats. The heavy guns are too slow for anything small, and everybody else does
+        /// little to a ship that is much stronger.
+        /// </summary>
+        private float Suits(Vehicle other)
+        {
+            if (!Fleet.IsLarge(other))
+                return isHeavy ? 0.12f : isBig ? 0.4f : 1f;
+            if (!isBig)
+                return 0.4f;
+            float strength = Fleet.StrengthOf(other);
+            return isHeavy ? 0.7f + 0.3f * strength : 1f;
         }
 
         private static Vector3 HullOf(Vehicle other)
@@ -310,6 +481,12 @@ namespace RavenM.Vehicles
             return true;
         }
 
+        private bool IsInReach(Vector3 direction)
+        {
+            AnglesTo(direction, out float yaw, out float pitch);
+            return (!weapon.clampX.enabled || yaw > weapon.clampX.min && yaw < weapon.clampX.max) && pitch > weapon.clampY.min && pitch < weapon.clampY.max;
+        }
+
         private void UpdateAim()
         {
             if (ship != null && (ship.dead || ship.ownerTeam == team) || coast != null && (coast.Enemy == null || coast.Enemy.dead || coast.Age > Sightings.LIFETIME))
@@ -324,11 +501,14 @@ namespace RavenM.Vehicles
                 return;
             }
             var point = ship != null ? HullOf(ship) : coast.Position;
-            canReach = Solve(point + error, out aim, out float time);
+            Target = point + error;
+            canReach = Solve(Target, out aim, out float time);
             if (ship != null)
-                canReach &= Solve(point + error + Fleet.VelocityOf(ship) * time, out aim, out time);
-            AnglesTo(aim, out float yaw, out float pitch);
-            canReach &= (!weapon.clampX.enabled || yaw > weapon.clampX.min && yaw < weapon.clampX.max) && pitch > weapon.clampY.min && pitch < weapon.clampY.max;
+            {
+                Target += Fleet.VelocityOf(ship) * time;
+                canReach &= Solve(Target, out aim, out _);
+            }
+            canReach &= IsInReach(aim);
             if (Time.time < nextCheck)
                 return;
             nextCheck = Time.time + 0.5f;

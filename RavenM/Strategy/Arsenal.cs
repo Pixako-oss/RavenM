@@ -103,6 +103,8 @@ namespace RavenM.Strategy
             new VehicleKind { Id = "landing_craft", Name = "Landing craft", IsNaval = true, Price = 110 },
             new VehicleKind { Id = "convoy_ship", Name = "Convoy ship", IsNaval = true, IsConvoy = true, Price = 60 },
             new VehicleKind { Id = "destroyer", Name = "Destroyer", IsNaval = true, Price = 550 },
+            new VehicleKind { Id = "cruiser", Name = "Cruiser", IsNaval = true, Price = 900 },
+            new VehicleKind { Id = "battleship", Name = "Battleship", IsNaval = true, Price = 1600 },
             new VehicleKind { Id = "aircraft_carrier", Name = "Aircraft carrier", IsNaval = true, PlaneRoom = 4, Price = 900 },
             new VehicleKind { Id = "AttackPlane", Name = "Fighter", IsAir = true, Price = 300 },
             new VehicleKind { Id = "BomberPlane", Name = "Bomber", IsAir = true, Price = 380 },

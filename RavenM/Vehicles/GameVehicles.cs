@@ -20,7 +20,7 @@ namespace RavenM.Vehicles
     }
 
     /// <summary>
-    /// The vehicles that the mod adds to the game: three ships and a mobile artillery.
+    /// The vehicles that the mod adds to the game: ships and the mobile artillery.
     /// </summary>
     public static class Vehicles
     {

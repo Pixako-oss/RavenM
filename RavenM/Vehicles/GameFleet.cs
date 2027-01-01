@@ -58,6 +58,9 @@ namespace RavenM.Vehicles
 
         public static bool IsLarge(Vehicle vehicle) => vessels.TryGetValue(vehicle, out var vessel) && vessel.Ship.Kind != ShipKind.Boat;
 
+        /// <summary>How much it is worth in a fight, compared to a destroyer</summary>
+        public static float StrengthOf(Vehicle vehicle) => vessels.TryGetValue(vehicle, out var vessel) ? vessel.Ship.Strength : 1f;
+
         /// <summary>What the captain of this ship wants to fight. Null if there is none.</summary>
         public static Vehicle TargetOf(Vehicle vehicle)
         {
@@ -274,12 +277,16 @@ namespace RavenM.Vehicles
         {
             boat.TryGetComponent(out VehicleExtras extras);
             bool isBig = extras != null && extras.isBig;
+            FindArc(boat, out float from, out float to);
             float drag = boat.rigidbody == null ? 0f : boat.rigidbody.drag, turnDrag = boat.rigidbody == null ? 0f : boat.rigidbody.angularDrag;
             return new Ship
             {
                 Kind = !isBig ? ShipKind.Boat : extras.deckHeight > 0f ? ShipKind.Carrier : extras.isSupply ? ShipKind.Convoy : ShipKind.Warship,
                 Team = boat.ownerTeam,
                 IsUnarmed = boat.seats.All(x => x == null || x.weapons == null || x.weapons.Length == 0),
+                Strength = isBig ? extras.strength : 1f,
+                ArcFrom = from,
+                ArcTo = to,
                 HalfLength = extras != null ? extras.halfSize.z : Mathf.Clamp(boat.avoidanceSize.y, 3f, 15f),
                 HalfWidth = extras != null ? extras.halfSize.x : Mathf.Clamp(boat.avoidanceSize.x, 1.5f, 6f),
                 Draft = extras != null ? extras.draft : 0.8f,
@@ -290,6 +297,26 @@ namespace RavenM.Vehicles
                 SideDrag = Mathf.Clamp(drag, 0.05f, 3f) + (extras != null ? 1.2f : 0f),
                 IsTransport = boat.aiType != Vehicle.AiType.Roam,
             };
+        }
+
+        /// <summary>
+        /// The angles to the side of the bow where all main guns can shoot. In the middle, if there is no such place.
+        /// </summary>
+        private static void FindArc(Boat boat, out float from, out float to)
+        {
+            from = 0f;
+            to = 180f;
+            foreach (var gun in boat.GetComponentsInChildren<ShipGun>(true))
+            {
+                var weapon = gun.weapon;
+                if (!gun.isMain || weapon == null || !weapon.clampX.enabled)
+                    continue;
+                float yaw = Mathf.Abs(Mathf.DeltaAngle(boat.transform.eulerAngles.y, weapon.bearingTransform.parent.eulerAngles.y));
+                from = Mathf.Max(from, yaw - weapon.clampX.max);
+                to = Mathf.Min(to, yaw + weapon.clampX.max);
+            }
+            if (to - from < 20f)
+                from = to = (from + to) / 2f;
         }
 
         private static void Measure(Vessel vessel, float step)

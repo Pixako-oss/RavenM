@@ -2323,6 +2323,7 @@ namespace RavenM
                         OwnedProjectiles.Remove(spawnPacket.ProjectileId);
 
                         projectile.StartTravelling();
+                        Vehicles.ShipBattery.ShowShot(actor, spawnPacket.Position);
                     }
                     break;
                 case PacketType.UpdateProjectile:
@@ -2952,7 +2953,8 @@ namespace RavenM
                     //
                     // ...Mortars actually use the player's facing direction.
                     // Because why not.
-                    FacingDirection = (!actor.aiControlled && actor.IsSeated() && actor.seat.HasActiveWeapon() && actor.seat.activeWeapon.GetType() != typeof(Mortar)) ?
+                    // The driver of a ship also aims its main guns.
+                    FacingDirection = Vehicles.ShipBattery.TryGetAim(actor, out var shipAim) ? shipAim : (!actor.aiControlled && actor.IsSeated() && actor.seat.HasActiveWeapon() && actor.seat.activeWeapon.GetType() != typeof(Mortar)) ?
                                         actor.seat.activeWeapon.CurrentMuzzle().forward :
                                         actor.controller.FacingDirection(),
                     HelicopterInput = actor.seat != null ? (Vector4?)actor.controller.HelicopterInput() : null,

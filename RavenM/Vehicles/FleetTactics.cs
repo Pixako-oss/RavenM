@@ -22,6 +22,12 @@ namespace RavenM.Vehicles
         public ShipKind Kind;
         public int Team;
         public bool IsUnarmed;
+        /// <summary>How much a warship is worth in a fight, compared to a destroyer</summary>
+        public float Strength = 1f;
+        /// <summary>Stronger ships have guns that hit from farther away.</summary>
+        public float GunRange => FleetTactics.WARSHIP_RANGE + Math.Min(170f, 75f * (Strength - 1f));
+        /// <summary>The angles between its bow and an enemy, in degrees to both sides, where all main guns can shoot</summary>
+        public float ArcFrom, ArcTo = 180f;
         public float HalfLength, HalfWidth, Draft;
         /// <summary>In meters per second</summary>
         public float TopSpeed;
@@ -78,7 +84,7 @@ namespace RavenM.Vehicles
 
     /// <summary>
     /// How bots fight with ships. Warships keep a distance that suits their guns and show their side to the enemy, so that all guns can
-    /// shoot. Carriers and convoy ships stay far away from enemy warships, and some of several warships stay with them. Nobody sails into land or others.
+    /// shoot. The strongest ship of a team chooses what to attack, and weaker ones help it, chase boats, or protect others. Carriers and convoy ships stay far away from enemy warships, and some of several warships stay with them. Nobody sails into land or others.
     /// </summary>
     public partial class FleetTactics
     {
@@ -203,7 +209,8 @@ namespace RavenM.Vehicles
                 free.RemoveAll(x => x.Ward != null);
                 foreach (var ward in wards)
                 {
-                    var escort = free.OrderBy(x => x.DistanceTo(ward)).FirstOrDefault();
+                    // The strongest ones are needed to attack.
+                    var escort = free.OrderBy(x => x.DistanceTo(ward) + 400f * (x.Strength - 1f)).FirstOrDefault();
                     if (escort == null)
                         break;
                     escort.Ward = ward;
@@ -222,12 +229,22 @@ namespace RavenM.Vehicles
             Ship best = null;
             float most = 0f;
             var supplies = ship.Kind == ShipKind.Warship ? Ships.Where(x => x.Kind == ShipKind.Convoy && x.Team == ship.Team).ToList() : null;
+            var leader = ship.Kind != ShipKind.Warship ? null : Ships.Where(x => x.Team == ship.Team && x.Kind == ShipKind.Warship && x.Strength > 1.5f).OrderByDescending(x => x.Strength).FirstOrDefault();
             foreach (var enemy in EnemiesOf(ship))
             {
                 float value = ship.Kind == ShipKind.Boat || ship.Kind == ShipKind.Convoy
                     // Small boats can't do much against a big ship.
                     ? enemy.Kind == ShipKind.Boat ? enemy.IsUnarmed ? 1.5f : 1.2f : enemy.Kind == ShipKind.Carrier ? 0.5f : enemy.Kind == ShipKind.Convoy ? 1.1f : 0.25f
                     : enemy.Kind == ShipKind.Warship ? 1.2f : enemy.Kind == ShipKind.Carrier || enemy.Kind == ShipKind.Convoy ? 1.3f : 0.6f;
+                // The strong ones do the most damage.
+                if (ship.Kind == ShipKind.Warship && enemy.Kind == ShipKind.Warship)
+                    value *= 0.8f + 0.2f * enemy.Strength;
+                // Destroyers and escorts chase the boats, the large guns are for ships.
+                if (ship.Kind == ShipKind.Warship && enemy.Kind == ShipKind.Boat)
+                    value /= ship.Strength;
+                // All of them together against one. The strongest ship chooses, and the others help it.
+                if (leader != null && leader != ship && leader.Target == enemy && ship.Ward == null)
+                    value *= 1.35f;
                 // An escort cares for what is close to the ship it protects.
                 float distance = ship.Ward != null ? ship.Ward.DistanceTo(enemy) * 0.7f + ship.DistanceTo(enemy) * 0.3f : ship.DistanceTo(enemy);
                 if (supplies != null && supplies.Any(x => x.DistanceTo(enemy) < SUPPLY_DANGER))
@@ -313,7 +330,7 @@ namespace RavenM.Vehicles
             var ward = ship.Ward;
             if (ward != null)
             {
-                if (target == null || ward.DistanceTo(target) > WARSHIP_RANGE + 350f)
+                if (target == null || ward.DistanceTo(target) > ship.GunRange + 350f)
                 {
                     // Between that ship and the enemy, or in front of it
                     float dx = target == null ? (float)Math.Sin(ward.Heading) : target.X - ward.X, dz = target == null ? (float)Math.Cos(ward.Heading) : target.Z - ward.Z;
@@ -339,7 +356,8 @@ namespace RavenM.Vehicles
         {
             bool isBoat = ship.Kind == ShipKind.Boat;
             float range = isBoat || ship.Kind == ShipKind.Convoy ? target.Kind == ShipKind.Boat ? BOAT_RANGE : BOAT_BIG_RANGE
-                : target.Kind == ShipKind.Boat ? HUNT_RANGE : ship.Health < 0.3f ? WEAK_RANGE : WARSHIP_RANGE;
+                // The guns of stronger ships are too slow for something small that is close.
+                : target.Kind == ShipKind.Boat ? HUNT_RANGE * Math.Min(1.6f, 0.75f + 0.25f * ship.Strength) : ship.Health < 0.3f ? WEAK_RANGE : ship.GunRange;
             float distance = ship.DistanceTo(target);
             // Land in between: get around it first.
             if (distance > range * 1.6f || !chart.IsFree(chart.LayerFor(0.5f, false), ship.X, ship.Z, target.X, target.Z, 0.1f))
@@ -351,7 +369,14 @@ namespace RavenM.Vehicles
             float bearing = (float)Math.Atan2(target.X - ship.X, target.Z - ship.Z);
             // Straight ahead is fast, but only the front gun can shoot then. To the side all of them can.
             float off = Clamp01((distance - range * 0.7f) / (range * 0.6f));
-            float angle = (125f - 85f * off + 10f * (float)Math.Sin(time * 0.2f + ship.Phase)) * DEGREES;
+            float angle = 125f - 85f * off + 10f * (float)Math.Sin(time * 0.2f + ship.Phase);
+            if (!isBoat && distance < range * 1.35f)
+            {
+                // A few degrees more than the guns need, as the way is never that exact.
+                float margin = Math.Min(8f, (ship.ArcTo - ship.ArcFrom) / 2f);
+                angle = Math.Max(ship.ArcFrom + margin, Math.Min(ship.ArcTo - margin, angle));
+            }
+            angle *= DEGREES;
             // The side that needs less turning, as long as there is room.
             float right = Math.Abs(Difference(ship.Heading, bearing + angle)), left = Math.Abs(Difference(ship.Heading, bearing - angle));
             if (ship.Side > 0 ? left < right - 0.6f : right < left - 0.6f)

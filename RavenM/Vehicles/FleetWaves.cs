@@ -26,7 +26,7 @@ namespace RavenM.Vehicles
         private readonly Wave[] waves = { new Wave(), new Wave() };
 
         /// <summary>Carriers and convoy ships have only light guns, so they are no reason to wait.</summary>
-        private float StrengthOf(int team) => Ships.Where(x => x.Team == team && x.Kind == ShipKind.Warship).Sum(x => 0.2f + 0.8f * x.Health);
+        private float StrengthOf(int team) => Ships.Where(x => x.Team == team && x.Kind == ShipKind.Warship).Sum(x => (0.2f + 0.8f * x.Health) * x.Strength);
 
         private void UpdateWaves(float step)
         {

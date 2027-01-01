@@ -289,6 +289,7 @@ namespace RavenM.Strategy
         {
             "athens", "auckland", "cape_town", "casablanca", "dubai", "hong_kong", "honolulu", "istanbul", "jakarta", "karachi", "lagos", "lima", "manila", "melbourne", "miami", "mumbai", "new_york", "panama_city", "reykjavik", "rio_de_janeiro", "san_francisco", "shanghai", "singapore", "sydney", "tokyo",
         };
+        private const string TOO_SMALL_FOR_CRUISER = "miami";
         private static readonly HashSet<string> CARRIER_CITIES = new HashSet<string> { "cape_town", "honolulu", "new_york" };
 
         #endregion
@@ -1453,7 +1454,8 @@ namespace RavenM.Strategy
         {
             bool Has(string kind) => DesignOf(unit).Vehicles.Where((x, i) => x.Kind == kind && unit.Vehicles[i] > 0).Any();
             string id = Cities[city].Id;
-            return (!Has("destroyer") && !Has("convoy_ship") || DESTROYER_CITIES.Contains(id)) && (!Has("aircraft_carrier") || CARRIER_CITIES.Contains(id));
+            return (!Has("destroyer") && !Has("convoy_ship") && !Has("cruiser") || DESTROYER_CITIES.Contains(id)) && (!Has("cruiser") || id != TOO_SMALL_FOR_CRUISER)
+                && (!Has("aircraft_carrier") && !Has("battleship") || CARRIER_CITIES.Contains(id));
         }
 
         private static string GetBiomeKey(BoardPoint position)
