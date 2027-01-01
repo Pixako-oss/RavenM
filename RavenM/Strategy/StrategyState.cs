@@ -1420,13 +1420,30 @@ namespace RavenM.Strategy
             ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : (allowShips || !DesignOf(x).IsNaval) && (city == -1 || HasRoomFor(city, x)));
             battle.HasShips = battle.Units.Any(x => x.Any(id => DesignOf(GetUnit(id)).IsNaval));
 
-            battle.MapKey = city != -1 ? Cities[city].Id : isSea ? "sea_islands" : (battle.HasShips ? "coast_" : "field_") + GetBiomeKey(position);
+            battle.MapKey = city != -1 ? Cities[city].Id : isSea ? GetSeaMap(battle) : (battle.HasShips ? "coast_" : "field_") + GetBiomeKey(position);
             var nearest = Cities.OrderBy(x => x.Position.DistanceTo(position)).First();
             battle.Place = city != -1 ? Cities[city].Name : isSea ? $"the sea near {nearest.Name}" : battle.HasShips ? $"the coast near {nearest.Name}" : $"the land near {nearest.Name}";
             Battle = battle;
             foreach (var unit in battle.Units.SelectMany(x => x).Select(GetUnit))
                 CancelRepair(unit);
             AddLog($"{TeamName(attacker)} attacks at {battle.Place}");
+        }
+
+        /// <summary>More large ships than this would be in each other's way on the smaller map.</summary>
+        private const int MAX_SHIPS_OF_TEAM = 3, MAX_SHIPS = 5;
+        private static readonly string[] BOATS = { "Rhib", "AttackBoat", "landing_craft" };
+
+        /// <summary>
+        /// The open sea, or the larger one for large fleets. Boats don't count, as they have room everywhere.
+        /// </summary>
+        private string GetSeaMap(StrategyBattle battle)
+        {
+            var ships = battle.Units.Select(units => units.Select(GetUnit).Sum(unit =>
+            {
+                var design = DesignOf(unit);
+                return design.IsNaval ? GetReadyVehicles(unit).Where((count, i) => !BOATS.Contains(design.Vehicles[i].Kind)).Sum() : 0;
+            })).ToList();
+            return ships.Any(x => x > MAX_SHIPS_OF_TEAM) || ships.Sum() > MAX_SHIPS ? "sea_ocean" : "sea_islands";
         }
 
         /// <summary>

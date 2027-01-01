@@ -22,6 +22,10 @@ namespace RavenM.Cities
 
         /// <summary>The id of the map where only ships fight</summary>
         public const string OPEN_SEA = "sea_islands";
+        /// <summary>The same for large fleets, see `StrategyState.GetSeaMap`</summary>
+        public const string OPEN_OCEAN = "sea_ocean";
+
+        public static bool IsOpenSea(string id) => id == OPEN_SEA || id == OPEN_OCEAN;
 
         private class City
         {
@@ -94,6 +98,7 @@ namespace RavenM.Cities
             Add("auckland", "Auckland", Auckland.Build, true, true),
             // For the battles of the strategy mode that aren't in a city
             Add(OPEN_SEA, "Open Sea", SeaIslands.Build, true, true, MapMetaData.MapBiome.Jungle),
+            Add(OPEN_OCEAN, "Open Ocean", SeaOcean.Build, true, true, MapMetaData.MapBiome.Jungle),
             Add("field_jungle", "Jungle", FieldJungle.Build, false, true, MapMetaData.MapBiome.Jungle),
             Add("field_desert", "Desert", FieldDesert.Build, false, true, MapMetaData.MapBiome.Desert),
             Add("field_temperate", "Countryside", FieldTemperate.Build, false, true),
@@ -198,6 +203,18 @@ namespace RavenM.Cities
             {
                 Plugin.logger.LogError($"Couldn't add the city maps: {exception}");
             }
+        }
+    }
+
+    /// <summary>
+    /// On the largest maps, the water has to be larger than that of the game.
+    /// </summary>
+    [HarmonyPatch(typeof(PathfindingManager), "SetupScanHelpers")]
+    public class CoverWaterPatch
+    {
+        static void Postfix(List<GameObject> ___instantiatedRecastWaterMeshes)
+        {
+            CitySceneConstructor.CoverWater(___instantiatedRecastWaterMeshes);
         }
     }
 

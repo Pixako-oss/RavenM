@@ -94,7 +94,7 @@ namespace RavenM.Strategy
         {
             this.soldierCounts = soldierCounts;
             attacker = state.Battle.Attacker;
-            if (state.Battle.MapKey == Cities.CityMaps.OPEN_SEA)
+            if (Cities.CityMaps.IsOpenSea(state.Battle.MapKey))
                 sea = new SeaBattle();
             for (int team = 0; team < 2; team++)
             {

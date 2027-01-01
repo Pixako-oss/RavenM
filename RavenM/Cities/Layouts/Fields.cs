@@ -384,13 +384,23 @@ namespace RavenM.Cities.Layouts
         /// <summary>
         /// A battle between two fleets in the open sea. Both start on a large ship, and everything else is reached by boat or helicopter.
         /// </summary>
-        public static CityMap OpenSea(string id, string name, int seed)
+        /// <param name="isLarge">For large battles: as large as the ground can be in the game, and each side has three ships at anchor</param>
+        public static CityMap OpenSea(string id, string name, int seed, bool isLarge = false)
         {
-            // The largest size of the game's own maps
-            var b = new CityBuilder(id, name, seed, 2048, 1025);
+            // The small one has the largest size of the game's own maps.
+            var b = new CityBuilder(id, name, seed, isLarge ? 4096 : 2048, isLarge ? 2049 : 1025);
             var nature = new Nature(b, FieldKind.Jungle);
-            const float FLEET = 820f, DEEP = -13.5f;
+            const float DEEP = -13.5f, SUPPLIES = 640f;
+            // Not twice as far as on the small one, as it would take too long until the fleets meet.
+            float fleet = isLarge ? 1300f : 820f;
             V3 lightAt = new V3(260f, 0f, 620f), wreckAt = new V3(-260f, 0f, -620f), north = new V3(-330f, 0f, 360f), south = new V3(330f, 0f, -360f);
+            if (isLarge)
+            {
+                lightAt = new V3(420f, 0f, 1180f);
+                wreckAt = new V3(-420f, 0f, -1180f);
+                north = new V3(-430f, 0f, 560f);
+                south = new V3(430f, 0f, -560f);
+            }
             // X, Z and radius of the islands. The last two numbers are the height and how long they are.
             // Only the first two are fought over, and the others are far away from every route.
             var isles = new[]
@@ -398,6 +408,15 @@ namespace RavenM.Cities.Layouts
                 new[] { lightAt.X - 8f, lightAt.Z + 9f, 60f, 15f, 1.5f }, new[] { wreckAt.X, wreckAt.Z, 54f, 4f, 1.6f },
                 new[] { -610f, 850f, 74f, 46f, 1.4f }, new[] { 640f, -860f, 78f, 50f, 1.3f }, new[] { 860f, 800f, 58f, 38f, 1.1f }, new[] { -850f, -800f, 60f, 40f, 1.2f },
             };
+            if (isLarge)
+            {
+                isles = new[]
+                {
+                    new[] { lightAt.X - 8f, lightAt.Z + 9f, 60f, 15f, 1.5f }, new[] { wreckAt.X, wreckAt.Z, 54f, 4f, 1.6f },
+                    new[] { -1380f, 1690f, 130f, 88f, 1.4f }, new[] { 1420f, -1700f, 140f, 94f, 1.3f }, new[] { 1720f, 1560f, 104f, 66f, 1.1f }, new[] { -1710f, -1580f, 110f, 72f, 1.2f },
+                    new[] { -250f, 1800f, 84f, 52f, 1.5f }, new[] { 290f, -1810f, 78f, 48f, 1.6f },
+                };
+            }
             float Land(float x, float z, out float high)
             {
                 float most = -1000f;
@@ -434,23 +453,36 @@ namespace RavenM.Cities.Layouts
             b.NoDistantHouses = (x, z) => true;
             b.Wild = (x, z) => true;
 
-            int west = b.Point("West Fleet", -FLEET, 0f, 0, 2f, 34f, 120f);
-            int east = b.Point("East Fleet", FLEET, 0f, 1, 2f, 34f, 120f);
+            int west = b.Point("West Fleet", -fleet, 0f, 0, 2f, 34f, 120f);
+            int east = b.Point("East Fleet", fleet, 0f, 1, 2f, 34f, 120f);
             int rig = b.Point("Oil Rig", 0f, 0f, -1, 2f, 52f, 74f);
             int northFort = b.Point("North Fort", north.X, north.Z, -1, 2f, 42f, 62f);
             int southFort = b.Point("South Fort", south.X, south.Z, -1, 2f, 42f, 62f);
             int light = b.Point("Lighthouse Rock", lightAt.X, lightAt.Z, -1, 9f, 44f, 72f);
             int wreck = b.Point("Shipwreck", wreckAt.X, wreckAt.Z, -1, 9f, 44f, 72f);
             b.LinkByWater(west, northFort, west, rig, west, wreck, northFort, rig, northFort, light, rig, light, rig, wreck, rig, southFort, wreck, southFort, east, southFort, east, rig, east, light);
-            foreach (float side in new[] { -FLEET, FLEET })
-                b.Map.Areas.Add(new CityBox { Center = new V3(side, 0f, 0f), Size = new V3(120f, 0f, 260f) });
+            foreach (float side in new[] { -fleet, fleet })
+            {
+                foreach (float z in isLarge ? new[] { 0f, SUPPLIES, -SUPPLIES } : new[] { 0f })
+                    b.Map.Areas.Add(new CityBox { Center = new V3(side, 0f, z), Size = new V3(120f, 0f, 260f) });
+            }
             foreach (var spot in new[] { new V3(0f, 0f, 0f), north, south })
                 b.Map.Areas.Add(new CityBox { Center = spot, Size = new V3(170f, 0f, 170f) });
             foreach (var spot in new[] { lightAt, wreckAt })
                 b.Map.Areas.Add(new CityBox { Center = spot, Size = new V3(250f, 0f, 190f) });
 
-            Flagship(b, west, -FLEET, 0f, 1f);
-            Flagship(b, east, FLEET, 0f, -1f);
+            Flagship(b, west, -fleet, 0f, 1f);
+            Flagship(b, east, fleet, 0f, -1f);
+            if (isLarge)
+            {
+                int westNorth = b.Point("West Supply Ship", -fleet, SUPPLIES, 0, 2f, 34f, 120f), westSouth = b.Point("West Tender", -fleet, -SUPPLIES, 0, 2f, 34f, 120f);
+                int eastNorth = b.Point("East Tender", fleet, SUPPLIES, 1, 2f, 34f, 120f), eastSouth = b.Point("East Supply Ship", fleet, -SUPPLIES, 1, 2f, 34f, 120f);
+                b.LinkByWater(west, westNorth, west, westSouth, east, eastNorth, east, eastSouth, westNorth, northFort, westNorth, light, westSouth, wreck, westSouth, southFort, eastNorth, light, eastNorth, northFort, eastSouth, southFort, eastSouth, wreck);
+                SupplyShip(b, westNorth, -fleet, SUPPLIES, 1f, 0x35506B, CityVehicleType.AircraftCarrier);
+                SupplyShip(b, westSouth, -fleet, -SUPPLIES, 1f, 0x4E5F4A, CityVehicleType.Destroyer);
+                SupplyShip(b, eastNorth, fleet, SUPPLIES, -1f, 0x6B3A35, CityVehicleType.Destroyer);
+                SupplyShip(b, eastSouth, fleet, -SUPPLIES, -1f, 0x5A4A3A, CityVehicleType.AircraftCarrier);
+            }
             OilRig(b, rig, 0f, 0f);
             SeaFort(b, northFort, north.X, north.Z, 0f);
             SeaFort(b, southFort, south.X, south.Z, 180f);
@@ -477,11 +509,11 @@ namespace RavenM.Cities.Layouts
                 b.Scatter(count / 2, x0, z0, reach, 4f, (x, z) => b.Boulder(x, z, b.Random.Range(0.9f, 2.6f), nature.Rock), IsLand);
             }
 
-            b.Map.Radius = 980f;
+            b.Map.Radius = isLarge ? 1960f : 980f;
             b.Map.BoatRadius = 5f;
-            b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = 0.0006f };
-            b.Map.Eye = new V3(-84f, 40f, -76f);
-            b.Map.Target = new V3(0f, 10f, 0f);
+            b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = isLarge ? 0.0004f : 0.0006f };
+            b.Map.Eye = isLarge ? new V3(-1165f, 52f, 455f) : new V3(-84f, 40f, -76f);
+            b.Map.Target = isLarge ? new V3(-1282f, 6f, 650f) : new V3(0f, 10f, 0f);
             return b.Finish();
         }
 
@@ -555,7 +587,7 @@ namespace RavenM.Cities.Layouts
                 // Positive X looks at the enemy, and the bow is at negative Z.
                 b.Box(0f, -7f, 6f, 26f, 8f, LONG * 2f - 24f, red);
                 b.Box(0f, 1f, 4f, 28f, TOP - 1.6f, LONG * 2f - 20f, hull);
-                b.Taper(0f, -7f, -LONG + 7f, 8f, 3f, TOP + 6.4f, 28f, 16f, hull, -1, 0f, true, 0f, -4f);
+                b.Taper(0f, -7f, -LONG + 10f, 10f, 8f, TOP + 6.4f, 28f, 18f, hull, -1, 0f, true, 0f, -5f);
                 b.Box(0f, TOP - 0.6f, 0f, HALF * 2f, 0.6f, LONG * 2f, dark, deck);
                 // Lines on the deck
                 for (float along = -LONG + 6f; along < LONG - 6f; along += 9f)
@@ -624,6 +656,97 @@ namespace RavenM.Cities.Layouts
                 b.VehicleOn(CityVehicleType.AircraftCarrier, 46.8f, 0f, 93f, 0f);
                 b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, 51f, 0f);
                 b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, -51f, 180f);
+            });
+        }
+
+        /// <summary>
+        /// A freighter at anchor that is the base of a part of a large fleet, with containers and cranes on its deck and room for large ships on both sides.
+        /// </summary>
+        /// <param name="largest">What lies on the side of the enemy. There is room for the largest ship.</param>
+        private static void SupplyShip(CityBuilder b, int point, float x, float z, float way, int color, CityVehicleType largest)
+        {
+            const float TOP = 8f, HALF = 13f, LONG = 74f;
+            int hull = b.Paint(color), red = b.Paint(0x8C3A30), dark = b.Paint(0x4A5257), white = b.Paint(0xE4E4DC), yellow = b.Paint(0xD9A62E), glass = b.Paint(0x26323A), deck = b.Material(CityTexture.Asphalt, 0x6E5A50, 0x5E4C44, 6f);
+            b.At(x, 0f, z, way > 0f ? 0f : 180f, () =>
+            {
+                // Positive X looks at the enemy, and the bow is at negative Z.
+                b.Box(0f, -7f, 6f, 23f, 8f, LONG * 2f - 24f, red);
+                b.Box(0f, 1f, 4f, 25f, TOP - 1.6f, LONG * 2f - 20f, hull);
+                b.Taper(0f, -7f, -LONG + 10f, 9f, 8f, TOP + 6.4f, 25f, 18f, hull, -1, 0f, true, 0f, -5f);
+                b.Box(0f, TOP - 0.6f, 0f, HALF * 2f, 0.6f, LONG * 2f, dark, deck);
+                foreach (float side in new[] { -HALF + 0.5f, HALF - 0.5f })
+                    b.Box(side, TOP, 0f, 0.25f, 0.03f, LONG * 2f - 2f, yellow, -1, 0f, false);
+
+                // The bridge at the stern, with a wing to each side
+                b.Box(0f, TOP, 58f, 16f, 9f, 12f, white, dark);
+                b.Box(0f, TOP + 9f, 57f, 22f, 0.4f, 9f, dark);
+                b.Box(0f, TOP + 9.4f, 57f, 14f, 3.2f, 8f, white, dark);
+                b.Box(0f, TOP + 10.6f, 57f, 14.15f, 1.2f, 8.15f, glass, -1, 0f, false);
+                for (int floor = 0; floor < 3; floor++)
+                {
+                    for (float at = -6f; at <= 6f; at += 3f)
+                        b.Box(at, TOP + 1.2f + floor * 2.8f, 51.95f, 1.2f, 1f, 0.1f, glass, -1, 0f, false);
+                }
+                b.Box(0f, TOP + 12.6f, 57f, 15f, 0.35f, 9f, dark);
+                b.Round(0f, TOP + 9f, 66f, 14, hull, true, 2.2f, 0f, 2f, 7f);
+                b.Box(0f, TOP, 66f, 6f, 9f, 5f, white);
+                b.Cylinder(0f, TOP + 12.9f, 56f, 0.2f, 7f, dark, 6, false);
+                b.Box(0f, TOP + 17f, 56f, 4f, 0.4f, 0.3f, white, -1, 25f, false);
+
+                // Cranes in the middle line
+                foreach (float at in new[] { -38f, 2f })
+                {
+                    b.Cylinder(0f, TOP, at, 1.3f, 15f, yellow, 10);
+                    b.Box(0f, TOP + 15f, at, 3.4f, 2.6f, 4f, yellow);
+                    b.Beam(new V3(0f, TOP + 16.6f, at - 1f), new V3(5f, TOP + 20f, at - 22f), 0.9f, 1.1f, yellow, false);
+                    b.Beam(new V3(4.9f, TOP + 20f, at - 21.5f), new V3(4.9f, TOP + 8f, at - 21.5f), 0.12f, 0.12f, dark, false);
+                    b.Box(4.9f, TOP + 7.4f, at - 21.5f, 0.7f, 0.8f, 0.7f, dark, -1, 0f, false);
+                }
+                // Containers, with lanes along both sides and between the stacks
+                foreach (float at in new[] { -54f, -27f, -13f, 15f, 41f })
+                {
+                    for (int row = -1; row <= 1; row++)
+                    {
+                        // One row is missing here and there, so that there is a way through.
+                        int high = b.Random.Chance(0.12f) ? 0 : b.Random.Chance(0.6f) ? 2 : 1;
+                        for (int level = 0; level < high; level++)
+                            b.Box(row * 3.1f, TOP + level * 2.55f, at, 2.44f, 2.55f, 9f, b.Corrugated(b.Random.Pick(0xA33D2E, 0x2F5E86, 0x3E7350, 0xC08A3A, 0x8E8E88)));
+                    }
+                }
+                foreach (var spot in new[] { new V3(8f, 0f, -45f), new V3(-8f, 0f, -18f), new V3(8f, 0f, 27f), new V3(-8f, 0f, 30f), new V3(8.5f, 0f, 4f) })
+                    b.Box(spot.X, TOP, spot.Z, 1.5f, 1.3f, 1.5f, b.Planks(0x8A7048));
+                // Where a helicopter lands, in front of everything
+                for (int i = 0; i < 16; i++)
+                    b.Box(CityMath.Sin(i * 22.5f) * 6f, TOP, -66f + CityMath.Cos(i * 22.5f) * 6f, 2.5f, 0.04f, 0.35f, white, -1, i * 22.5f, false);
+
+                foreach (float side in new[] { -1f, 1f })
+                    Gangway(b, side * HALF, side, TOP, 24f, 22f, side > 0f ? 96f : 56f, 46f);
+                b.Beam(new V3(3f, 5f, -LONG - 1f), new V3(5f, -13f, -LONG - 14f), 0.25f, 0.25f, dark, false);
+
+                for (float along = -58f; along <= 48f; along += 6f)
+                {
+                    foreach (float side in new[] { -10.5f, -7f, 7f, 10.5f })
+                    {
+                        if (b.IsOpen(side, TOP, along))
+                            b.SpawnOn(point, side, TOP, along);
+                    }
+                }
+                b.PointOn(point, 6.5f, TOP, -5f);
+                b.VehicleOn(CityVehicleType.TransportHelicopter, 0f, TOP, -66f, 90f);
+                b.TurretOn(CityTurretType.AntiAir, 10f, TOP, -48f, 90f);
+                b.TurretOn(CityTurretType.AntiAir, -10f, TOP, 44f, 270f);
+                b.TurretOn(CityTurretType.AntiTank, 11f, TOP, 12f, 90f);
+                b.TurretOn(CityTurretType.MachineGun, 11f, TOP, -22f, 90f);
+                b.TurretOn(CityTurretType.MachineGun, -11f, TOP, -30f, 270f);
+                b.VehicleOn(CityVehicleType.Dinghy, 22.5f, 0.4f, -12f, 180f);
+                b.VehicleOn(CityVehicleType.Dinghy, 22.5f, 0.4f, -22f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 24f, 0.4f, -34f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 24f, 0.4f, -47f, 180f);
+                b.VehicleOn(CityVehicleType.LandingCraft, 24.6f, 0f, -65f, 180f);
+                // Each of the large ones has a free way ahead.
+                b.VehicleOn(largest, 44.8f, 0f, 93f, 0f);
+                b.VehicleOn(CityVehicleType.Destroyer, -28f, 0f, 51f, 0f);
+                b.VehicleOn(CityVehicleType.Destroyer, -28f, 0f, -51f, 180f);
             });
         }
 
@@ -1075,6 +1198,11 @@ namespace RavenM.Cities.Layouts
     public static class SeaIslands
     {
         public static CityMap Build() => Battlefield.OpenSea("sea_islands", "Open Sea", 1805);
+    }
+
+    public static class SeaOcean
+    {
+        public static CityMap Build() => Battlefield.OpenSea("sea_ocean", "Open Ocean", 2411, true);
     }
 
     public static class FieldJungle
