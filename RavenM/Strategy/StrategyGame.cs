@@ -206,6 +206,7 @@ namespace RavenM.Strategy
         public static JSONNode Conquer(IEnumerable<int> units) => Order("conquer", units);
         public static JSONNode Stop(IEnumerable<int> units) => Order("stop", units);
         public static JSONNode Repair(IEnumerable<int> units) => Order("repair", units);
+        public static JSONNode Disband(IEnumerable<int> units) => Order("disband", units);
         /// <param name="isAllowed">May these planes join battles on their own?</param>
         public static JSONNode SetAirSupport(IEnumerable<int> units, bool isAllowed)
         {

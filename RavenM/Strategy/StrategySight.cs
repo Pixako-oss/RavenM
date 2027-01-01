@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using RavenM.Conquest;
 
@@ -35,10 +36,30 @@ namespace RavenM.Strategy
         public bool CanSee(int team, BoardPoint point)
         {
             return !HasFog || SeesFromLand(team, Grid.CellAt(point)) || Cities.Any(x => x.Owner == team && x.Position.DistanceTo(point) < GetSight(x))
-                || Units.Any(x => x.Team == team && x.Position.DistanceTo(point) < GetSight(x));
+                // Most of them are far away, and there can be hundreds.
+                || Units.Any(x => x.Team == team && Math.Abs(x.Position.Y - point.Y) < AIR_SIGHT && x.Position.DistanceTo(point) < GetSight(x));
         }
 
-        public bool CanSee(int team, StrategyUnit unit) => unit.Team == team || CanSee(team, unit.Position);
+        // What each team sees of the other at a time, as the map and the computer ask for it again and again.
+        private readonly Dictionary<StrategyUnit, bool>[] sight = { new Dictionary<StrategyUnit, bool>(), new Dictionary<StrategyUnit, bool>() };
+        private float sightTime = -1f;
+        private int sightCount;
+
+        public bool CanSee(int team, StrategyUnit unit)
+        {
+            if (unit.Team == team || !HasFog)
+                return true;
+            if (sightTime != Time || sightCount != Units.Count)
+            {
+                sightTime = Time;
+                sightCount = Units.Count;
+                sight[0].Clear();
+                sight[1].Clear();
+            }
+            if (!sight[team].TryGetValue(unit, out bool isSeen))
+                sight[team][unit] = isSeen = CanSee(team, unit.Position);
+            return isSeen;
+        }
 
         /// <summary>
         /// The local time from 0 to 24. The night moves over the Earth from the east to the west.

@@ -18,6 +18,8 @@ namespace RavenM.Strategy
         private const float CONQUEST_DANGER = 0.014f;
         private const float CONQUEST_CITY_DISTANCE = 0.05f;
         private const int MAX_CONQUEST_WAYS = 4;
+        private const int MAX_CONQUEST_SEARCHES = 2;
+        private const float CONQUEST_RETRY = 0.2f;
 
         private float nextConquestUpdate;
         private readonly Dictionary<int, float> nextSearch = new Dictionary<int, float>();
@@ -44,9 +46,13 @@ namespace RavenM.Strategy
             nextConquestUpdate = CONQUEST_INTERVAL;
             // Not there yet if the board was just loaded.
             FindCityLand();
-            foreach (var unit in Units.Where(x => x.IsConquering && IsOnGround(x) && x.Repair <= 0f))
+            var known = Enumerable.Range(0, 2).Select(team => Units.Where(x => x.Team != team && IsOnGround(x) && CanSee(team, x)).Select(x => x.Position).ToList()).ToArray();
+            int searches = 0;
+            // Those who have waited the longest come first, if there are too many at once.
+            foreach (var unit in Units.Where(x => x.IsConquering && IsOnGround(x) && x.Repair <= 0f)
+                .OrderBy(x => nextSearch.TryGetValue(x.Id, out float last) ? last : 0f).ThenBy(x => x.Id).ToList())
             {
-                var enemies = Units.Where(x => x.Team != unit.Team && IsOnGround(x) && CanSee(unit.Team, x)).Select(x => x.Position).ToList();
+                var enemies = known[unit.Team];
                 if (unit.IsMoving)
                 {
                     bool isSafe = enemies.All(x => !IsNear(x, unit.Position, unit.Path));
@@ -56,8 +62,13 @@ namespace RavenM.Strategy
                 else if (nextSearch.TryGetValue(unit.Id, out float next) && Time < next)
                     continue;
 
+                if (++searches > MAX_CONQUEST_SEARCHES)
+                {
+                    nextConquestUpdate = CONQUEST_RETRY;
+                    break;
+                }
                 var way = FindConquest(unit, enemies);
-                nextSearch[unit.Id] = way != null ? 0f : Time + CONQUEST_WAIT;
+                nextSearch[unit.Id] = way != null ? Time : Time + CONQUEST_WAIT;
                 if (way == null && !unit.IsMoving)
                     continue;
                 unit.Path = way ?? new List<BoardPoint>();
@@ -100,9 +111,9 @@ namespace RavenM.Strategy
                 if (IsWorthTaking(cell, unit.Team))
                 {
                     var place = cityLand[cell] == -1 ? Grid.CenterOf(cell) : Cities[cityLand[cell]].Position;
-                    if (enemies.All(x => x.DistanceTo(place) > CONQUEST_DANGER))
+                    if (!IsAnyWithin(enemies, place, CONQUEST_DANGER))
                     {
-                        if (taken.Any(x => x.DistanceTo(place) < CONQUEST_SPACING))
+                        if (IsAnyWithin(taken, place, CONQUEST_SPACING))
                             shared ??= place;
                         else
                         {
@@ -127,6 +138,17 @@ namespace RavenM.Strategy
             // Nothing else is left, so help the others.
             var last = shared != null ? FindWay(unit, unit.Position, shared.Value) : null;
             return last != null && enemies.All(x => !IsNear(x, unit.Position, last)) ? last : null;
+        }
+
+        private static bool IsAnyWithin(List<BoardPoint> points, BoardPoint place, float distance)
+        {
+            foreach (var point in points)
+            {
+                // Most of them are far away.
+                if (Math.Abs(point.Y - place.Y) <= distance && point.DistanceTo(place) <= distance)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

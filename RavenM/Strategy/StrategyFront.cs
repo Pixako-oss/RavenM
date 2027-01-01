@@ -18,7 +18,13 @@ namespace RavenM.Strategy
         private const float FRONT_TOLERANCE = 0.005f;
         private const float WRONG_GROUND = 10f;
 
+        private const int MAX_FRONT_WAYS = 8;
+        private const float FRONT_RETRY = 0.2f;
+
         private float nextFrontUpdate;
+        // The result of `FindFronts` for a team and a part of the land, at one time.
+        private readonly Dictionary<int, List<List<int>>> knownFronts = new Dictionary<int, List<List<int>>>();
+        private float frontsTime = -1f;
 
         #region Line
 
@@ -64,7 +70,14 @@ namespace RavenM.Strategy
                 return distance * distance + (Grid.IsSea(place) && !Grid.IsLand(place) == !DesignOf(unit).IsNaval ? WRONG_GROUND : 0f);
             }
 
-            var order = Enumerable.Range(0, units.Count).ToArray();
+            int count = units.Count;
+            var costs = new float[count, count];
+            for (int a = 0; a < count; a++)
+            {
+                for (int b = 0; b < count; b++)
+                    costs[a, b] = Cost(units[a], places[b]);
+            }
+            var order = Enumerable.Range(0, count).ToArray();
             bool isBetter = true;
             for (int round = 0; round < 50 && isBetter; round++)
             {
@@ -73,8 +86,8 @@ namespace RavenM.Strategy
                 {
                     for (int b = a + 1; b < order.Length; b++)
                     {
-                        float now = Cost(units[a], places[order[a]]) + Cost(units[b], places[order[b]]);
-                        if (Cost(units[a], places[order[b]]) + Cost(units[b], places[order[a]]) >= now - 1e-7f)
+                        float now = costs[a, order[a]] + costs[b, order[b]];
+                        if (costs[a, order[b]] + costs[b, order[a]] >= now - 1e-7f)
                             continue;
                         int other = order[a];
                         order[a] = order[b];
@@ -145,12 +158,13 @@ namespace RavenM.Strategy
             if (nextFrontUpdate > 0f)
                 return;
             nextFrontUpdate = FRONT_INTERVAL;
+            int ways = 0;
             foreach (var army in Units.Where(x => x.HoldsFront && IsOnGround(x) && x.Repair <= 0f).GroupBy(x => x.Team * 100000 + Grid.GetPart(x.Position, false)).ToList())
             {
                 var first = army.First();
                 var fronts = FindFronts(first.Team, Grid.GetPart(first.Position, false));
                 // Each of them goes to the closest one.
-                foreach (var units in army.GroupBy(x => Enumerable.Range(0, fronts.Count).OrderBy(i => fronts[i].Min(c => Grid.CenterOf(c).DistanceTo(x.Position))).Cast<int?>().FirstOrDefault()))
+                foreach (var units in army.GroupBy(x => fronts.Count == 1 ? 0 : Enumerable.Range(0, fronts.Count).OrderBy(i => fronts[i].Min(c => Grid.CenterOf(c).DistanceTo(x.Position))).Cast<int?>().FirstOrDefault()))
                 {
                     if (units.Key == null)
                         continue;
@@ -160,6 +174,12 @@ namespace RavenM.Strategy
                         var end = unit.IsMoving ? unit.Path[unit.Path.Count - 1] : unit.Position;
                         if (end.DistanceTo(goal.Value) < FRONT_TOLERANCE)
                             continue;
+                        // Finding the ways takes some time, so the others of a large army go a bit later.
+                        if (++ways > MAX_FRONT_WAYS)
+                        {
+                            nextFrontUpdate = FRONT_RETRY;
+                            return;
+                        }
                         var path = Grid.FindPath(unit.Position, goal.Value, false);
                         if (path == null)
                             continue;
@@ -174,6 +194,20 @@ namespace RavenM.Strategy
         /// The own land a bit behind the land of the enemy, split into what is connected. Tiny ones are left out if there are others.
         /// </summary>
         private List<List<int>> FindFronts(int team, int part)
+        {
+            // An order to many units asks for each of them.
+            if (frontsTime != Time)
+            {
+                knownFronts.Clear();
+                frontsTime = Time;
+            }
+            int key = part * 2 + team;
+            if (!knownFronts.TryGetValue(key, out var fronts))
+                knownFronts[key] = fronts = SearchFronts(team, part);
+            return fronts;
+        }
+
+        private List<List<int>> SearchFronts(int team, int part)
         {
             var depth = new int[Control.Length];
             var queue = new Queue<int>();
@@ -261,11 +295,17 @@ namespace RavenM.Strategy
             bool isLoop = length >= 6 && ways.Count == 2;
 
             var back = new HashSet<int>(isLoop ? ways[1] : new List<int>());
-            float Place(int cell) => back.Contains(cell) ? length * 2f - steps[cell] : steps[cell];
+            var spots = cells.Select(x => back.Contains(x) ? length * 2f - steps[x] : steps[x]).ToArray();
             return Enumerable.Range(0, count).Select(i =>
             {
                 float place = isLoop ? length * 2f * i / count : count == 1 ? length / 2f : length * (i + 0.5f) / count;
-                return Grid.CenterOf(cells.OrderBy(x => Math.Abs(Place(x) - place)).First());
+                int best = 0;
+                for (int j = 1; j < spots.Length; j++)
+                {
+                    if (Math.Abs(spots[j] - place) < Math.Abs(spots[best] - place))
+                        best = j;
+                }
+                return Grid.CenterOf(cells[best]);
             }).ToList();
         }
 

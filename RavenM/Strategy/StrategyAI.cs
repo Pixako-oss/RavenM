@@ -16,11 +16,17 @@ namespace RavenM.Strategy
         private const float SPOT_DISTANCE = 0.08f;
         private const float FIELD_REPAIR_DISTANCE = 0.05f;
 
+        private const int MAX_COMMANDS = 4;
+        // It has enough divisions when it has this many, and some more for each city. Repairs and supplies suffer from more.
+        private const int ENOUGH_UNITS = 12, ENOUGH_UNITS_PER_CITY = 2;
+
         private readonly int team;
         private readonly Random random;
         private readonly Arsenal arsenal = new Arsenal();
         private readonly List<DivisionDesign> designs;
         private float nextMove;
+        // The units that get their next orders
+        private readonly Queue<int> waiting = new Queue<int>();
 
         // What to build next, so that it can save for it.
         private DivisionDesign wanted;
@@ -41,12 +47,21 @@ namespace RavenM.Strategy
                     Pick(state);
                 return;
             }
-            if (!state.IsRunning || state.Time < nextMove)
+            if (!state.IsRunning)
+                return;
+            // A large army would take too long for a single frame.
+            for (int i = 0; i < MAX_COMMANDS && waiting.Count > 0; i++)
+            {
+                var unit = state.GetUnit(waiting.Dequeue());
+                if (unit != null)
+                    Command(state, unit);
+            }
+            if (state.Time < nextMove || waiting.Count > 0)
                 return;
             nextMove = state.Time + INTERVAL;
             Build(state);
-            foreach (var unit in state.Units.Where(x => x.Team == team).ToList())
-                Command(state, unit);
+            foreach (var unit in state.Units.Where(x => x.Team == team))
+                waiting.Enqueue(unit.Id);
         }
 
         private void Pick(StrategyState state)
@@ -65,6 +80,10 @@ namespace RavenM.Strategy
             var mine = state.Units.Where(x => x.Team == team).ToList();
             var cities = Enumerable.Range(0, state.Cities.Count).Where(x => state.Cities[x].Owner == team && state.Cities[x].Unrest <= 0f).ToList();
             if (cities.Count == 0 || state.GetIncome(team) < 30f && mine.Count > 2)
+                return;
+
+            int count = mine.Count + cities.Sum(x => state.Cities[x].Builds.Count);
+            if (count >= ENOUGH_UNITS + ENOUGH_UNITS_PER_CITY * state.Cities.Count(x => x.Owner == team))
                 return;
 
             if (wanted == null)

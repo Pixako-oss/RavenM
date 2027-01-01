@@ -48,7 +48,7 @@ namespace RavenM.UI
         public Action<int, DivisionDesign> Build;
         public Action<List<int>, BoardPoint, int> Move;
         public Action<List<int>, List<BoardPoint>> MoveToLine;
-        public Action<List<int>> Stop, Repair, HoldFront, Conquer, GuardConvoys;
+        public Action<List<int>> Stop, Repair, Disband, HoldFront, Conquer, GuardConvoys;
         public Action<int, string> Rename;
         public Action<List<int>, bool> SetAirSupport, SetAutomatic;
 
@@ -111,6 +111,8 @@ namespace RavenM.UI
         private int selectedCity = -1;
         private bool confirmLeave;
         private bool confirmSurrender;
+        // The divisions that the player was asked about, as nothing brings them back.
+        private readonly HashSet<int> confirmDisband = new HashSet<int>();
         private Vector2 designScroll;
 
         // The division that gets a new name, or -1.
@@ -518,7 +520,7 @@ namespace RavenM.UI
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, area.width - 4f, 3f), Color.black);
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, (area.width - 4f) * health, 3f), health > 0.6f ? MenuGui.GREEN : health > 0.3f ? MenuGui.YELLOW : MenuGui.RED);
 
-            int cargo = stack.Units.Sum(x => state.CargoOf(x).Count() + state.WingsOf(x).Count());
+            int cargo = stack.Units.Where(x => state.DesignOf(x).IsNaval).Sum(x => state.CargoOf(x).Count() + state.WingsOf(x).Count());
             if (stack.Units.Count > 1)
                 Badge(new Rect(area.xMax - 6f, area.y - 12f, 20f, 18f), stack.Units.Count.ToString(), Color.black);
             if (cargo > 0)
@@ -961,6 +963,30 @@ namespace RavenM.UI
             y += 50f;
         }
 
+        /// <returns>why none of them can be deleted, or null if one can</returns>
+        private string DrawDisband(StrategyModel model, List<StrategyUnit> units, float x, ref float y, float width)
+        {
+            var state = model.State;
+            var able = units.Where(u => state.CheckDisband(u) == null).ToList();
+            bool isAsked = able.Count > 0 && confirmDisband.SetEquals(able.Select(u => u.Id));
+            if (!isAsked)
+                confirmDisband.Clear();
+            string what = units.Count == 1 ? string.Empty : able.Count == units.Count || able.Count == 0 ? $" {units.Count} DIVISIONS" : $" {able.Count} OF {units.Count}";
+            string text = able.Count == 0 ? $"DELETE{what}" : $"{(isAsked ? "REALLY DELETE" : "DELETE")}{what} (+${able.Sum(state.GetRefund)})";
+            if (MenuGui.Button(new Rect(x, y, width, 40f), text, 18, model.CanCommand && able.Count > 0, isAsked ? new Color(0.6f, 0.15f, 0.1f) : (Color?)null))
+            {
+                if (isAsked)
+                {
+                    model.Disband(able.Select(u => u.Id).ToList());
+                    confirmDisband.Clear();
+                }
+                else
+                    confirmDisband.UnionWith(able.Select(u => u.Id));
+            }
+            y += 46f;
+            return able.Count == 0 ? "Can't be deleted now. " + state.CheckDisband(units[0]) : null;
+        }
+
         private void DrawUnits(StrategyModel model, float x, ref float y, float width, float bottom)
         {
             var state = model.State;
@@ -1016,18 +1042,26 @@ namespace RavenM.UI
                     y += 52f;
                 }
             }
+            string whyNot = DrawDisband(model, units, x, ref y, width);
             y += 4f;
+            if (whyNot != null)
+                Text(x, ref y, width, whyNot, 17, MenuGui.DIM);
             if (isDrawingLine)
                 Text(x, ref y, width, "Hold the left button and draw a line on the map. The divisions spread out along it.", 17, MenuGui.YELLOW);
             if (price > 0 && units.All(u => u.Repair <= 0f) && units.All(u => state.CheckRepair(u) != null))
                 Text(x, ref y, width, state.CheckRepair(units.First(u => state.GetRepairPrice(u) > 0)), 17, MenuGui.DIM);
 
             // The planes on a carrier are not on the map.
-            var rows = units.SelectMany(u => new[] { u }.Concat(state.WingsOf(u))).Distinct().ToList();
-            foreach (var unit in rows)
+            var rows = units.SelectMany(u => state.DesignOf(u).IsNaval ? new[] { u }.Concat(state.WingsOf(u)) : new[] { u }).Distinct().ToList();
+            for (int i = 0; i < rows.Count; i++)
             {
-                if (y + 62f > bottom)
+                var unit = rows[i];
+                // The last place tells how many don't fit.
+                if (y + (i < rows.Count - 1 ? 88f : 62f) > bottom)
+                {
+                    MenuGui.Label(new Rect(x, y, width, 26f), $"and {rows.Count - i} more", 17, MenuGui.DIM);
                     break;
+                }
                 var row = new Rect(x, y, width, 58f);
                 MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.06f));
                 MenuGui.Fill(new Rect(x + 8f, y + 14f, 44f, 28f), COUNTERS[unit.Team]);
