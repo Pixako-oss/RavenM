@@ -504,6 +504,15 @@ namespace RavenM.Cities.Layouts
             b.JettyOn(x + outwards * 3f, LOW, from - length - pontoon, 0f);
             if (strip > 0f)
                 b.Box(x + outwards * 4.8f, LOW - 0.9f, from - length + 4f + strip / 2f, 2.4f, 0.9f, strip, planks);
+            // Slopes along the outside, so that swimmers can walk out of the water. Boats land closer to the free end.
+            const float DEEP = -2f, SLOPE = 7.5f, WIDTH = 1.6f;
+            float beside = x + outwards * (6f + WIDTH / 2f);
+            for (float along = from - length - pontoon + 10f; along + SLOPE + 1.5f <= from - length + 8f; along += 26f)
+            {
+                b.Box(beside, LOW - 0.3f, along + 0.75f, WIDTH, 0.3f, 1.5f, steel, planks);
+                b.Beam(new V3(beside, LOW, along + 1.45f), new V3(beside, DEEP, along + 1.5f + SLOPE), WIDTH, 0.25f, steel, true, true);
+                b.Box(beside + outwards * (WIDTH / 2f - 0.1f), LOW, along + 0.75f, 0.1f, 0.04f, 1.5f, yellow, -1, 0f, false);
+            }
             // Rail on the outside
             b.Beam(new V3(x + outwards * (WIDE - 0.1f), LOW + 1.1f, from - length), new V3(x + outwards * (WIDE - 0.1f), top + 1.1f, from), 0.08f, 0.08f, yellow, false);
             for (float along = 0f; along <= length; along += length / 5f)

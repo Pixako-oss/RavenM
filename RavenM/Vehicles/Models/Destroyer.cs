@@ -59,6 +59,9 @@ namespace RavenM.Vehicles
             Back(b);
             foreach (float z in new[] { 31f, -28f, -41f })
                 ModelBuilder.Both(s => b.Bollards(s * (Edge(z) - 0.75f), DeckY(z), z));
+            b.Model.BoardingHeight = MAIN;
+            foreach (float z in new[] { -33f, -2f, 17f })
+                ModelBuilder.Both(s => b.HullLadder(Spot, STEPS, 5, s, z, DeckY(z), ModelBuilder.YELLOW));
             return b.Finish();
         }
 
