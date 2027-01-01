@@ -109,6 +109,8 @@ namespace RavenM.UI
 
         private readonly HashSet<int> selected = new HashSet<int>();
         private int selectedCity = -1;
+        // Divisions of the other side that the player looks at. They can't get any orders.
+        private readonly HashSet<int> inspected = new HashSet<int>();
         private bool isHelpOpen;
         // What was selected when the help was opened. Something else closes it.
         private int helpSelection;
@@ -146,6 +148,7 @@ namespace RavenM.UI
         public void Reset()
         {
             selected.Clear();
+            inspected.Clear();
             selectedCity = -1;
             confirmLeave = confirmSurrender = isHelpOpen = false;
             renamed = -1;
@@ -191,6 +194,8 @@ namespace RavenM.UI
             if (selected.Count != 1 || !selected.Contains(renamed))
                 renamed = -1;
             selected.RemoveWhere(x => state?.GetUnit(x) == null || state.GetUnit(x).Team != model.Team);
+            // Only as long as they can be seen.
+            inspected.RemoveWhere(x => selected.Count > 0 || selectedCity != -1 || state?.GetUnit(x) == null || state.GetUnit(x).IsAboard || !model.CanSee(state.GetUnit(x)));
 
             // Leaves some space below for the chat.
             map = new Rect(24f, TOP, MenuGui.Width - SIDEBAR_WIDTH - 48f, MenuGui.Height - TOP - 190f);
@@ -502,7 +507,7 @@ namespace RavenM.UI
             var state = model.State;
             var area = stack.Area;
             int team = stack.Units[0].Team;
-            bool isSelected = stack.Units.Any(x => selected.Contains(x.Id));
+            bool isSelected = stack.Units.Any(x => selected.Contains(x.Id) || inspected.Contains(x.Id));
             bool isRetreating = stack.Units.All(x => x.Retreat > 0f);
 
             // The point where it really is.
@@ -736,7 +741,11 @@ namespace RavenM.UI
                 return;
             }
             selected.Clear();
-            selectedCity = CityAt(model.State, mouse);
+            inspected.Clear();
+            var other = stacks.LastOrDefault(x => x.Area.Contains(mouse));
+            selectedCity = other == null ? CityAt(model.State, mouse) : -1;
+            if (other != null)
+                inspected.UnionWith(other.Units.Select(x => x.Id));
         }
 
         private void CommandAt(StrategyModel model, List<Stack> stacks, Vector2 mouse)
@@ -774,7 +783,7 @@ namespace RavenM.UI
         {
             var state = model.State;
             MenuGui.Label(new Rect(24f, 14f, 500f, 56f), "STRATEGY", 42, MenuGui.TEXT);
-            int selection = selected.Aggregate(selectedCity, (key, id) => key * 31 + id);
+            int selection = selected.Concat(inspected).Aggregate(selectedCity, (key, id) => key * 31 + id);
             isHelpOpen &= selection == helpSelection;
             if (MenuGui.Button(new Rect(map.xMax - 44f, 20f, 44f, 44f), "?", 24, true, isHelpOpen ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null))
             {
@@ -865,6 +874,8 @@ namespace RavenM.UI
                 DrawPick(model, x, ref y, width);
             else if (selected.Count > 0)
                 DrawUnits(model, x, ref y, width, bottom);
+            else if (inspected.Count > 0)
+                DrawInspected(model, x, ref y, width, bottom);
             else if (state.GetCity(selectedCity) != null)
                 DrawSelectedCity(model, x, ref y, width, bottom);
             else
@@ -1106,10 +1117,7 @@ namespace RavenM.UI
             }
             DrawDisband(model, units, x, ref y, width);
             y += 4f;
-            Row(x, ref y, width, "Soldiers", $"{units.Sum(u => u.SoldierCount)}/{units.Sum(u => state.DesignOf(u).SoldierCount)}");
-            int vehicles = units.Sum(u => state.DesignOf(u).VehicleCount);
-            if (vehicles > 0)
-                Row(x, ref y, width, "Vehicles", $"{units.Sum(u => u.VehicleCount)}/{vehicles}");
+            DrawContents(model, units, x, ref y, width);
             Row(x, ref y, width, "Value", $"${units.Sum(state.GetStrength)} / ${units.Sum(u => state.DesignOf(u).Price)}");
             Row(x, ref y, width, "Upkeep", PerMinute(-units.Sum(state.GetUpkeep)));
             if (units.Any(state.IsLand))
@@ -1121,6 +1129,109 @@ namespace RavenM.UI
 
             // The planes on a carrier are not on the map.
             var rows = units.SelectMany(u => state.DesignOf(u).IsNaval ? new[] { u }.Concat(state.WingsOf(u)) : new[] { u }).Distinct().ToList();
+            int clicked = DrawRows(state, rows, x, ref y, width, bottom, true);
+            if (clicked != -1)
+                SelectUnits(new[] { clicked });
+        }
+
+        /// <summary>
+        /// Divisions of someone else. What they are up to is their secret.
+        /// </summary>
+        private void DrawInspected(StrategyModel model, float x, ref float y, float width, float bottom)
+        {
+            var state = model.State;
+            var units = inspected.Select(state.GetUnit).OrderBy(u => u.Id).ToList();
+            Text(x, ref y, width, units.Count == 1 ? state.NameOf(units[0]) : $"{units.Count} divisions", 26, TeamColor(units[0].Team));
+            DrawContents(model, units, x, ref y, width);
+            Row(x, ref y, width, "Value", $"${units.Sum(state.GetStrength)} / ${units.Sum(u => state.DesignOf(u).Price)}");
+            y += 8f;
+            if (units.Count == 1)
+                return;
+            int clicked = DrawRows(state, units, x, ref y, width, bottom, false);
+            if (clicked == -1)
+                return;
+            inspected.Clear();
+            inspected.Add(clicked);
+        }
+
+        private class Part
+        {
+            public string Role;
+            public WeaponKind Weapon;
+            public string Vehicle;
+            public Color Color;
+            public int Left, All;
+        }
+
+        /// <summary>
+        /// What divisions are made of: a picture for each kind of soldier and vehicle, and how many of them are left.
+        /// </summary>
+        private static void DrawContents(StrategyModel model, List<StrategyUnit> units, float x, ref float y, float width)
+        {
+            var soldiers = new List<Part>();
+            var vehicles = new List<Part>();
+            foreach (var unit in units)
+            {
+                var design = model.State.DesignOf(unit);
+                for (int i = 0; i < design.Soldiers.Count; i++)
+                {
+                    var group = design.Soldiers[i];
+                    string role = Icons.GetRole(group, model.Arsenal, out _);
+                    // Soldiers of several divisions are counted by what they do, as their weapons may differ.
+                    var part = units.Count == 1 ? null : soldiers.Find(p => p.Role == role);
+                    if (part == null)
+                    {
+                        part = new Part { Role = role, Color = DesignerView.GROUP_COLORS[soldiers.Count % DesignerView.GROUP_COLORS.Length] };
+                        if (units.Count == 1)
+                            part.Weapon = group.Weapons.Select(model.Arsenal.FindWeapon).FirstOrDefault(w => w != null);
+                        soldiers.Add(part);
+                    }
+                    part.Left += unit.Soldiers[i];
+                    part.All += group.Count;
+                }
+                for (int i = 0; i < design.Vehicles.Count; i++)
+                {
+                    string kind = design.Vehicles[i].Kind;
+                    var part = vehicles.Find(p => p.Vehicle == kind);
+                    if (part == null)
+                        vehicles.Add(part = new Part { Vehicle = kind, Color = new Color(0.85f, 0.87f, 0.9f) });
+                    part.Left += unit.Vehicles[i];
+                    part.All += design.Vehicles[i].Count;
+                }
+            }
+            DrawParts(model, soldiers, x, ref y, width);
+            DrawParts(model, vehicles, x, ref y, width);
+            y += 4f;
+        }
+
+        private static void DrawParts(StrategyModel model, List<Part> parts, float x, ref float y, float width)
+        {
+            const int COLUMNS = 3;
+            const float GAP = 4f, HEIGHT = 40f;
+            float cell = (width - GAP * (COLUMNS - 1)) / COLUMNS;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var part = parts[i];
+                var area = new Rect(x + i % COLUMNS * (cell + GAP), y + i / COLUMNS * (HEIGHT + GAP), cell, HEIGHT);
+                MenuGui.Fill(area, new Color(1f, 1f, 1f, 0.06f));
+                var color = part.Left > 0 ? part.Color : part.Color * new Color(1f, 1f, 1f, 0.3f);
+                if (part.Vehicle != null)
+                    Icons.Draw(new Rect(area.x + 6f, area.y + 6f, 62f, 28f), part.Vehicle, color);
+                else
+                {
+                    Icons.Draw(new Rect(area.x + 6f, area.y + 9f, 22f, 22f), part.Role, color);
+                    if (part.Weapon != null)
+                        DesignerView.DrawWeapon(model, part.Weapon, new Rect(area.x + 32f, area.y + 8f, 40f, 24f));
+                }
+                MenuGui.Label(new Rect(area.x, area.y, area.width - 8f, area.height), $"{part.Left}/{part.All}", 17,
+                    part.Left == 0 ? MenuGui.RED : part.Left < part.All ? MenuGui.YELLOW : MenuGui.TEXT, TextAnchor.MiddleRight);
+            }
+            y += (parts.Count + COLUMNS - 1) / COLUMNS * (HEIGHT + GAP);
+        }
+
+        /// <returns>the id of the one that was clicked, or -1</returns>
+        private int DrawRows(StrategyState state, List<StrategyUnit> rows, float x, ref float y, float width, float bottom, bool hasStatus)
+        {
             for (int i = 0; i < rows.Count; i++)
             {
                 var unit = rows[i];
@@ -1134,15 +1245,14 @@ namespace RavenM.UI
                 MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.06f));
                 MenuGui.Fill(new Rect(x + 8f, y + 14f, 44f, 28f), COUNTERS[unit.Team]);
                 MenuGui.Texture(new Rect(x + 12f, y + 17f, 36f, 22f), symbols.Get(state.DesignOf(unit)), Color.white);
-                MenuGui.Label(new Rect(x + 62f, y + 4f, width - 70f, 26f), Describe(state, unit), 17, MenuGui.TEXT);
-                MenuGui.Label(new Rect(x + 62f, y + 30f, width - 70f, 24f), GetStatus(state, unit), 16, MenuGui.DIM);
+                MenuGui.Label(new Rect(x + 62f, hasStatus ? y + 4f : y, width - 70f, hasStatus ? 26f : 58f), Describe(state, unit), 17, MenuGui.TEXT);
+                if (hasStatus)
+                    MenuGui.Label(new Rect(x + 62f, y + 30f, width - 70f, 24f), GetStatus(state, unit), 16, MenuGui.DIM);
                 if (rows.Count > 1 && MenuGui.Clickable(row))
-                {
-                    SelectUnits(new[] { unit.Id });
-                    return;
-                }
+                    return unit.Id;
                 y += 62f;
             }
+            return -1;
         }
 
         private static string GetStatus(StrategyState state, StrategyUnit unit)
