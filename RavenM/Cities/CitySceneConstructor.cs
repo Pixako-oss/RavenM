@@ -22,6 +22,8 @@ namespace RavenM.Cities
         private static readonly List<SpawnPoint> points = new List<SpawnPoint>();
         private static readonly Dictionary<SpawnPoint, List<VehicleSpawner>> vehicles = new Dictionary<SpawnPoint, List<VehicleSpawner>>();
         private static readonly Dictionary<SpawnPoint, List<TurretSpawner>> turrets = new Dictionary<SpawnPoint, List<TurretSpawner>>();
+        /// <summary>Those that bring a vehicle of the mod</summary>
+        private static readonly Dictionary<VehicleSpawner, string> models = new Dictionary<VehicleSpawner, string>();
 
         private readonly Func<CityMap> build;
         private CityMap map;
@@ -60,6 +62,7 @@ namespace RavenM.Cities
             if (!IsCityLoaded || !points.Contains(point))
                 return false;
 
+            UseModels();
             foreach (var spawner in vehicles[point])
             {
                 spawner.spawnPoint = point;
@@ -75,6 +78,18 @@ namespace RavenM.Cities
             return true;
         }
 
+        /// <summary>
+        /// The vehicles of the mod are made when the battle starts, which may be later than the map. Until then it's one of the game.
+        /// </summary>
+        private static void UseModels()
+        {
+            foreach (var pair in models)
+            {
+                if (pair.Key != null && pair.Key.prefab == null)
+                    pair.Key.prefab = Vehicles.Vehicles.Find(pair.Value)?.Prefab;
+            }
+        }
+
         #endregion
 
         public void StartSceneConstruction()
@@ -84,6 +99,7 @@ namespace RavenM.Cities
             points.Clear();
             vehicles.Clear();
             turrets.Clear();
+            models.Clear();
         }
 
         public IEnumerable<SceneConstructionProgress> ConstructSceneAsync()
@@ -180,6 +196,7 @@ namespace RavenM.Cities
             look.gameObject.SetActive(true);
             root.gameObject.AddComponent<CitySceneView>();
             Sky();
+            UseModels();
             assistant.lateAwake.gameObject.SetActive(true);
             PostProcessingManager.FindAndApplyLevelColorGrading(GameManager.GameParameters().nightMode);
         }
@@ -570,11 +587,14 @@ namespace RavenM.Cities
             {
                 var spawner = Object.Instantiate(assistant.vehicleSpawnerPrefab, parent).GetComponent<VehicleSpawner>();
                 spawner.transform.SetPositionAndRotation(InGame(source.Position), Quaternion.Euler(0f, source.Yaw, 0f));
-                spawner.typeToSpawn = (VehicleSpawner.VehicleSpawnType)source.Type;
+                spawner.typeToSpawn = source.Model == null ? (VehicleSpawner.VehicleSpawnType)source.Type
+                    : CityVehicle.IsShip(source.Type) ? VehicleSpawner.VehicleSpawnType.AttackBoat : VehicleSpawner.VehicleSpawnType.Tank;
+                if (source.Model != null)
+                    models[spawner] = source.Model;
                 spawner.respawnType = VehicleSpawner.RespawnType.AfterDestroyed;
                 spawner.spawnTime = source.RespawnTime;
                 vehicles[Closest(source.Position)].Add(spawner);
-                if (source.Type == CityVehicleType.Dinghy || source.Type == CityVehicleType.AttackBoat)
+                if (CityVehicle.IsBoat(source.Type))
                     RelevantPoint(new V3(source.Position.X, 0f, source.Position.Z), PathfindingRelevantPoint.Type.Water);
             }
 
@@ -596,7 +616,7 @@ namespace RavenM.Cities
             Box(PathfindingBox.Type.Infantry, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.4f, 0.4f, 0.55f, 45f);
             Box(PathfindingBox.Type.Car, middle, new Vector3(WIDTH, HEIGHT, WIDTH), 0.75f, 1.9f, 0.6f, 32f);
             if (map.HasBoats)
-                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(WIDTH, 5f, WIDTH), 1f, 2.5f, 0.01f, 1f);
+                Box(PathfindingBox.Type.Boat, new Vector3(0f, water, 0f), new Vector3(WIDTH, 5f, WIDTH), 1f, map.BoatRadius, 0.01f, 1f);
 
             var manager = PathfindingManager.instance;
             if (manager.waterRecastMeshPrefab == null)

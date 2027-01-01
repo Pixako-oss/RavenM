@@ -359,16 +359,17 @@ namespace RavenM.Cities
 
         public void VehicleAt(CityVehicleType type, float x, float z, float yaw)
         {
-            bool boat = type == CityVehicleType.Dinghy || type == CityVehicleType.AttackBoat;
+            bool boat = CityVehicle.IsBoat(type);
             bool flies = type == CityVehicleType.AttackHelicopter || type == CityVehicleType.TransportHelicopter || type == CityVehicleType.Jet || type == CityVehicleType.Bomber;
             Map.HasBoats |= boat;
             Map.HasAircraft |= flies;
             Map.Vehicles.Add(new CityVehicle
             {
                 Type = type,
-                Position = new V3(x, boat ? 0.4f : Height(x, z) + 1f, z),
+                Position = new V3(x, CityVehicle.IsShip(type) ? 0f : boat ? 0.4f : Height(x, z) + 1f, z),
                 Yaw = yaw,
-                RespawnTime = flies || type == CityVehicleType.Tank ? 50f : 25f,
+                RespawnTime = type == CityVehicleType.AircraftCarrier ? 240f : type == CityVehicleType.Destroyer ? 120f
+                    : flies || type == CityVehicleType.Tank || type == CityVehicleType.MobileArtillery ? 50f : 25f,
             });
             float size = flies ? 16f : 6f;
             Mark(x, z, size, size + 3f, yaw, PROP | RESERVED);
@@ -399,7 +400,7 @@ namespace RavenM.Cities
         {
             V3 spot = World(x, y, z);
             VehicleAt(type, spot.X, spot.Z, turn + yaw);
-            if (type == CityVehicleType.Dinghy || type == CityVehicleType.AttackBoat)
+            if (CityVehicle.IsBoat(type))
                 return;
             CityVehicle vehicle = Map.Vehicles[Map.Vehicles.Count - 1];
             vehicle.Position.Y = spot.Y + 1f;

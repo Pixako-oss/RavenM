@@ -393,7 +393,7 @@ namespace RavenM.Cities.Layouts
             var isles = new[]
             {
                 new[] { 62f, 205f, 46f, 15f, 1.5f }, new[] { -62f, -205f, 38f, 3f, 1.7f },
-                new[] { -168f, 268f, 40f, 34f, 1.2f }, new[] { 176f, -272f, 44f, 38f, 1.3f }, new[] { 214f, 244f, 24f, 22f, 1f }, new[] { -224f, -236f, 26f, 24f, 1.1f },
+                new[] { -140f, 302f, 38f, 34f, 1.2f }, new[] { 142f, -306f, 40f, 38f, 1.2f }, new[] { 214f, 244f, 24f, 22f, 1f }, new[] { -224f, -236f, 26f, 24f, 1.1f },
                 new[] { -126f, 84f, 13f, 17f, 1f }, new[] { -146f, 96f, 8f, 9f, 1f },
                 new[] { 196f, 108f, 15f, 20f, 1.2f }, new[] { 214f, 128f, 9f, 11f, 1f }, new[] { -196f, -108f, 15f, 21f, 1.2f }, new[] { -216f, -126f, 9f, 12f, 1f }, new[] { 126f, -84f, 13f, 17f, 1f }, new[] { 146f, -96f, 8f, 10f, 1f },
                 new[] { -60f, -66f, 9f, 11f, 1f }, new[] { 62f, 70f, 9f, 12f, 1f }, new[] { 10f, 300f, 20f, 20f, 1.4f }, new[] { 0f, -310f, 22f, 24f, 1.5f },
@@ -470,6 +470,7 @@ namespace RavenM.Cities.Layouts
             b.Scatter(500, 0f, 0f, 350f, 4f, (x, z) => b.Boulder(x, z, b.Random.Range(0.9f, 2.6f), nature.Rock), IsLand);
 
             b.Map.Radius = 350f;
+            b.Map.BoatRadius = 5f;
             b.Map.Sky = new CitySky { Sun = 0xFFE9C4, SunPitch = 34f, SunYaw = 215f, Sky = 0x86ADD0, Equator = 0x9AACB4, Ground = 0x56666C, Fog = 0xC2D5E0, FogDensity = 0.0012f };
             b.Map.Eye = new V3(-84f, 40f, -76f);
             b.Map.Target = new V3(0f, 10f, 0f);
@@ -483,7 +484,8 @@ namespace RavenM.Cities.Layouts
         /// </summary>
         /// <param name="x">The edge of the deck</param>
         /// <param name="outwards">1 when the sea is at positive X</param>
-        private static void Gangway(CityBuilder b, float x, float outwards, float top, float from, float length, float pontoon)
+        /// <param name="strip">How far the pontoon goes on next to the ramp, for ships that lie there</param>
+        private static void Gangway(CityBuilder b, float x, float outwards, float top, float from, float length, float pontoon, float strip = 0f)
         {
             const float WIDE = 3.6f, LOW = 0.9f;
             int steel = b.Paint(0x6E757A), planks = b.Planks(0x8C7A62), yellow = b.Paint(0xD9A62E);
@@ -491,6 +493,8 @@ namespace RavenM.Cities.Layouts
             b.Box(middle, top - 0.5f, from + 2.5f, WIDE, 0.5f, 5f, steel);
             b.Beam(new V3(middle, LOW - 0.02f, from - length - 0.2f), new V3(middle, top, from + 0.1f), WIDE, 0.3f, steel, true, true);
             b.Box(x + outwards * 3f, LOW - 0.9f, from - length - pontoon / 2f + 4f, 6f, 0.9f, pontoon + 8f, planks);
+            if (strip > 0f)
+                b.Box(x + outwards * 4.8f, LOW - 0.9f, from - length + 4f + strip / 2f, 2.4f, 0.9f, strip, planks);
             // Rail on the outside
             b.Beam(new V3(x + outwards * (WIDE - 0.1f), LOW + 1.1f, from - length), new V3(x + outwards * (WIDE - 0.1f), top + 1.1f, from), 0.08f, 0.08f, yellow, false);
             for (float along = 0f; along <= length; along += length / 5f)
@@ -570,7 +574,7 @@ namespace RavenM.Cities.Layouts
                 Plane(b, 9.5f, TOP, 36f, 250f);
                 Plane(b, 9f, TOP, -38f, 290f);
                 foreach (float side in new[] { -1f, 1f })
-                    Gangway(b, side * HALF, side, TOP, 24f, 24f, 52f);
+                    Gangway(b, side * HALF, side, TOP, 24f, 24f, side > 0f ? 96f : 56f, 50f);
                 // The chain of the anchor
                 b.Beam(new V3(3f, 7f, -LONG - 1f), new V3(5f, -13f, -LONG - 16f), 0.25f, 0.25f, dark, false);
 
@@ -591,14 +595,17 @@ namespace RavenM.Cities.Layouts
                 b.TurretOn(CityTurretType.AntiTank, 12f, TOP, -10f, 90f);
                 b.TurretOn(CityTurretType.MachineGun, 12.5f, TOP, 14f, 90f);
                 b.TurretOn(CityTurretType.MachineGun, -12.5f, TOP, -40f, 270f);
-                // Boats at the pontoons, with more room for the larger ones
-                foreach (float side in new[] { -1f, 1f })
-                {
-                    b.VehicleOn(CityVehicleType.Dinghy, side * 24.5f, 0.4f, -6f, 180f);
-                    b.VehicleOn(CityVehicleType.Dinghy, side * 24.5f, 0.4f, -18f, 180f);
-                    b.VehicleOn(CityVehicleType.AttackBoat, side * 26f, 0.4f, -32f, 180f);
-                    b.VehicleOn(CityVehicleType.AttackBoat, side * 26f, 0.4f, -47f, 180f);
-                }
+                // Boats at the pontoons
+                b.VehicleOn(CityVehicleType.Dinghy, 24.5f, 0.4f, -12f, 180f);
+                b.VehicleOn(CityVehicleType.Dinghy, 24.5f, 0.4f, -22f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 26f, 0.4f, -34f, 180f);
+                b.VehicleOn(CityVehicleType.AttackBoat, 26f, 0.4f, -47f, 180f);
+                b.VehicleOn(CityVehicleType.LandingCraft, 26.6f, 0f, -65f, 180f);
+                b.VehicleOn(CityVehicleType.LandingCraft, 26.6f, 0f, -87f, 180f);
+                // Each of the large ones has a free way ahead.
+                b.VehicleOn(CityVehicleType.AircraftCarrier, 46.8f, 0f, 93f, 0f);
+                b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, 51f, 0f);
+                b.VehicleOn(CityVehicleType.Destroyer, -30f, 0f, -51f, 180f);
             });
         }
 
@@ -829,6 +836,7 @@ namespace RavenM.Cities.Layouts
             var types = new[] { CityVehicleType.Tank, CityVehicleType.Apc, CityVehicleType.ArmedJeep, CityVehicleType.Jeep, CityVehicleType.Apc, CityVehicleType.Tank, CityVehicleType.Quad, CityVehicleType.ArmedJeep };
             for (int i = 0; i < 8; i++)
                 b.VehicleAt(types[i], x - way * (i < 4 ? back - 16f : back - 2f), z + (i % 4 - 1.5f) * 13f, yaw);
+            b.VehicleAt(CityVehicleType.MobileArtillery, x - way * (back - 8f), z + 34f, yaw);
             b.VehicleAt(CityVehicleType.TransportHelicopter, x, z + reach - 4f, yaw);
             b.VehicleAt(CityVehicleType.AttackHelicopter, x, z - reach + 4f, yaw);
             b.Camp(x + way * 22f, z + 21f, yaw);
@@ -844,18 +852,20 @@ namespace RavenM.Cities.Layouts
         }
 
         /// <summary>
-        /// A pier with six boats. Two of their places have room for larger ships.
+        /// A long pier with boats. At its end, where the water is deep, lie a destroyer and an aircraft carrier.
         /// </summary>
         private static void Harbor(CityBuilder b, float x, float z, float side)
         {
-            const float way = -1f, yaw = 180f;
-            b.Pier(x, z, x, z + way * 48f, 4f);
-            b.VehicleAt(CityVehicleType.Dinghy, x - 9f, z + way * 40f, yaw);
-            b.VehicleAt(CityVehicleType.Dinghy, x + 9f, z + way * 40f, yaw);
-            b.VehicleAt(CityVehicleType.Dinghy, x - 9f, z + way * 54f, yaw);
-            b.VehicleAt(CityVehicleType.Dinghy, x + 9f, z + way * 54f, yaw);
-            b.VehicleAt(CityVehicleType.AttackBoat, x - 34f, z + way * 62f, yaw);
-            b.VehicleAt(CityVehicleType.AttackBoat, x + 34f, z + way * 62f, yaw);
+            const float yaw = 180f;
+            b.Pier(x, z, x, z - 104f, 4f);
+            foreach (float way in new[] { -1f, 1f })
+            {
+                b.VehicleAt(CityVehicleType.Dinghy, x + way * 5.5f, z - 32f, yaw);
+                b.VehicleAt(CityVehicleType.LandingCraft, x + way * 7.5f, z - 50f, yaw);
+                b.VehicleAt(CityVehicleType.AttackBoat, x + way * 7f, z - 70f, yaw);
+            }
+            b.VehicleAt(CityVehicleType.Destroyer, x - side * 11.5f, z - 133f, yaw);
+            b.VehicleAt(CityVehicleType.AircraftCarrier, x + side * 28f, z - 176f, yaw);
         }
 
         private static void Holy(CityBuilder b, Nature nature, float x, float z)
