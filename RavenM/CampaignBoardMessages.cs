@@ -132,12 +132,14 @@ namespace RavenM
         /// Can this player make this move on this board? Whether the move is legal is up to the board.
         /// </summary>
         /// <returns>why not, or null if they can</returns>
-        public string Refuse(CampaignBoardSnapshot current, int hostTeam, ulong sender)
+        public string Refuse(CampaignBoardSnapshot current, int hostTeam, ulong sender, bool isRealTime = false)
         {
             if (current == null || Session != current.Session)
                 return "The board has been closed.";
             if (current.Commander == 0 || sender != current.Commander)
                 return "Someone else is playing the enemy.";
+            if (isRealTime)
+                return null;
             if (current.TurnTeam != 1 - hostTeam)
                 return "It is not your turn.";
             if (Version != current.Version)

@@ -14,6 +14,11 @@ namespace RavenM
         int HostTeam { get; }
 
         /// <summary>
+        /// Can both sides move at any time? The board then changes while a move is on its way.
+        /// </summary>
+        bool IsRealTime { get; }
+
+        /// <summary>
         /// Called regularly while the host is on the board.
         /// </summary>
         void Update();
@@ -104,7 +109,7 @@ namespace RavenM
             nextUpdate = Time.unscaledTime + HOST_INTERVAL;
             try
             {
-                board ??= ConquestGame.Current ?? (ICampaignBoard)CampaignLuaBoard.TryCreate();
+                board ??= BoardGame.Current ?? (ICampaignBoard)CampaignLuaBoard.TryCreate();
                 if (board == null)
                     return;
 
@@ -189,7 +194,7 @@ namespace RavenM
                 {
                     // Judge the move by the board as it is now, which may not have been sent yet.
                     Publish();
-                    error = request.Refuse(published, board.HostTeam, sender);
+                    error = request.Refuse(published, board.HostTeam, sender, board.IsRealTime);
                     if (error == null)
                     {
                         error = board.TryMove(request.Move);

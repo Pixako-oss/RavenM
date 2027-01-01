@@ -28,6 +28,7 @@
     <EmbeddedResource Include="assets\CampaignBoard.lua" />
     <EmbeddedResource Include="assets\earth.jpg" />
     <EmbeddedResource Include="assets\earth.regions" />
+    <EmbeddedResource Include="assets\earth.grid" />
     <EmbeddedResource Include="assets\cities\*.jpg" />
   <EmbeddedResource Include="assets\UIBundle" />
     <EmbeddedResource Include="$(PkgConcentus)\lib\netstandard1.0\Concentus.dll" LogicalName="RavenM.Concentus.dll" Visible="false" />

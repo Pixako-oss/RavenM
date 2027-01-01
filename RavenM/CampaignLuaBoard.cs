@@ -27,6 +27,8 @@ namespace RavenM
         // The player always is the blue team in Conquest.
         public int HostTeam => 0;
 
+        public bool IsRealTime => false;
+
         private CampaignLuaBoard(ScriptedBehaviour source, Table environment)
         {
             this.source = source;

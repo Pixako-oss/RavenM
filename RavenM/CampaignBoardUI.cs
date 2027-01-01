@@ -42,6 +42,7 @@ namespace RavenM
                 var lobby = LobbySystem.instance;
                 return lobby != null && lobby.InLobby && lobby.LobbyDataReady && !lobby.IsLobbyOwner
                     && CampaignBoardSync.Received != null && !Conquest.ConquestState.IsConquest(CampaignBoardSync.Received.Board)
+                    && !Strategy.StrategyState.IsStrategy(CampaignBoardSync.Received.Board)
                     && GameManager.instance != null && GameManager.IsInMainMenu()
                     && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
             }
