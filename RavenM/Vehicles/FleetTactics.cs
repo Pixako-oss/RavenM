@@ -42,6 +42,8 @@ namespace RavenM.Vehicles
         public bool IsLed;
         /// <summary>Where the game itself would steer a ship that is idle: to the right and ahead, from -1 to 1</summary>
         public float GameTurn, GameThrottle;
+        /// <summary>It is on its way to a jetty, so it has to stay away from everything solid. Others with soldiers may go to the beach.</summary>
+        public bool KeepsOff;
         /// <summary>A bot steers it for the game, so it can be told to avoid something</summary>
         public bool HasGameInput;
 

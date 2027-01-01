@@ -283,7 +283,7 @@ namespace RavenM.Vehicles
             float course = ship.Heading + (float)Math.Asin(Clamp(ship.GameTurn, -1f, 1f));
             ship.Turn = ship.GameTurn;
             ship.Throttle = ship.GameThrottle;
-            ship.IsWarned = Avoid(ship, ref course, ship.IsTransport);
+            ship.IsWarned = Avoid(ship, ref course, ship.IsTransport && !ship.KeepsOff);
             Announce(ship, course, ship.Throttle);
         }
 

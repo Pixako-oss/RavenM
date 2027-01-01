@@ -416,9 +416,16 @@ namespace RavenM.Vehicles
         /// </summary>
         public static void Steer(AiActorController bot, ref Vector2 input)
         {
-            if (tactics == null || vessels.Count == 0 || !bot.actor.IsSeated() || !vessels.TryGetValue(bot.actor.seat.vehicle, out var vessel))
+            if (WaterLevel.instance == null || !bot.actor.IsSeated() || !(bot.actor.seat.vehicle is Boat boat))
+                return;
+            vessels.TryGetValue(boat, out var vessel);
+            bool isFree = vessel == null || tactics == null || vessel.Ship.IsIdle || vessel.Captain != bot;
+            if (Ferry.Steer(bot, boat, isFree, ref input, out bool keepsOff))
+                return;
+            if (tactics == null || vessel == null)
                 return;
             var ship = vessel.Ship;
+            ship.KeepsOff = keepsOff;
             ship.GameTurn = input.x;
             ship.GameThrottle = input.y;
             vessel.LastInput = Time.time;
