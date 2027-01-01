@@ -114,6 +114,7 @@ namespace RavenM.UI
             model.SetAutomatic = (units, value) => Send(StrategyGame.SetAutomatic(units, value));
             model.Stop = units => Send(StrategyGame.Stop(units));
             model.Repair = units => Send(StrategyGame.Repair(units));
+            model.Disband = units => Send(StrategyGame.Disband(units));
             model.SetAirSupport = (units, isAllowed) => Send(StrategyGame.SetAirSupport(units, isAllowed));
             model.Surrender = () => Send(StrategyGame.Surrender());
             model.ChangeMap = () => StrategyGame.Current.ChooseMap();
