@@ -39,7 +39,9 @@ namespace RavenM.UI
         public List<DivisionDesign> OwnDesigns = new List<DivisionDesign>();
 
         public Action Hide, Leave, StartGame, ContinueGame, OpenSetup;
-        public Action Fight, AutoResolve, ChangeMap, Surrender;
+        public Action Fight, Spectate, ChangeMap, Surrender;
+        /// <summary>Does this player only watch the next battle?</summary>
+        public bool IsSpectator;
         public Action<int> Pick, CancelBuild;
         public Action<float> SetSpeed;
         public Action<int, DivisionDesign> Build;
@@ -929,20 +931,23 @@ namespace RavenM.UI
             string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers\n"
                 + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(x => state.DesignOf(x).Name).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
             string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}\n\n"
-                + (model.IsHost ? "Everyone in the lobby joins the fight. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
-                    : "The host can start the fight or let chance decide it. You will join it automatically.");
+                + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends choose for themselves. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
+                    : $"The host starts the battle. You will {(model.IsSpectator ? "only watch it" : "fight in it")}, unless you change that here.");
             string title = $"BATTLE: {battle.Place.ToUpperInvariant()}";
 
             if (!model.IsHost)
             {
-                if (MenuGui.Dialog(title, text, "TO THE LOBBY") == 0)
-                    model.Hide();
+                switch (MenuGui.Dialog(title, text, "TO THE LOBBY", model.IsSpectator ? "FIGHT" : "SPECTATE"))
+                {
+                    case 0: model.Hide(); break;
+                    case 1: (model.IsSpectator ? model.Fight : model.Spectate)(); break;
+                }
                 return;
             }
-            switch (MenuGui.Dialog(title, text, "OTHER MAP", "AUTO-RESOLVE", "FIGHT"))
+            switch (MenuGui.Dialog(title, text, "OTHER MAP", "SPECTATE", "FIGHT"))
             {
                 case 0: model.ChangeMap(); break;
-                case 1: model.AutoResolve(); break;
+                case 1: model.Spectate(); break;
                 case 2: model.Fight(); break;
             }
         }

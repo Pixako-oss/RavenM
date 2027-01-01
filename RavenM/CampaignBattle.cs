@@ -6,6 +6,7 @@ using HarmonyLib;
 using Ravenfield.Campaign;
 using Ravenfield.Configuration;
 using RavenM.Conquest;
+using RavenM.Strategy;
 using Steamworks;
 using TMPro;
 using UnityEngine;
@@ -324,7 +325,7 @@ namespace RavenM
                 nightMode = packet.NightMode,
                 configFlags = packet.ConfigFlags,
                 playerHasAllWeapons = packet.PlayerHasAllWeapons,
-                playerTeam = ClientTeam(packet.HostTeam),
+                playerTeam = StrategyGame.IsSpectator ? GameManager.SPECTATOR_TEAM : ClientTeam(packet.HostTeam),
             };
             // The host spawns all bots.
             parameters.configuration.SetInt(ConfigurationData.ID_TEAM_COUNT_BLUE, 0);

@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
+using RavenM.RSPatch.Wrapper;
 using RavenM.Vehicles;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -130,6 +132,8 @@ namespace RavenM.Strategy
                 isWarned[i] = false;
             }
 
+            // The game already sets this for spectators.
+            Field<float>(mode, "allowTicketBleedTime").Value = float.MaxValue;
             var tickets = Field<int[]>(mode, "tickets").Value;
             for (int team = 0; team < 2; team++)
             {
@@ -489,11 +493,52 @@ namespace RavenM.Strategy
     [HarmonyPatch(typeof(BattleMode), nameof(BattleMode.PlayerAcceptedLoadoutFirstTime))]
     public class StrategyBattleNoBleedingPatch
     {
+        // So that nobody waits for a friend who never finishes.
+        private const float MAX_WAIT = 120f;
+        private static BattleMode readyMode;
+
+        /// <summary>
+        /// The soldiers start when the host deploys, who can't do that before everyone is there. A spectator never deploys.
+        /// </summary>
+        static bool Prefix(BattleMode __instance)
+        {
+            if (StrategyGame.Battlefield == null || !GameManager.IsSpectating() || readyMode == __instance || FirstDeployPatch.IsEveryoneReady())
+                return true;
+            __instance.StartCoroutine(Wait(__instance));
+            return false;
+        }
+
+        private static IEnumerator Wait(BattleMode mode)
+        {
+            for (float time = 0f; time < MAX_WAIT && !FirstDeployPatch.IsEveryoneReady(); time += 0.5f)
+                yield return new WaitForSeconds(0.5f);
+            readyMode = mode;
+            // Usually sent when the host deploys.
+            WLobby.SendNetworkGameObjectsHashesPacket();
+            mode.PlayerAcceptedLoadoutFirstTime();
+        }
+
         static void Postfix(ref float ___allowTicketBleedTime)
         {
             // Tickets are soldiers here, and those don't vanish for a lost point.
             if (StrategyGame.Battlefield != null)
                 ___allowTicketBleedTime = float.MaxValue;
+        }
+    }
+
+    /// <summary>
+    /// The camera flies around the player at the end, but a spectator has no place on the map.
+    /// </summary>
+    [HarmonyPatch(typeof(FpsActorController), nameof(FpsActorController.PlayVictoryCameraAnimation))]
+    public class SpectatorVictoryPatch
+    {
+        static bool Prefix(FpsActorController __instance)
+        {
+            if (!GameManager.IsSpectating() || !LobbySystem.instance.InLobby || !CampaignBattle.IsLobbyInCampaign)
+                return true;
+            // The same one that goes back to the menu for everyone else.
+            __instance.StartCoroutine((IEnumerator)AccessTools.Method(typeof(FpsActorController), "VictoryAnimation").Invoke(__instance, new object[] { 2f, 8f }));
+            return false;
         }
     }
 

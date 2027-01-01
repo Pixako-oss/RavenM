@@ -461,7 +461,8 @@ namespace RavenM
         static bool OnGUI()
         {
             if (LobbySystem.instance.InLobby)
-                return LobbySystem.instance.EnableWallhack;
+                // Only while spectating, and not in the matches after that.
+                return LobbySystem.instance.EnableWallhack || GameManager.IsSpectating();
             else
                 return true;
         }
