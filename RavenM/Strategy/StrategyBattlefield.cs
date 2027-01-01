@@ -23,6 +23,8 @@ namespace RavenM.Strategy
         private const float DEPLOY_INTERVAL = 5f;
         // So that everyone knows the plane before someone gets in.
         private const float CREW_DELAY = 1f;
+        // Planes start in the air if there is no place for them on a carrier until then.
+        private const float CARRIER_WAIT = 20f, DECK_WAIT = 90f;
 
         private class Soldier
         {
@@ -53,6 +55,8 @@ namespace RavenM.Strategy
             /// When the pilot of a plane or the crew of a large ship gets in, or 0 if that has happened. -1 if it can't take part.
             /// </summary>
             public float CrewTime;
+            /// <summary>Starts from a carrier instead of in the air</summary>
+            public bool IsOnDeck;
             public Order Order;
             public float NextGoal;
         }
@@ -121,6 +125,7 @@ namespace RavenM.Strategy
                 car.Vehicle = null;
                 car.CrewTime = 0f;
                 car.Order = null;
+                car.IsOnDeck = false;
             }
             Winner = -1;
             Survivors = null;
@@ -340,6 +345,23 @@ namespace RavenM.Strategy
                 var prefab = GameArsenal.FindVehicle(car.Kind.Id, car.Team);
                 if (prefab == null || prefab.GetComponent<Airplane>() == null)
                     throw new InvalidOperationException("The game has no such plane.");
+                bool hasCarrier = CarrierDeck.Exists(car.Team);
+                // The carrier is still on its way.
+                if (!hasCarrier && Time.time < startTime + CARRIER_WAIT && cars.Any(x => x.Team == car.Team && x.Kind.Id == VehicleModels.AIRCRAFT_CARRIER && !x.IsDeployed && x.CrewTime >= 0f))
+                    return;
+                if (hasCarrier)
+                {
+                    car.Vehicle = CarrierDeck.TryPlace(prefab, car.Team);
+                    if (car.Vehicle != null)
+                    {
+                        car.IsOnDeck = true;
+                        car.CrewTime = Time.time + CREW_DELAY;
+                        car.IsDeployed = true;
+                        return;
+                    }
+                    if (Time.time < startTime + DECK_WAIT)
+                        return;
+                }
                 StrategyPlanes.FindStart(car.Team, cars.Count(x => x.Kind.IsAir && x.Team == car.Team && x.IsDeployed), out var position, out var rotation);
                 car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
                 car.Vehicle.rigidbody.isKinematic = true;
@@ -360,11 +382,15 @@ namespace RavenM.Strategy
                 if (pilot == null)
                     return;
                 var plane = (Airplane)car.Vehicle;
-                plane.rigidbody.isKinematic = false;
-                plane.rigidbody.velocity = plane.transform.forward * StrategyPlanes.START_SPEED;
+                if (!car.IsOnDeck)
+                {
+                    plane.rigidbody.isKinematic = false;
+                    plane.rigidbody.velocity = plane.transform.forward * StrategyPlanes.START_SPEED;
+                }
                 if (!pilot.EnterSeat(plane.seats[0], false, true))
                     throw new InvalidOperationException("The pilot can't get in.");
-                StrategyPlanes.FinishTakeoff(plane);
+                if (!car.IsOnDeck)
+                    StrategyPlanes.FinishTakeoff(plane);
                 car.CrewTime = 0f;
 
                 // On its own, so that nobody waits for passengers.

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using HarmonyLib;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
@@ -109,7 +108,7 @@ namespace RavenM.Vehicles
     /// The gun of the mobile artillery. It bombs enemies that the team has seen, in a high arc over everything in between. Bots do
     /// that on their own and stay behind the front. A player can let it turn to one of these enemies.
     /// </summary>
-    public class ArtilleryGun : MonoBehaviour
+    public class ArtilleryGun : BotGun
     {
         public const float GRAVITY = 2f;
         public const int CHARGES = 22;
@@ -120,7 +119,6 @@ namespace RavenM.Vehicles
         public static float SpeedOf(int charge) => 55f * Mathf.Pow(1.055f, charge);
 
         // Only simple types, because these have to survive the copy from the prefab.
-        public MountedStabilizedTurret weapon;
         /// <summary>The same shell with different speeds, from slow to fast</summary>
         public GameObject[] charges;
 
@@ -132,15 +130,9 @@ namespace RavenM.Vehicles
         private const float FRONT_DISTANCE = 350f, CLOSEST_FRONT_DISTANCE = 180f;
         private const float DANGER_DISTANCE = 130f;
         private const float AIM_PRECISION = 0.5f;
-        private const int SOLID = 1 | 1 << 12;
 
-        private static readonly Dictionary<ActorController, ArtilleryGun> gunners = new Dictionary<ActorController, ArtilleryGun>();
         private static readonly HashSet<Vehicle> vehicles = new HashSet<Vehicle>();
-        private static readonly AccessTools.FieldRef<MountedStabilizedTurret, Quaternion> lookDirection =
-            AccessTools.FieldRefAccess<MountedStabilizedTurret, Quaternion>("lookDirection");
 
-        private Vehicle vehicle;
-        private ActorController gunner;
         private float gravity;
         private int team = -1;
 
@@ -159,30 +151,13 @@ namespace RavenM.Vehicles
 
         public static bool IsArtillery(Vehicle vehicle) => vehicle != null && vehicles.Contains(vehicle);
 
-        /// <summary>
-        /// Is this a bot at the gun of an artillery?
-        /// </summary>
-        public static bool TryGet(ActorController controller, out ArtilleryGun gun)
+        public override bool IsInControl => gunner != null || target != null && IsPlayer;
+
+        public override bool WantsToFire => isReady && IsLoaded;
+
+        protected override void Start()
         {
-            gun = null;
-            return gunners.Count > 0 && gunners.TryGetValue(controller, out gun) && gun != null;
-        }
-
-        /// <summary>Does this turn the gun, instead of the mouse or the eyes of a bot?</summary>
-        public bool IsInControl => gunner != null || target != null && IsPlayer;
-
-        /// <summary>Where the gun points. The other players turn it to there too.</summary>
-        public Vector3 Direction => Muzzle.forward;
-
-        /// <summary>Whether the bot pulls the trigger</summary>
-        public bool WantsToFire => isReady && weapon.HasLoadedAmmo() && !weapon.reloading;
-
-        private Transform Muzzle => weapon.configuration.muzzles[0];
-        private bool IsPlayer => weapon.unholstered && weapon.UserIsPlayer();
-
-        private void Start()
-        {
-            vehicle = weapon.seat.vehicle;
+            base.Start();
             vehicles.RemoveWhere(x => x == null);
             vehicles.Add(vehicle);
             gravity = Physics.gravity.magnitude * GRAVITY;
@@ -190,21 +165,13 @@ namespace RavenM.Vehicles
             lastAmmo = weapon.ammo;
         }
 
-        private void OnDisable() => SetGunner(null);
-
-        private void OnDestroy() => vehicles.Remove(vehicle);
-
-        private void SetGunner(ActorController value)
+        protected override void OnDestroy()
         {
-            if (gunner == value)
-                return;
-            if (!(gunner is null))
-                gunners.Remove(gunner);
-            gunner = value;
-            if (gunner != null)
-                gunners[gunner] = this;
-            SetTarget(null);
+            base.OnDestroy();
+            vehicles.Remove(vehicle);
         }
+
+        protected override void OnNewGunner() => SetTarget(null);
 
         private void SetCharge(int charge)
         {
@@ -257,8 +224,7 @@ namespace RavenM.Vehicles
             }
             Sightings.Update();
 
-            var user = weapon.unholstered ? weapon.user : null;
-            SetGunner(user != null && !user.dead && user.controller is AiActorController ? user.controller : null);
+            var user = UpdateGunner();
             bool isPlayer = user != null && IsPlayer;
             if (user != null)
                 team = user.team;
@@ -417,19 +383,6 @@ namespace RavenM.Vehicles
             if (FindFront(out var front))
                 flat = (front - vehicle.transform.position).ToGround();
             return flat.normalized + Vector3.up * 0.7f;
-        }
-
-        private void Turn(Vector3 direction)
-        {
-            Transform bearing = weapon.bearingTransform, pitch = weapon.pitchTransform;
-            float step = weapon.maxTurnSpeed * Time.deltaTime;
-            var local = bearing.parent.InverseTransformDirection(direction);
-            float yaw = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
-            float up = -Mathf.Atan2(local.y, new Vector2(local.x, local.z).magnitude) * Mathf.Rad2Deg;
-            bearing.localEulerAngles = new Vector3(0f, Mathf.MoveTowardsAngle(bearing.localEulerAngles.y, yaw, step), 0f);
-            pitch.localEulerAngles = new Vector3(Mathf.MoveTowardsAngle(pitch.localEulerAngles.x, weapon.clampY.ClampAngle(up), step), 0f, 0f);
-            // The game keeps the gun pointing to there when the vehicle moves.
-            lookDirection(weapon) = pitch.rotation;
         }
 
         #endregion
@@ -641,43 +594,5 @@ namespace RavenM.Vehicles
         }
 
         #endregion
-    }
-
-    /// <summary>
-    /// Bots at the artillery don't shoot at what they see themselves, like they would in a tank.
-    /// </summary>
-    [HarmonyPatch(typeof(AiActorController), nameof(AiActorController.WantsToFire))]
-    public class ArtilleryFirePatch
-    {
-        static void Postfix(AiActorController __instance, ref bool __result)
-        {
-            if (ArtilleryGun.TryGet(__instance, out var gun))
-                __result = gun.WantsToFire;
-        }
-    }
-
-    /// <summary>
-    /// The other players get to know the direction of the gun through this.
-    /// </summary>
-    [HarmonyPatch(typeof(AiActorController), nameof(AiActorController.FacingDirection))]
-    public class ArtilleryDirectionPatch
-    {
-        static void Postfix(AiActorController __instance, ref Vector3 __result)
-        {
-            if (ArtilleryGun.TryGet(__instance, out var gun))
-                __result = gun.Direction;
-        }
-    }
-
-    [HarmonyPatch(typeof(MountedStabilizedTurret), "GetInput")]
-    public class ArtilleryInputPatch
-    {
-        static bool Prefix(MountedStabilizedTurret __instance, ref Vector2 __result)
-        {
-            if (!ArtilleryGun.IsArtillery(__instance.seat == null ? null : __instance.seat.vehicle) || !__instance.TryGetComponent(out ArtilleryGun gun) || !gun.IsInControl)
-                return true;
-            __result = Vector2.zero;
-            return false;
-        }
     }
 }
