@@ -17,6 +17,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("london", "London", 1066) { LampKind = 0 };
+            b.Grows(CityTree.Round, CityTree.Plane, CityTree.Round, CityTree.Round);
+            b.Meadow = new CityMeadow { Height = 0.3f, Flowers = new[] { 0xF2EFE2, 0xE9CF4F, 0x8E7FC0 }, Blooming = 0.1f };
             int stone = b.Stone(0xCFC6B0), pale = b.Paint(0xE4DDCB), paving = b.Paving(0xB4AFA4), grass = b.Grass(0x68924A, 0x527B3C), asphalt = b.Asphalt, bed = b.Dirt(0x6D6552, 0x575040), slate = b.Paint(0x535A62), gravel = b.Dirt(0xB9A07E, 0xA88E6C);
             var thames = new CityRiver(THAMES, 3);
             // Green Park and St James's Park, on both sides of the Mall

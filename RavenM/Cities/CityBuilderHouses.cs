@@ -47,7 +47,7 @@ namespace RavenM.Cities
             switch (material.Texture)
             {
                 case CityTexture.Glass:
-                    return Paint(material.Accent);
+                    return Material(CityTexture.Panels, material.Color, material.Accent, 2f, 3.5f, 0.5f);
                 case CityTexture.Haussmann:
                 case CityTexture.Windows:
                 case CityTexture.Shops:

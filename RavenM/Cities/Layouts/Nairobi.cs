@@ -12,6 +12,7 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("nairobi", "Nairobi", 1899);
+            b.Meadow = new CityMeadow { Height = 0.75f, Density = 1.3f, Plants = new[] { CityTree.Bush, CityTree.Agave }, Blooming = 0.02f };
             int stone = b.Stone(0xB9AC94), paving = b.Paving(0xBCAA90), grass = b.Grass(0x6A9444, 0x557C38), savanna = b.Grass(0xC4A95C, 0xA88F4A), soil = b.Dirt(0xB0603C, 0x96502F), asphalt = b.Asphalt, white = b.Paint(0xF0EBDF), pale = b.Paint(0xE0D6C0), rock = b.Stone(0xA8886A), mud = b.Dirt(0x7A6448, 0x66523A);
             float Round(float x, float z, float cx, float cz) => (float)Math.Sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
             float Hole(float x, float z) => (float)Math.Sqrt((x - 46f) * (x - 46f) / 2.2f + (z + 214f) * (z + 214f));

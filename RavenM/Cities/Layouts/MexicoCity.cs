@@ -12,6 +12,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("mexico_city", "Mexico City", 1325);
+            b.Grows(CityTree.Round, CityTree.Round, CityTree.Round, CityTree.FanPalm);
+            b.Meadow = new CityMeadow { Plants = new[] { CityTree.Agave, CityTree.Bush, CityTree.Cactus }, Planted = 0.3f };
             int stone = b.Stone(0xBFAE94), dark = b.Stone(0x8A7264), pale = b.Paint(0xEADFC8), paving = b.Paving(0xBDB09C), square = b.Paving(0xA8A095), grass = b.Grass(0x6F954A, 0x5A7F3E), asphalt = b.Asphalt, gold = b.Paint(0xE0B23C), white = b.Paint(0xF1EBDD), gravel = b.Dirt(0xC4AE88, 0xB09A74);
             float Round(float x, float z, float cx, float cz) => (float)Math.Sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
             bool InForest(float x, float z) => Round(x, z, CASTLE_X, CASTLE_Z) < 84f && z < -108f && x < -196f;
@@ -156,14 +158,10 @@ namespace RavenM.Cities.Layouts
             {
                 b.OnGround(x, z, yaw, () =>
                 {
-                    int green = b.Paint(0x4F7A4A);
                     b.Box(0f, 0f, 0f, 2.4f, 0.6f, 1f, b.Paint(0xB5583A));
-                    b.Round(-0.5f, 0.5f, 0f, 7, green, false, 0.22f, 0f, 0.26f, 1.4f, 0.18f, 2f, 0f, 2.2f);
-                    b.Round(0.5f, 0.5f, 0f, 7, green, false, 0.18f, 0f, 0.2f, 0.9f, 0f, 1.3f);
-                    b.Beam(new V3(-0.5f, 1.4f, 0f), new V3(-0.95f, 1.5f, 0f), 0.2f, 0.2f, green, false);
-                    b.Beam(new V3(-0.95f, 1.4f, 0f), new V3(-0.95f, 2.1f, 0f), 0.2f, 0.2f, green, false);
                 });
                 b.MarkProp(x, z, 2.6f, 1.2f, yaw);
+                b.PotPlant(CityTree.Cactus, x, z, 0.6f, 0.8f);
             }
 
             b.Map.Radius = 310f;

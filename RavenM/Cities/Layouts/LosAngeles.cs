@@ -14,6 +14,10 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("los_angeles", "Los Angeles", 1781);
+            b.Grows(CityTree.Palm, CityTree.FanPalm);
+            b.Grows(CityTree.Pine, CityTree.Eucalyptus, CityTree.StonePine);
+            b.Grows(CityTree.Bush, CityTree.Bush, CityTree.Bush, CityTree.Agave);
+            b.Meadow = new CityMeadow { Density = 1.2f, Plants = new[] { CityTree.Agave, CityTree.Bush } };
             int sand = b.Sand(0xE3D2A8, 0xD3BF90), paving = b.Paving(0xC9C2B4), grass = b.Grass(0x7C9A4E, 0x688741), dry = b.Dirt(0xB59E6A, 0x8C8250), concrete = b.Concrete(0xC4BEB0), asphalt = b.Asphalt, white = b.Paint(0xF1EEE6), stone = b.Stone(0xDDD2BC), bed = b.Sand(0xA89C78, 0x958A68);
             var river = new CityRiver(RIVER, 3);
             float Hills(float x, float z) => CityMath.Smooth(186f, 330f, z) * (46f + 22f * CityMath.Fractal(x / 70f, z / 70f, 4, 3)) * (1f - CityMath.Smooth(190f, 250f, x));

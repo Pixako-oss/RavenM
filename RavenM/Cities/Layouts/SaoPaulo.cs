@@ -14,6 +14,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("sao_paulo", "São Paulo", 1554);
+            b.Grows(CityTree.Round, CityTree.Round, CityTree.Banyan, CityTree.Flame);
+            b.Meadow = new CityMeadow { Height = 0.42f, Plants = new[] { CityTree.Fern, CityTree.Banana, CityTree.Bush, CityTree.Fern }, Planted = 1.1f, Flowers = new[] { 0xE0567A, 0xF0EBDF, 0xE9A02E } };
             int stone = b.Stone(0xB9B2A4), paving = b.Paving(0xB7B2A8), grass = b.Grass(0x5F8F42, 0x4C7836), asphalt = b.Asphalt, dirt = b.Dirt(0xA8623E, 0x8C5236), white = b.Paint(0xEEEBE3), pale = b.Paint(0xD6D0C2), bed = b.Dirt(0x6A6250, 0x565040);
             var river = new CityRiver(PINHEIROS, 3);
             float Round(float x, float z, float cx, float cz) => (float)Math.Sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));

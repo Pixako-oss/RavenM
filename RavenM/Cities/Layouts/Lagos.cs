@@ -12,9 +12,11 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("lagos", "Lagos", 1861);
+            b.Grows(CityTree.Round, CityTree.Banyan, CityTree.Flame, CityTree.Round);
+            b.Meadow = new CityMeadow { Height = 0.42f, Plants = new[] { CityTree.Fern, CityTree.Banana, CityTree.Bush, CityTree.Fern }, Planted = 1.1f, Flowers = new[] { 0xE0567A, 0xF0EBDF, 0xE9A02E } };
             int stone = b.Stone(0xC4B69C), paving = b.Paving(0xC2AE8E), sandy = b.Dirt(0xC9A676, 0xB28E60), grass = b.Grass(0x6F9A42, 0x598238), asphalt = b.Asphalt, white = b.Paint(0xF0EBDF), pale = b.Paint(0xE0D6C0), bed = b.Dirt(0x6E6348, 0x5B513A), concrete = b.Concrete(0xC4BBA8);
             float To(float x, float z, float ax, float az, float cx, float cz) => CityMath.DistanceToLine(x, z, ax, az, cx, cz, out _);
-            float Hub(float x, float z, float hx, float hz) => 18f - (float)Math.Sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz));
+            float Hub(float x, float z, float hx, float hz) => 25f - (float)Math.Sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz));
             float Village(float x, float z) => 19f - To(x, z, LAGOON - 20f, 150f, 60f, 142f);
             // Positive on land
             float Shore(float x, float z)
@@ -80,9 +82,11 @@ namespace RavenM.Cities.Layouts
             foreach (float x in new[] { -268f, -170f })
                 b.Bridge(x, -84f, x, 44f, 14f, 3f, concrete, white);
             // The long bridge over the lagoon stands on two round islands.
-            b.Bridge(214f, -84f, 216f, 40f, 14f, 1.6f, concrete, white);
-            b.Bridge(216f, 40f, 176f, 176f, 14f, 1.6f, concrete, white);
-            b.Bridge(176f, 176f, 50f, 300f, 14f, 1.6f, concrete, white);
+            b.Road(14f, null, asphalt, paving, 215.7f, 22f, 216f, 40f, 210.9f, 57.3f);
+            b.Road(14f, null, asphalt, paving, 181.1f, 158.7f, 176f, 176f, 163.2f, 188.6f);
+            b.Bridge(214f, -84f, 215.7f, 22f, 14f, 1.6f, concrete, white);
+            b.Bridge(210.9f, 57.3f, 181.1f, 158.7f, 14f, 1.6f, concrete, white);
+            b.Bridge(163.2f, 188.6f, 50f, 300f, 14f, 1.6f, concrete, white);
             b.CoastRamp(-120f, -70f, -120f, -46f, stone);
             b.CoastRamp(150f, -70f, 150f, -46f, stone);
             b.CoastRamp(-220f, 32f, -220f, 8f, stone);

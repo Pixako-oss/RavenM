@@ -17,6 +17,9 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("tokyo", "Tokyo", 1457) { LampKind = 1 };
+            b.Grows(CityTree.Pine, CityTree.CloudPine, CityTree.CloudPine, CityTree.Pine);
+            b.Grows(CityTree.Round, CityTree.Ginkgo, CityTree.Round);
+            b.Meadow = new CityMeadow { Plants = new[] { CityTree.Bush, CityTree.Fern }, Planted = 0.3f };
             int stone = b.Stone(0xA9A79C), dark = b.Stone(0x77766E), trim = b.Paint(0xD9D6CC), paving = b.Paving(0xB2AEA6), grass = b.Grass(0x6F9548, 0x5A8240), asphalt = b.Asphalt, bed = b.Dirt(0x6A6658, 0x565347), gravel = b.Dirt(0xC9C2B0, 0xB6AE9A);
             var river = new CityRiver(SUMIDA, 3);
             // How far a spot is from the middle of the palace, 1 at the outer edge of the moat

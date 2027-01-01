@@ -14,6 +14,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("buenos_aires", "Buenos Aires", 1536);
+            b.Grows(CityTree.Round, CityTree.Plane, CityTree.Round, CityTree.Banyan);
+            b.Grows(CityTree.Palm, CityTree.DatePalm, CityTree.FanPalm);
             int stone = b.Stone(0xCDC2AC), paving = b.Paving(0xB9B1A2), grass = b.Grass(0x6C9A48, 0x57823C), asphalt = b.Asphalt, white = b.Paint(0xF0EBDF), pale = b.Paint(0xE3D8C0), bed = b.Dirt(0x6F634C, 0x5C523F), slate = b.Paint(0x59626A), reeds = b.Grass(0x8C9A56, 0x74853F);
             var river = new CityRiver(RIACHUELO, 3);
             // The dock goes from the Riachuelo to the north between straight walls.

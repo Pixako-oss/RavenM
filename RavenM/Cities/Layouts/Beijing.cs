@@ -12,6 +12,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("beijing", "Beijing", 1420);
+            b.Grows(CityTree.Round, CityTree.Round, CityTree.Round, CityTree.Ginkgo);
+            b.Grows(CityTree.Pine, CityTree.CloudPine, CityTree.Cypress, CityTree.Pine);
             int paving = b.Paving(0xB7B2A8), gray = b.Stone(0x9A978F), grass = b.Grass(0x77954E, 0x607F42), asphalt = b.Asphalt, bed = b.Dirt(0x6A6658, 0x565347), marble = b.Stone(0xE3E0D6), white = b.Paint(0xEDEAE0), brick = b.Material(CityTexture.Paving, 0xA39A8A, 0, 8f);
             float Moat(float x, float z) => Math.Max(Math.Abs(x) / 66f, Math.Abs(z - PALACE_Z) / 89f);
             float Lake(float x, float z) => (float)Math.Sqrt((x - LAKE_X) * (x - LAKE_X) / 1444f + (z - LAKE_Z) * (z - LAKE_Z) / 4356f);
@@ -175,7 +177,7 @@ namespace RavenM.Cities.Layouts
             b.Life(grass, CityTree.Round, 0.15f, new[] { 0xC9B26A, 0x2F5E86, 0x26282B, 0xEDEAE0, 0x8C2F2B, 0x5F7F6C }, b.Bicycles, b.Bicycles, Lantern, b.FoodCart);
             b.Scatter(90, 0f, HILL_Z, 40f, 5f, (x, z) => b.Tree(CityTree.Pine, x, z, 0.8f), (x, z) => b.Height(x, z) > 6f && Math.Abs(x) > 5f);
             b.Scatter(110, TEMPLE_X, TEMPLE_Z, 90f, 6f, (x, z) => b.Tree(CityTree.Pine, x, z, 1f), InTemple);
-            b.Scatter(70, LAKE_X, LAKE_Z, 80f, 5f, (x, z) => b.Tree(CityTree.Round, x, z, 1f), (x, z) => Lake(x, z) < 1.22f);
+            b.Scatter(70, LAKE_X, LAKE_Z, 80f, 5f, (x, z) => b.Tree(CityTree.Willow, x, z, 1f), (x, z) => Lake(x, z) < 1.22f);
             b.Scatter(160, 0f, 350f, 380f, 6f, (x, z) => b.Tree(CityTree.Pine, x, z, 1.1f), (x, z) => z > 322f);
 
             void Lantern(float x, float z, float yaw)

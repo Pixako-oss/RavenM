@@ -12,6 +12,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("mumbai", "Mumbai", 1507);
+            b.Grows(CityTree.Round, CityTree.Banyan, CityTree.Flame, CityTree.Round);
+            b.Meadow = new CityMeadow { Height = 0.42f, Plants = new[] { CityTree.Fern, CityTree.Banana, CityTree.Bush, CityTree.Fern }, Planted = 1.1f, Flowers = new[] { 0xE0567A, 0xF0EBDF, 0xE9A02E } };
             int stone = b.Stone(0xC4B28E), paving = b.Paving(0xBDAA8C), grass = b.Grass(0x7A9A48, 0x63823C), soil = b.Dirt(0xB98A5C, 0x9C7048), asphalt = b.Asphalt, white = b.Paint(0xF0EBDF), pale = b.Paint(0xE6D9BC), bed = b.Sand(0x9C8C68, 0x847654), sand = b.Sand(0xDCC594, 0xC9B07E), basalt = b.Stone(0xC9A56A);
             float Round(float x, float z, float cx, float cz) => (float)Math.Sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
             float Islet(float x, float z) => Math.Max(24f - Round(x, z, -214f, 46f), 5f - CityMath.DistanceToLine(x, z, -214f, 46f, -140f, 30f, out _));

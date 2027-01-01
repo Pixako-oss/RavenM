@@ -15,6 +15,10 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("istanbul", "Istanbul", 1453) { LampKind = 0 };
+            b.Grows(CityTree.Poplar, CityTree.Cypress);
+            b.Grows(CityTree.Round, CityTree.Plane, CityTree.StonePine, CityTree.Olive, CityTree.Plane);
+            b.Grows(CityTree.Palm, CityTree.DatePalm);
+            b.Meadow = new CityMeadow { Flowers = new[] { 0xC4434B, 0xE9CF4F, 0xD9789A }, Blooming = 0.16f };
             int stone = b.Stone(0xC9BFA8), pale = b.Paint(0xE6DECB), paving = b.Paving(0xBEB4A2), cobbles = b.Cobbles(0x8C8378), grass = b.Grass(0x76964C, 0x5F8040), asphalt = b.Asphalt, bed = b.Dirt(0x6D6A55, 0x57563F), lead = b.Paint(0x8C979C);
             var strait = new CityRiver(BOSPHORUS, 3);
             var horn = new CityRiver(HORN, 3);

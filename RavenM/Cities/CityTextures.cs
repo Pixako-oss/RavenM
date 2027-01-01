@@ -162,6 +162,8 @@ namespace RavenM.Cities
                         return main * 0.7f;
                     return main * (0.86f + 0.09f * (cell % 4) + 0.12f * (y - 0.35f * x));
                 }
+                case CityTexture.Panels:
+                    return u < 0.025f || v < 0.02f ? accent * grain : main * (0.8f + 0.16f * CityMath.Smooth(0.1f, 0.9f, v - 0.4f * u + 0.2f));
                 case CityTexture.Shops:
                 {
                     // One shop with a striped awning.
@@ -244,9 +246,76 @@ namespace RavenM.Cities
                     float contrast = material.Texture == CityTexture.Snow || material.Texture == CityTexture.Sand ? 0.08f : 0.24f;
                     return Pixel.Mix(main, accent, patches * 0.6f) * (1f - contrast / 2f + contrast * fine);
                 }
+                case CityTexture.Leaves:
+                    return Foliage(main, accent, u, v, 11, 0.075f, 0.042f);
+                case CityTexture.Needles:
+                    return Foliage(main, accent, u, v, 16, 0.085f, 0.014f);
+                case CityTexture.Bark:
+                {
+                    // Cracks that go up
+                    float crack = Tiled(u, v * 0.999f, 22, 4) * 0.55f + Streaks(u, v) * 0.45f;
+                    return Pixel.Mix(accent, main, CityMath.Smooth(0.3f, 0.55f, crack)) * (0.9f + 0.16f * fine);
+                }
+                case CityTexture.Birch:
+                {
+                    int row = (int)(v * 14f);
+                    float from = CityMath.Noise(row * 3.7f, 0.5f, 8), length = 0.1f + 0.35f * CityMath.Noise(row * 5.3f, 2.5f, 8), along = (u - from + 1f) % 1f;
+                    bool marked = along < length && Math.Abs(v * 14f % 1f - 0.5f) < 0.24f * CityMath.Sin(along / length * 180f);
+                    return marked ? accent : main * (0.92f + 0.1f * fine);
+                }
                 default:
                     return main * grain;
             }
+        }
+
+        private static float Streaks(float u, float v)
+        {
+            float a = CityMath.Noise(u * 30f, v * 4f, 12), b = CityMath.Noise(u * 30f - 30f, v * 4f, 12), c = CityMath.Noise(u * 30f, v * 4f - 4f, 12), d = CityMath.Noise(u * 30f - 30f, v * 4f - 4f, 12);
+            return CityMath.Lerp(CityMath.Lerp(a, b, u), CityMath.Lerp(c, d, u), v);
+        }
+
+        /// <summary>
+        /// Small leaves on top of each other. The lower ones are darker.
+        /// </summary>
+        private static Pixel Foliage(Pixel main, Pixel accent, float u, float v, int cells, float length, float width)
+        {
+            float best = -1f, light = 0f, tone = 0f;
+            int column = (int)(u * cells), row = (int)(v * cells);
+            for (int y = row - 1; y <= row + 1; y++)
+            {
+                for (int x = column - 1; x <= column + 1; x++)
+                {
+                    // The same leaves on the other side, so that it repeats
+                    int cellX = (x + cells) % cells, cellY = (y + cells) % cells;
+                    for (int leaf = 0; leaf < 2; leaf++)
+                    {
+                        float Any(int what) => Hash(cellX + leaf * 57, cellY, what);
+                        float depth = Any(1);
+                        if (depth <= best)
+                            continue;
+                        float turn = Any(2) * 360f, dx = u - (x + Any(3)) / cells, dy = v - (y + Any(4)) / cells;
+                        float along = (dx * CityMath.Cos(turn) + dy * CityMath.Sin(turn)) / length, across = (dy * CityMath.Cos(turn) - dx * CityMath.Sin(turn)) / width;
+                        if (Math.Abs(along) >= 1f || Math.Abs(across) >= (1f - along * along) * (1f - 0.3f * along))
+                            continue;
+                        best = depth;
+                        tone = Any(5);
+                        light = (Math.Abs(across) < 0.09f ? 1.14f : 1f) * (across > 0f ? 1.06f : 0.95f);
+                    }
+                }
+            }
+            if (best < 0f)
+                return main * 0.5f;
+            return Pixel.Mix(main, accent, tone * 0.55f) * (light * (0.66f + 0.38f * best));
+        }
+
+        /// <summary>
+        /// A number from 0 to 1 without any pattern.
+        /// </summary>
+        private static float Hash(int x, int y, int seed)
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263 + seed * 1274126177);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return ((h ^ (h >> 16)) & 0xFFFF) / 65536f;
         }
     }
 }

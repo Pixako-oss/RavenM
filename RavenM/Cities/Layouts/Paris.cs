@@ -28,6 +28,7 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("paris", "Paris", 75) { LampKind = 0 };
+            b.Grows(CityTree.Round, CityTree.Plane, CityTree.Plane, CityTree.Round);
             int cream = 0xE2D5B8, slate = b.Paint(0x59616B), stone = b.Stone(0xD8CDB4), pale = b.Paint(0xE6DCC5);
             int asphalt = b.Asphalt, paving = b.Paving(0xBFB8AA), cobbles = b.Cobbles(), grass = b.Grass();
             int gravel = b.Dirt(0xCDBD9A, 0xBBAA86), bed = b.Dirt(0x6D6A55, 0x57563F);

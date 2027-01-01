@@ -18,6 +18,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("cairo", "Cairo", 969);
+            b.Grows(CityTree.Palm, CityTree.DatePalm);
+            b.Meadow = new CityMeadow { Height = 0.4f, Density = 1.1f, Plants = new[] { CityTree.Bush, CityTree.Agave }, Flowers = new[] { 0xE0567A, 0xF0EBDF } };
             int stone = b.Stone(0xD2BC8C), pale = b.Paint(0xE2D2AC), paving = b.Paving(0xC4B08A), sand = b.Sand(), asphalt = b.Asphalt, grass = b.Grass(0x7F9A4A, 0x9A9A5C), dust = b.Dirt(0xC9AE7E, 0xB59A6C), bed = b.Dirt(0x7A6A4C, 0x655840), quay = b.Stone(0xB9A47C);
             float Island(float x, float z) => (float)Math.Sqrt((x - 1f) * (x - 1f) / 484f + (z - ISLAND) * (z - ISLAND) / 6700f);
             float Hill(float x, float z) => (float)Math.Sqrt((x - HILL_X) * (x - HILL_X) + (z - HILL_Z) * (z - HILL_Z));

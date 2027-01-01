@@ -48,6 +48,11 @@ namespace RavenM.Cities
             Add("sao_paulo", "São Paulo", SaoPaulo.Build, true, false, MapMetaData.MapBiome.Jungle),
             Add("buenos_aires", "Buenos Aires", BuenosAires.Build, true, false),
             Add("hong_kong", "Hong Kong", HongKong.Build, true, false, MapMetaData.MapBiome.Jungle),
+            Add("lagos", "Lagos", Lagos.Build, true, false, MapMetaData.MapBiome.Jungle),
+            Add("nairobi", "Nairobi", Nairobi.Build, false, true, MapMetaData.MapBiome.Desert),
+            Add("cape_town", "Cape Town", CapeTown.Build, true, false),
+            Add("mumbai", "Mumbai", Mumbai.Build, true, false, MapMetaData.MapBiome.Jungle),
+            Add("singapore", "Singapore", Singapore.Build, true, true, MapMetaData.MapBiome.Jungle),
         };
 
         private static City Add(string id, string name, Func<CityMap> build, bool boats, bool aircraft, MapMetaData.MapBiome biome = MapMetaData.MapBiome.Grass)

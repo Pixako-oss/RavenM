@@ -15,6 +15,7 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("new_york", "New York", 1624);
+            b.Grows(CityTree.Round, CityTree.Round, CityTree.Round, CityTree.Plane);
             int paving = b.Paving(0xAEABA4), grass = b.Grass(), stone = b.Stone(0xC9C0AE), trim = b.Paint(0xBDB4A2), bed = b.Dirt(0x6D6A55, 0x57563F), path = b.Dirt(0xC6B594, 0xB3A07E);
             float InPark(float x, float z) => CityMath.Smooth(132f, 150f, z) * (1f - CityMath.Smooth(300f, 325f, z)) * CityMath.Smooth(-139f, -122f, x) * (1f - CityMath.Smooth(-4f, 12f, x));
             float Lake(float x, float z) => (float)Math.Sqrt((x + 95f) * (x + 95f) / 2.2f + (z - 248f) * (z - 248f));
