@@ -46,6 +46,8 @@ namespace RavenM.Vehicles
         private readonly Dictionary<int, Vector2> colors = new Dictionary<int, Vector2>();
         private readonly Dictionary<GunKind, MountedWeapon> donors = new Dictionary<GunKind, MountedWeapon>();
         private readonly Dictionary<GunKind, GameObject> shells = new Dictionary<GunKind, GameObject>();
+        /// <summary>The shells of the artillery, from slow to fast</summary>
+        private GameObject[] charges = new GameObject[0];
         private readonly Camera donorCamera;
 
         // The vehicle that is being built
@@ -105,7 +107,10 @@ namespace RavenM.Vehicles
             donors[GunKind.Cannon] = fast.FirstOrDefault(x => IsShell(x) && x.configuration.auto) ?? fast.FirstOrDefault(x => x.configuration.auto && !(Shot(x) is TargetSeekingMissile)) ?? donors[GunKind.MachineGun];
 
             shells[GunKind.Ship] = CreateShell("RavenM Ship Shell", tank, 190f, 1.5f, 1.3f);
-            shells[GunKind.Artillery] = CreateShell("RavenM Artillery Shell", tank, 130f, 2f, 1.5f);
+            // Everyone knows from the name of the shell how fast it is.
+            charges = Enumerable.Range(0, ArtilleryGun.CHARGES)
+                .Select(x => CreateShell($"RavenM Artillery Shell {x + 1}", tank, ArtilleryGun.SpeedOf(x), 2f, 1.5f, ArtilleryGun.GRAVITY)).ToArray();
+            shells[GunKind.Artillery] = charges.Last();
             foreach (var donor in donors)
                 Plugin.logger.LogInfo($"{donor.Key} is made from {(donor.Value == null ? "nothing" : donor.Value.name)}");
         }
@@ -113,7 +118,7 @@ namespace RavenM.Vehicles
         /// <summary>
         /// A stronger and slower version of a tank's shell, which flies in an arc.
         /// </summary>
-        private GameObject CreateShell(string name, MountedWeapon donor, float speed, float range, float damage)
+        private GameObject CreateShell(string name, MountedWeapon donor, float speed, float range, float damage, float gravity = 1f)
         {
             if (donor == null)
                 return null;
@@ -124,7 +129,7 @@ namespace RavenM.Vehicles
                 Object.DestroyImmediate(tag);
             var projectile = shell.GetComponent<Projectile>();
             projectile.configuration.speed = speed;
-            projectile.configuration.gravityMultiplier = 1f;
+            projectile.configuration.gravityMultiplier = gravity;
             projectile.configuration.lifetime = 30f;
             projectile.configuration.inheritVelocity = false;
             if (projectile is ExplodingProjectile exploding)
@@ -817,6 +822,15 @@ namespace RavenM.Vehicles
             var sight = parts[gun].gameObject.AddComponent<VehicleGunSight>();
             sight.weapon = weapon;
             sight.hasArc = isBig;
+
+            if (setup.Kind == GunKind.Artillery && charges.All(x => x != null))
+            {
+                // It decides on its own when to stop, and doesn't shoot at what the gunner sees.
+                setting.haltStrategy = Weapon.HaltStrategy.Never;
+                var artillery = parts[gun].gameObject.AddComponent<ArtilleryGun>();
+                artillery.weapon = weapon;
+                artillery.charges = charges;
+            }
         }
 
         #endregion
