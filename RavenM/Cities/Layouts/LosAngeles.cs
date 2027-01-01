@@ -139,7 +139,7 @@ namespace RavenM.Cities.Layouts
             b.Vehicles(venice, CityVehicleType.Quad);
             b.Turret(CityTurretType.AntiAir, 146f, 240f, 200f);
             b.Turret(CityTurretType.AntiAir, -56f, 22f, 0f);
-            b.Turret(CityTurretType.MachineGun, 170f, 228f, 180f);
+            b.Turret(CityTurretType.MachineGun, 170f, 246f, 180f);
             b.Turret(CityTurretType.AntiTank, -210f, -28f, 90f);
             b.Turret(CityTurretType.AntiTank, 172f, -100f, 270f);
 

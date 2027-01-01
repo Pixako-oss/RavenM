@@ -23,6 +23,8 @@ namespace RavenM.Cities
             public int Index;
             /// <summary>Which of the two flights comes first, so that it goes on from the hall below</summary>
             public int FirstLane;
+            /// <summary>Without desks</summary>
+            public bool IsEmpty;
 
             public float SideLength(int side) => side % 2 == 0 ? Width : Depth;
             public float SideAway(int side) => (side % 2 == 0 ? Depth : Width) / 2f;
@@ -50,7 +52,7 @@ namespace RavenM.Cities
         /// <summary>
         /// The same as `Box`, but with rooms inside. For large parts of landmarks that stand on the ground or on another hall.
         /// </summary>
-        public void Hall(float x, float y, float z, float width, float height, float depth, int surface, int top = -1, float yaw = 0f)
+        public void Hall(float x, float y, float z, float width, float height, float depth, int surface, int top = -1, float yaw = 0f, bool isEmpty = false)
         {
             At(x, y, z, yaw, () =>
             {
@@ -58,7 +60,7 @@ namespace RavenM.Cities
                 // The paving around it must not come through the floor.
                 GroundUnder(origin.X, origin.Z, width, depth, turn, out _, out float highest);
                 float floor = Math.Max(origin.Y + 0.05f, Math.Min(highest + 0.18f, origin.Y + height - 3f)) - origin.Y;
-                halls.Add(new HallPlan { Middle = origin, Yaw = turn, Width = width, Depth = depth, Floor = origin.Y + floor, Top = origin.Y + height, Surface = surface, Roof = top == -1 ? surface : top, Index = halls.Count });
+                halls.Add(new HallPlan { Middle = origin, Yaw = turn, Width = width, Depth = depth, Floor = origin.Y + floor, Top = origin.Y + height, Surface = surface, Roof = top == -1 ? surface : top, IsEmpty = isEmpty, Index = halls.Count });
             });
         }
 
@@ -748,7 +750,7 @@ hall.Stairs = isNarrow ? Search(Math.Max(least, 4.5f), 2.2f, true) ?? Search(Mat
                 int lane = (level + hall.FirstLane) % 2;
                 if (level < hall.Levels.Count && stage != Stage.Draw && RoomSpot(out V3 spot))
                     Map.Rooms.Add(spot);
-                if (level < hall.Levels.Count)
+                if (level < hall.Levels.Count && !hall.IsEmpty)
                     Desks(y + 0.02f);
                 if (level + 1 < levels.Count)
                 {

@@ -866,8 +866,8 @@ namespace RavenM.Cities
                 for (int i = 0; i < sides; i++)
                 {
                     int at = first + i * 2;
-                    Corners(mesh, at + 2, at + 3, at + 1);
-                    Corners(mesh, at + 2, at + 1, at);
+                    Corners(mesh, at, at + 1, at + 3);
+                    Corners(mesh, at, at + 3, at + 2);
                 }
                 return;
             }
@@ -875,7 +875,7 @@ namespace RavenM.Cities
             for (int i = 0; i < sides; i++)
             {
                 V3 n0 = Around(i), n1 = Around(i + 1);
-                Soft(surface, a + n1 * r0, b + n1 * r1, b + n0 * r1, a + n0 * r0, n1, n1, n0, n0);
+                Soft(surface, a + n0 * r0, b + n0 * r1, b + n1 * r1, a + n1 * r0, n0, n0, n1, n1);
             }
         }
 
@@ -960,7 +960,7 @@ namespace RavenM.Cities
                 V3 middle = center + new V3(way.X * wide, way.Y * high, way.Z * wide) * shape.Range(0.97f, 1.1f);
                 float size = tuft * shape.Range(0.75f, 1.2f);
                 V3 light = Light(way);
-                Soft(surface, middle - length * (size * 0.5f), middle - across * (size * 0.34f), middle + length * (size * 0.55f), middle + across * (size * 0.34f), light);
+                Soft(surface, middle - length * (size * 0.5f), middle + across * (size * 0.34f), middle + length * (size * 0.55f), middle - across * (size * 0.34f), light);
             }
             detail = usual;
 
