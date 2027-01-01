@@ -31,6 +31,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("moscow", "Moscow", 1147) { LampKind = 0 };
+            b.Grows(CityTree.Round, CityTree.Bare);
+            b.HasSnow = true;
             int snow = b.Material(CityTexture.Snow, 0xE9EEF3, 0xD3DCE6, 10f), paving = b.Paving(0xC4C8CC), cobbles = b.Cobbles(0x8E8C8A), stone = b.Stone(0xB9B4AA), white = b.Paint(0xEDEFF0), gold = b.Paint(0xE0B23C), asphalt = b.Asphalt, bed = b.Dirt(0x6E6F6E, 0x5C5D5C);
             var river = new CityRiver(MOSKVA, 3);
             bool InPark(float x, float z) => x > -196f && x < -112f && z > -300f && z < -196f && river.Distance(x, z) > HALF + 8f;

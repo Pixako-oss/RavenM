@@ -12,6 +12,9 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("sydney", "Sydney", 1788);
+            b.Grows(CityTree.Round, CityTree.Eucalyptus, CityTree.Banyan, CityTree.Eucalyptus, CityTree.Round);
+            b.Grows(CityTree.Palm, CityTree.Palm, CityTree.FanPalm);
+            b.Meadow = new CityMeadow { Plants = new[] { CityTree.Fern, CityTree.Bush, CityTree.Agave }, Planted = 0.4f };
             int stone = b.Stone(0xD3BE94), paving = b.Paving(0xC2BBAC), grass = b.Grass(0x6F9A48, 0x5B8240), asphalt = b.Asphalt, bed = b.Dirt(0x8A7F62, 0x776C52), white = b.Paint(0xEFEDE4), pale = b.Paint(0xE3D9C2);
             float To(float x, float z, float ax, float az, float cx, float cz) => CityMath.DistanceToLine(x, z, ax, az, cx, cz, out _);
             // How far a spot is from the water: positive on land

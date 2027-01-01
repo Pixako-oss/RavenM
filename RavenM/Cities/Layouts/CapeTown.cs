@@ -12,6 +12,11 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("cape_town", "Cape Town", 1652);
+            b.Grows(CityTree.Palm, CityTree.FanPalm, CityTree.DatePalm);
+            b.Grows(CityTree.Round, CityTree.Round, CityTree.Eucalyptus);
+            b.Grows(CityTree.Pine, CityTree.StonePine);
+            b.Grows(CityTree.Bush, CityTree.Bush, CityTree.Bush, CityTree.Agave);
+            b.Meadow = new CityMeadow { Height = 0.38f, Plants = new[] { CityTree.Bush, CityTree.Agave, CityTree.Bush }, Planted = 0.5f, Flowers = new[] { 0xE08A9C, 0xE9B04F, 0xF2EFE2 }, Blooming = 0.15f };
             int stone = b.Stone(0xC9BDA6), paving = b.Paving(0xBDB4A4), grass = b.Grass(0x73984C, 0x5E813F), heath = b.Grass(0x7F8F58, 0x69774A), cliff = b.Dirt(0x8E877A, 0x6F6A60), asphalt = b.Asphalt, white = b.Paint(0xF2EEE4), pale = b.Paint(0xE3DACA), bed = b.Dirt(0x6F6A56, 0x5C5846), ocher = b.Stone(0xC9A45C);
             float Box(float x, float z, float cx, float cz, float w, float d) => Math.Max(Math.Abs(x - cx) - w / 2f, Math.Abs(z - cz) - d / 2f);
             // Two basins of the old harbor and one of the new docks go into the land. Positive on land.

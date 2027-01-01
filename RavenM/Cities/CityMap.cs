@@ -11,6 +11,8 @@ namespace RavenM.Cities
         Shops,
         Glass,
         Haussmann,
+        /// <summary>Glass that can't be looked through, around real windows</summary>
+        Panels,
         Brick,
         Stone,
         Plaster,
@@ -27,6 +29,12 @@ namespace RavenM.Cities
         Snow,
         Rock,
         Planks,
+        /// <summary>Many small leaves, for plants</summary>
+        Leaves,
+        Needles,
+        Bark,
+        /// <summary>White bark with dark marks</summary>
+        Birch,
     }
 
     /// <summary>

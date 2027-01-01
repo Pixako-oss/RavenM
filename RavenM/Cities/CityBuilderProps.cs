@@ -8,37 +8,6 @@ namespace RavenM.Cities
     /// </summary>
     public partial class CityBuilder
     {
-        /// <summary>
-        /// A clump of leaves that isn't quite round.
-        /// </summary>
-        private void Leaves(float x, float y, float z, float radius, int color)
-        {
-            const int SIDES = 7;
-            float start = Random.Range(0f, 50f);
-            var rings = new V3[4, SIDES];
-            float[] heights = { -0.62f, -0.1f, 0.45f, 0.82f }, widths = { 0.62f, 1f, 0.86f, 0.4f };
-            for (int ring = 0; ring < 4; ring++)
-            {
-                for (int i = 0; i < SIDES; i++)
-                {
-                    float angle = start + 360f * (i + ring * 0.5f) / SIDES, r = radius * widths[ring] * Random.Range(0.86f, 1.12f);
-                    rings[ring, i] = World(x + CityMath.Cos(angle) * r, y + radius * (heights[ring] + Random.Range(-0.08f, 0.08f)), z + CityMath.Sin(angle) * r);
-                }
-            }
-            V3 top = World(x, y + radius * 0.98f, z), bottom = World(x, y - radius * 0.72f, z);
-            for (int i = 0; i < SIDES; i++)
-            {
-                int next = (i + 1) % SIDES;
-                for (int ring = 0; ring < 3; ring++)
-                {
-                    Face(color, rings[ring, i], rings[ring + 1, i], rings[ring + 1, i], rings[ring, next], false);
-                    Face(color, rings[ring, next], rings[ring + 1, i], rings[ring + 1, i], rings[ring + 1, next], false);
-                }
-                Face(color, rings[3, i], top, top, rings[3, next], false);
-                Face(color, bottom, rings[0, i], rings[0, i], rings[0, next], false);
-            }
-        }
-
         public void Lamp(float x, float z)
         {
             int kind = LampKind;
@@ -149,7 +118,8 @@ namespace RavenM.Cities
                 int stone = Concrete(0xBDB6A6);
                 Taper(0f, -0.1f, 0f, 1.5f, 1.5f, 0.85f, 1.8f, 1.8f, stone, Paint(0x5A4636), 0f, false);
                 Solid(0f, 0f, 0f, 1.7f, 0.8f, 1.7f);
-                Leaves(0f, 1.15f, 0f, 0.75f, Paint(0x55763F));
+                Only(CityDetail.Near, () => Crown(0f, 1.15f, 0f, 0.78f, 0.62f, Foliage(0x55763F), 26, 0.4f));
+                Only(CityDetail.Far, () => Crown(0f, 1.15f, 0f, 0.78f, 0.62f, Foliage(0x55763F), 0, 0f));
                 for (int i = 0; i < 6; i++)
                 {
                     float angle = i * 60f;

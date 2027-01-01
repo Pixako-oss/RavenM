@@ -15,6 +15,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("dubai", "Dubai", 1971);
+            b.Grows(CityTree.Palm, CityTree.DatePalm);
+            b.Meadow = new CityMeadow { Height = 0.25f, Plants = new[] { CityTree.Bush, CityTree.Agave }, Flowers = new[] { 0xE0567A, 0xF0EBDF } };
             int sand = b.Sand(0xE3CDA0, 0xD6BC8A), paving = b.Paving(0xD6CDB8), white = b.Paint(0xF1EEE6), stone = b.Stone(0xDCD3BE), asphalt = b.Asphalt, grass = b.Grass(0x6F9A48, 0x5F883E), steel = b.Paint(0xB9C3C8), bed = b.Sand(0xB9AE8A, 0xA89C78);
             var creek = new CityRiver(CREEK, 3);
             var marina = new CityRiver(MARINA, 3);

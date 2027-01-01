@@ -3,107 +3,12 @@ using System.Collections.Generic;
 
 namespace RavenM.Cities
 {
-    public enum CityTree
-    {
-        Round,
-        Pine,
-        Palm,
-        Acacia,
-        Poplar,
-        Blossom,
-        Bush,
-    }
-
     /// <summary>
     /// Everything smaller than a house, and what the battle needs.
     /// </summary>
     public partial class CityBuilder
     {
         #region Things
-
-        public void Tree(CityTree kind, float x, float z, float size = 1f, int leaves = -1)
-        {
-            size *= Random.Range(0.85f, 1.2f);
-            float yaw = Random.Range(0f, 360f);
-            OnGround(x, z, yaw, () =>
-            {
-                int bark = Paint(0x5B4636);
-                void Trunk(float radius, float height)
-                {
-                    Round(0f, -0.4f, 0f, 5, bark, false, radius, 0f, radius * 0.7f, height + 0.4f);
-                    AddBox(new CityBox { Center = World(0f, height / 2f, 0f), Size = new V3(radius * 1.8f, height, radius * 1.8f), Yaw = turn });
-                }
-
-                switch (kind)
-                {
-                    case CityTree.Pine:
-                    {
-                        int green = Paint(leaves == -1 ? Random.Pick(0x2F4F36, 0x35573A, 0x2A4732) : leaves);
-                        Trunk(0.28f * size, 2.4f * size);
-                        for (int i = 0; i < 3; i++)
-                            Round(0f, (1.6f + i * 2.1f) * size, 0f, 7, green, false, (2.5f - i * 0.65f) * size, 0f, 0f, 3.6f * size);
-                        break;
-                    }
-                    case CityTree.Palm:
-                    {
-                        int green = Paint(leaves == -1 ? Random.Pick(0x5E7F3A, 0x6B8A42) : leaves);
-                        float height = 7.5f * size;
-                        Trunk(0.24f * size, height);
-                        for (int i = 0; i < 8; i++)
-                        {
-                            At(0f, height, 0f, i * 45f + 10f, () =>
-                            {
-                                Leaf(new V3(0f, 0f, 0f), new V3(0f, 0.5f * size, 1.7f * size), 0.75f * size, green);
-                                Leaf(new V3(0f, 0.5f * size, 1.7f * size), new V3(0f, -0.9f * size, 3.4f * size), 0.6f * size, green);
-                            });
-                        }
-                        break;
-                    }
-                    case CityTree.Acacia:
-                    {
-                        int green = Paint(leaves == -1 ? Random.Pick(0x6E7B3C, 0x7A8443) : leaves);
-                        Trunk(0.26f * size, 4.4f * size);
-                        Round(0f, 4.1f * size, 0f, 9, green, false, 1f * size, 0f, 3.4f * size, 0.6f * size, 2.9f * size, 1.3f * size, 0f, 1.7f * size);
-                        Round(1.6f * size, 3.6f * size, 1.1f * size, 7, green, false, 0.6f * size, 0f, 1.9f * size, 0.4f * size, 0f, 1.1f * size);
-                        break;
-                    }
-                    case CityTree.Poplar:
-                    {
-                        int green = Paint(leaves == -1 ? Random.Pick(0x4F6B3A, 0x577440) : leaves);
-                        Trunk(0.24f * size, 2f * size);
-                        Round(0f, 1.4f * size, 0f, 7, green, false, 0.5f * size, 0f, 1.3f * size, 2.2f * size, 1f * size, 5.5f * size, 0f, 9f * size);
-                        break;
-                    }
-                    case CityTree.Bush:
-                    {
-                        int green = Paint(leaves == -1 ? Random.Pick(0x4C6B3B, 0x55763F) : leaves);
-                        Leaves(0f, 0.6f * size, 0f, 1.05f * size, green);
-                        break;
-                    }
-                    default:
-                    {
-                        int green = Paint(leaves != -1 ? leaves : kind == CityTree.Blossom ? Random.Pick(0xE7AEBF, 0xEFC2CE, 0xDE9BB0) : Random.Pick(0x4F7038, 0x5A7D3F, 0x486834));
-                        Trunk(0.3f * size, 2.9f * size);
-                        Leaves(0f, 3.9f * size, 0f, 1.9f * size, green);
-                        Leaves(1.3f * size, 3.1f * size, 0.5f * size, 1.3f * size, green);
-                        Leaves(-1.1f * size, 3.3f * size, -0.8f * size, 1.35f * size, green);
-                        break;
-                    }
-                }
-            });
-            Mark(x, z, 1.4f, 1.4f, 0f, PROP);
-        }
-
-        /// <summary>
-        /// A flat leaf that can be seen from both sides.
-        /// </summary>
-        private void Leaf(V3 from, V3 to, float width, int surface)
-        {
-            V3 a = World(from.X - width / 2f, from.Y, from.Z), b = World(to.X - width / 2f, to.Y, to.Z);
-            V3 c = World(to.X + width / 2f, to.Y, to.Z), d = World(from.X + width / 2f, from.Y, from.Z);
-            Face(surface, a, b, c, d, false);
-            Face(surface, d, c, b, a, false);
-        }
 
         /// <summary>
         /// Trees on both sides of a road.
@@ -123,7 +28,7 @@ namespace RavenM.Cities
                     float away = side * (road.Width / 2f + offset);
                     float x = road.Path[i].X + CityMath.Cos(yaw) * away, z = road.Path[i].Z - CityMath.Sin(yaw) * away;
                     if (IsFree(x, z, 2f, 2f, 0f))
-                        Tree(kind, x, z, size);
+                        Tree(kind, x, z, size, -1, true);
                 }
             }
         }
@@ -516,6 +421,7 @@ namespace RavenM.Cities
         public CityMap Finish()
         {
             BuildHalls();
+            Meadows();
             foreach (var point in Map.Points)
             {
                 point.Position.Y = Height(point.Position.X, point.Position.Z);
@@ -531,7 +437,7 @@ namespace RavenM.Cities
                     if (!IsFree(x, z, 2.4f, 2.4f, 0f, BUILT | PROP, 0.9f))
                         continue;
                     GroundUnder(x, z, 2f, 2f, 0f, out float lowest, out float highest);
-                    if (highest - lowest > 0.8f || highest - point.Position.Y > 4f || point.Position.Y - lowest > 3.5f || lowest < 0.5f)
+                    if (highest - lowest > 0.8f || highest - point.Position.Y > 4f || point.Position.Y - lowest > 6f || lowest < 0.5f)
                         continue;
                     if (IsInside(boxes, corners, new V3(x, highest, z)))
                         continue;

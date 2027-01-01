@@ -14,6 +14,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("singapore", "Singapore", 1819);
+            b.Grows(CityTree.Round, CityTree.Banyan, CityTree.Flame, CityTree.Round);
+            b.Meadow = new CityMeadow { Height = 0.42f, Plants = new[] { CityTree.Fern, CityTree.Banana, CityTree.Bush, CityTree.Fern }, Planted = 1.1f, Flowers = new[] { 0xE0567A, 0xF0EBDF, 0xE9A02E } };
             int stone = b.Stone(0xCFC8B8), paving = b.Paving(0xC4BFB2), grass = b.Grass(0x5F9A44, 0x4C8238), lawn = b.Grass(0x74A850, 0x5F923F), asphalt = b.Asphalt, white = b.Paint(0xF2F0EA), pale = b.Paint(0xE0DCD0), bed = b.Dirt(0x6F6A58, 0x5C584A), concrete = b.Concrete(0xC4C0B6), steel = b.Paint(0xC9CFD2);
             var river = new CityRiver(RIVER, 3);
             float To(float x, float z, float ax, float az, float cx, float cz) => CityMath.DistanceToLine(x, z, ax, az, cx, cz, out _);

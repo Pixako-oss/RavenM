@@ -554,20 +554,20 @@ namespace RavenM.Cities
         /// <summary>
         /// Four corners in the world: bottom left, top left, top right and bottom right, as seen from the front.
         /// </summary>
-        private void Face(int surface, V3 a, V3 b, V3 c, V3 d, bool solid)
+        private CityMesh Face(int surface, V3 a, V3 b, V3 c, V3 d, bool solid)
         {
             var middle = (a + b + c + d) * 0.25f;
             var normal = V3.Cross(b - a, c - a);
             if (normal.Length < 1e-5f)
                 normal = V3.Cross(c - a, d - a);
             if (normal.Length < 1e-5f)
-                return;
+                return null;
             normal = normal.Normalized;
             if (stage == Stage.Plan)
             {
                 if (solid)
                     AddSolid(middle, a, b, c, d);
-                return;
+                return null;
             }
 
             var mesh = MeshFor(surface, middle);
@@ -619,6 +619,7 @@ namespace RavenM.Cities
 
             if (solid && stage != Stage.Draw)
                 AddSolid(middle, a, b, c, d);
+            return mesh;
         }
 
         private void AddSolid(V3 middle, V3 a, V3 b, V3 c, V3 d)

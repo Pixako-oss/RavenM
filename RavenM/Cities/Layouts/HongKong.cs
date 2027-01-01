@@ -12,6 +12,8 @@ namespace RavenM.Cities.Layouts
         public static CityMap Build()
         {
             var b = new CityBuilder("hong_kong", "Hong Kong", 1841);
+            b.Grows(CityTree.Round, CityTree.Banyan, CityTree.Round, CityTree.Flame);
+            b.Meadow = new CityMeadow { Height = 0.42f, Plants = new[] { CityTree.Fern, CityTree.Banana, CityTree.Bush, CityTree.Fern }, Planted = 1.1f, Flowers = new[] { 0xE0567A, 0xF0EBDF, 0xE9A02E } };
             int stone = b.Stone(0xBDB6A6), paving = b.Paving(0xAFABA2), grass = b.Grass(0x5C8A44, 0x487236), forest = b.Grass(0x4C7A3C, 0x3B6430), asphalt = b.Asphalt, white = b.Paint(0xEDEBE4), pale = b.Paint(0xD9D6CC), bed = b.Dirt(0x6F6A58, 0x5C584A), concrete = b.Concrete(0xBDB9AE), gold = b.Paint(0xD9A93A), red = b.Paint(0xB8322A);
             float Peak(float x, float z) => CityMath.Smooth(-116f, -262f, z) * (36f + 7f * CityMath.Fractal(x / 80f, z / 80f, 5, 3));
             float Buddha(float x, float z) => 17f * (1f - CityMath.Smooth(20f, 62f, (float)Math.Sqrt((x - 262f) * (x - 262f) + (z - 266f) * (z - 266f))));
@@ -192,7 +194,7 @@ namespace RavenM.Cities.Layouts
             b.Avenue(salisbury, CityTree.Palm, 16f, 3f, 1f);
             b.Avenue(connaught, CityTree.Round, 22f, 3f, 0.8f);
             b.Life(grass, CityTree.Round, 0.12f, new[] { 0xC8352B, 0xC8352B, 0xEDEBE4, 0x26282B, 0x3F7D4C, 0x8E9496 }, b.FoodCart, b.Planter, b.FoodCart);
-            b.Scatter(330, 0f, -230f, 320f, 6f, (x, z) => b.Tree(b.Random.Chance(0.2f) ? CityTree.Palm : CityTree.Round, x, z, b.Random.Range(0.9f, 1.4f)), (x, z) => Peak(x, z) > 7f);
+            b.Scatter(620, 0f, -230f, 320f, 6f, (x, z) => b.Tree(b.Random.Chance(0.2f) ? CityTree.Palm : CityTree.Round, x, z, b.Random.Range(0.9f, 1.4f)), (x, z) => Peak(x, z) > 7f);
             b.Scatter(60, 262f, 266f, 70f, 6f, (x, z) => b.Tree(CityTree.Round, x, z, 1f), (x, z) => Buddha(x, z) > 1f);
 
             b.Map.Radius = 318f;
