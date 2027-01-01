@@ -43,7 +43,6 @@ namespace RavenM.Strategy
 
         private StrategyBattlefield battlefield;
 
-        public override bool IsRealTime => true;
         protected override bool HasBattle => State.Battle != null;
 
         private StrategyGame(StrategyState state)
@@ -129,12 +128,12 @@ namespace RavenM.Strategy
 
         public override void Update()
         {
-            isAIPlaying = CampaignBoardSync.CurrentCommander == 0;
+            isAIPlaying = CampaignBoardSync.GetPlayers(ENEMY_TEAM).Count == 0;
         }
 
         public override JSONNode Capture(out int turnTeam)
         {
-            turnTeam = ENEMY_TEAM;
+            turnTeam = CampaignBoardSnapshot.BOTH_TEAMS;
             float age = Time.unscaledTime - sentTime;
             if (sent == null || sentRevision != State.Revision && age >= SEND_INTERVAL || State.IsRunning && State.Speed > 0f && age >= REPEAT_INTERVAL)
             {
@@ -145,17 +144,11 @@ namespace RavenM.Strategy
             return sent;
         }
 
-        public override string TryMove(JSONNode move)
-        {
-            string error = TryMove(ENEMY_TEAM, move);
-            // They are waiting to see it.
-            sentTime = -SEND_INTERVAL;
-            return error;
-        }
-
-        public string TryMove(int team, JSONNode move)
+        public override string TryMove(int team, JSONNode move)
         {
             string error = State.Execute(team, move, GameArsenal.Get());
+            // Someone is waiting to see it.
+            sentTime = -SEND_INTERVAL;
             if (State.Winner != -1)
                 Save();
             return error;
@@ -366,7 +359,7 @@ namespace RavenM.Strategy
                 if (lobby.IsLobbyOwner)
                     return Battlefield != null;
                 var board = CampaignBoardSync.Received;
-                return board != null && StrategyState.IsStrategy(board.Board) && board.Commander == SteamUser.GetSteamID().m_SteamID
+                return board != null && StrategyState.IsStrategy(board.Board) && CampaignBoardSync.OwnTeam != -1
                     && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BATTLE;
             }
         }
@@ -377,8 +370,11 @@ namespace RavenM.Strategy
         {
             if (!message.StartsWith(RETREAT_MESSAGE, StringComparison.Ordinal))
                 return false;
-            if (LobbySystem.instance.IsLobbyOwner && Battlefield != null && CampaignBoardSync.CurrentCommander == sender.m_SteamID)
-                Battlefield.Retreat(ENEMY_TEAM);
+            string side = LobbySystem.instance.GetLobbyMemberData(sender, "team");
+            if (LobbySystem.instance.IsLobbyOwner && side == LobbySystem.HASH_LOBBYDATAM_TEAM_E)
+                Battlefield?.Retreat(HOST_TEAM);
+            else if (LobbySystem.instance.IsLobbyOwner && side == LobbySystem.HASH_LOBBYDATAM_TEAM_R)
+                Battlefield?.Retreat(ENEMY_TEAM);
             return true;
         }
 

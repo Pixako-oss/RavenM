@@ -29,6 +29,9 @@ namespace RavenM.UI
         private static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
         private static readonly Queue<KeyValuePair<string, Func<Texture>>> waiting = new Queue<KeyValuePair<string, Func<Texture>>>();
 
+        // The one that was taken in the last frame, and has to be taken again.
+        private static string preparedPhoto;
+
         /// <summary>
         /// Look again which vehicles and soldiers are set up in Instant Action.
         /// </summary>
@@ -56,13 +59,26 @@ namespace RavenM.UI
             {
                 var sprite = GameArsenal.FindWeapons(id).Select(x => x.uiSprite != null ? x.uiSprite : x.prefab.GetComponent<Weapon>()?.uiSprite).FirstOrDefault(x => x != null);
                 if (sprite != null)
-                    picture = new Picture(sprite.texture, sprite.packed && sprite.packingMode == SpritePackingMode.Tight ? sprite.rect : sprite.textureRect);
+                    picture = new Picture(sprite.texture, GetArea(sprite));
             }
             catch (Exception e)
             {
                 Plugin.logger.LogWarning($"Cannot show a picture of the weapon {id}: {e}");
             }
             return weapons[id] = picture;
+        }
+
+        /// <summary>
+        /// Where the sprite is in its texture, which it can share with others.
+        /// </summary>
+        private static Rect GetArea(Sprite sprite)
+        {
+            if (!sprite.packed || sprite.packingMode != SpritePackingMode.Tight)
+                return sprite.textureRect;
+            // The game can't tell the area of these, but their corners are known.
+            var corners = sprite.uv;
+            float width = sprite.texture.width, height = sprite.texture.height;
+            return Rect.MinMaxRect(corners.Min(x => x.x) * width, corners.Min(x => x.y) * height, corners.Max(x => x.x) * width, corners.Max(x => x.y) * height);
         }
 
         /// <returns>null if there is none, or none yet</returns>
@@ -100,22 +116,36 @@ namespace RavenM.UI
 
         /// <summary>
         /// Take one photo that somebody wanted to see. One in each frame keeps the menu smooth.
+        /// The game takes all photos with the same render texture, and a copy of it can still show what was there before. So each
+        /// photo is taken twice, and only the one of the second frame is kept.
         /// </summary>
         public static void Update()
         {
             if (waiting.Count == 0 || RuntimePortraitGenerator.instance == null)
                 return;
 
-            var next = waiting.Dequeue();
-            photos[next.Key] = null;
+            var next = waiting.Peek();
+            bool isReady = preparedPhoto == next.Key;
             try
             {
                 var texture = next.Value();
+                if (!isReady)
+                {
+                    UnityEngine.Object.Destroy(texture);
+                    preparedPhoto = next.Key;
+                    return;
+                }
+                waiting.Dequeue();
+                preparedPhoto = null;
                 texture.hideFlags = HideFlags.HideAndDontSave;
                 photos[next.Key] = new Picture(texture);
             }
             catch (Exception e)
             {
+                if (waiting.Count > 0 && waiting.Peek().Key == next.Key)
+                    waiting.Dequeue();
+                preparedPhoto = null;
+                photos[next.Key] = null;
                 Plugin.logger.LogWarning($"Cannot take a photo of {next.Key}: {e}");
                 try
                 {

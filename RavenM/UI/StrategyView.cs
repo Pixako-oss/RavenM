@@ -716,14 +716,14 @@ namespace RavenM.UI
                 y += 66f;
             }
             if (state.HasPicked[model.Team])
-                Text(x, ref y, width, "You have chosen. Waiting for the other side. You can still change it.", 19, MenuGui.GREEN);
+                Text(x, ref y, width, (model.OwnPick != -1 ? "You have" : "Your side has") + " chosen. Waiting for the other side. You can still change it.", 19, MenuGui.GREEN);
             if (state.Log.Count > 0)
                 Text(x, ref y, width, state.Log[state.Log.Count - 1], 19, MenuGui.YELLOW);
         }
 
         private void DrawHelp(StrategyModel model, float x, ref float y, float width, float bottom)
         {
-            string help = model.Team == -1 ? "You are watching. Switch to the red side in the lobby to command it, if nobody else does."
+            string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
                 : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
                 + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);

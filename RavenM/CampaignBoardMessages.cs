@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using SimpleJSON;
 
@@ -20,14 +22,19 @@ namespace RavenM
         public int Version;
 
         /// <summary>
-        /// The team that has to move, or -1 if nobody can right now.
+        /// Both sides can move at any time. The board then changes while a move is on its way.
+        /// </summary>
+        public const int BOTH_TEAMS = 2;
+
+        /// <summary>
+        /// The team that has to move, `BOTH_TEAMS`, or -1 if nobody can right now.
         /// </summary>
         public int TurnTeam = -1;
 
         /// <summary>
-        /// The player who moves for the team that is not the host's, or 0 if the campaign AI does.
+        /// The players who move for each team. Everyone else only watches.
         /// </summary>
-        public ulong Commander;
+        public List<ulong>[] Players = { new List<ulong>(), new List<ulong>() };
 
         /// <summary>
         /// The board itself. Only the board's own code knows what is in it.
@@ -36,6 +43,11 @@ namespace RavenM
 
         public string Id => $"{Session}-{Version}";
 
+        /// <returns>the team that this player moves for, or -1</returns>
+        public int TeamOf(ulong player) => Array.FindIndex(Players, x => x.Contains(player));
+
+        public bool CanMove(int team) => team != -1 && (TurnTeam == team || TurnTeam == BOTH_TEAMS);
+
         public string Serialize()
         {
             var json = new JSONObject();
@@ -43,10 +55,13 @@ namespace RavenM
             json["version"] = Version;
             json["turn"] = TurnTeam;
             // JSON numbers are doubles, which cannot hold every Steam id.
-            json["commander"] = Commander.ToString();
+            json["blue"] = string.Join(",", Players[0].Select(x => x.ToString()).ToArray());
+            json["red"] = string.Join(",", Players[1].Select(x => x.ToString()).ToArray());
             json["board"] = Board;
             return json.ToString();
         }
+
+        private static List<ulong> ParsePlayers(string text) => text.Split(',').Where(x => x != string.Empty).Select(ulong.Parse).ToList();
 
         public static CampaignBoardSnapshot Deserialize(string text)
         {
@@ -56,14 +71,14 @@ namespace RavenM
                 Session = json["session"].Value,
                 Version = json["version"].AsInt,
                 TurnTeam = json["turn"].AsInt,
-                Commander = ulong.Parse(json["commander"].Value),
+                Players = new[] { ParsePlayers(json["blue"].Value), ParsePlayers(json["red"].Value) },
                 Board = json["board"],
             };
         }
     }
 
     /// <summary>
-    /// A move on the campaign board that the enemy player asks the host to make.
+    /// A move on the campaign board that a player asks the host to make.
     /// </summary>
     public class CampaignMoveRequest
     {
@@ -132,17 +147,16 @@ namespace RavenM
         /// Can this player make this move on this board? Whether the move is legal is up to the board.
         /// </summary>
         /// <returns>why not, or null if they can</returns>
-        public string Refuse(CampaignBoardSnapshot current, int hostTeam, ulong sender, bool isRealTime = false)
+        public string Refuse(CampaignBoardSnapshot current, ulong sender)
         {
             if (current == null || Session != current.Session)
                 return "The board has been closed.";
-            if (current.Commander == 0 || sender != current.Commander)
-                return "Someone else is playing the enemy.";
-            if (isRealTime)
-                return null;
-            if (current.TurnTeam != 1 - hostTeam)
+            int team = current.TeamOf(sender);
+            if (team == -1)
+                return "You are only watching.";
+            if (!current.CanMove(team))
                 return "It is not your turn.";
-            if (Version != current.Version)
+            if (current.TurnTeam != CampaignBoardSnapshot.BOTH_TEAMS && Version != current.Version)
                 return "The board has changed, please try again.";
             return null;
         }

@@ -199,7 +199,7 @@ namespace RavenM
             Text(x, ref y, width, $"Victory points: host {CountVictoryPoints(0)}, enemy {CountVictoryPoints(1)}", 22);
             y += 10f;
 
-            if (CampaignBoardSync.Received.Commander == SteamUser.GetSteamID().m_SteamID)
+            if (CampaignBoardSync.OwnTeam == CampaignBoardMap.ENEMY_TEAM)
                 DrawMoves(x, ref y, width, isOurTurn);
 
             const string legend = "Blue: host, red: enemy\nThe number is the number of troops.\n[VP] victory point\n[AIR] troops can fly from here\n[CARDS], [SHOP] rewards for the host";
@@ -273,7 +273,7 @@ namespace RavenM
             if (CampaignBoardSync.IsOurTurn)
                 return "It is your turn.";
             if (snapshot.TurnTeam == CampaignBoardMap.ENEMY_TEAM)
-                return SteamFriends.GetFriendPersonaName(new CSteamID(snapshot.Commander)) + " is playing the enemy.";
+                return CampaignBoardSync.GetPlayerNames(CampaignBoardMap.ENEMY_TEAM, "The computer") + " is playing the enemy.";
             return "Please wait...";
         }
 
