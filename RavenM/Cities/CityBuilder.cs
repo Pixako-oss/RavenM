@@ -17,7 +17,7 @@ namespace RavenM.Cities
         private const byte PROP = 8;
 
         public readonly CityMap Map;
-        public readonly CityRandom Random;
+        public CityRandom Random { get; private set; }
 
         /// <summary>
         /// The height of the ground before any work, also outside of the map.
@@ -27,7 +27,7 @@ namespace RavenM.Cities
         private readonly byte[,] used = new byte[CityMap.SIZE, CityMap.SIZE];
         private readonly Dictionary<string, int> materials = new Dictionary<string, int>();
         private readonly Dictionary<int, int> palette = new Dictionary<int, int>();
-        private readonly Dictionary<long, CityMesh> meshes = new Dictionary<long, CityMesh>();
+        private Dictionary<long, CityMesh> meshes = new Dictionary<long, CityMesh>();
         private readonly Dictionary<int, CityMesh> solids = new Dictionary<int, CityMesh>();
 
         public CityBuilder(string id, string name, int seed)
@@ -426,6 +426,61 @@ namespace RavenM.Cities
             anchor = oldAnchor;
         }
 
+        /// <summary>
+        /// What happens with the things that are being built.
+        /// </summary>
+        private enum Stage
+        {
+            Both,
+            /// <summary>Only what they stop, and their colors</summary>
+            Plan,
+            /// <summary>Only what can be seen</summary>
+            Draw,
+        }
+
+        private Stage stage;
+        private List<CityMesh> drawn;
+
+        /// <summary>
+        /// Builds something that only gets its looks when someone comes close. Until then it only stops people and bullets.
+        /// Uses its own random numbers, so that it's the same each time.
+        /// </summary>
+        private void Inside(Action build)
+        {
+            int seed = Random.Range(0, int.MaxValue), part = PartOf(anchor);
+            V3 spot = origin, from = anchor;
+            float yaw = turn;
+            var usual = Random;
+
+            Random = new CityRandom(seed);
+            stage = Stage.Plan;
+            build();
+            stage = Stage.Both;
+            Random = usual;
+
+            Map.Inside.TryGetValue(part, out var others);
+            Map.Inside[part] = () =>
+            {
+                if (others == null)
+                {
+                    drawn = new List<CityMesh>();
+                    meshes = new Dictionary<long, CityMesh>();
+                }
+                else
+                {
+                    others();
+                }
+                Random = new CityRandom(seed);
+                stage = Stage.Draw;
+                detail = CityDetail.Close;
+                origin = spot;
+                anchor = from;
+                SetTurn(yaw);
+                build();
+                return drawn;
+            };
+        }
+
         private const int PART_SIZE = 48, PARTS = CityMap.SIZE / PART_SIZE;
 
         private static int PartOf(V3 spot)
@@ -440,7 +495,8 @@ namespace RavenM.Cities
         /// </summary>
         private void Glazing(float x, float y, float z, float width, float height)
         {
-            Map.Panes.Add(new CityPane { Center = World(x, y + height / 2f, z), Yaw = turn, Width = width, Height = height, Part = PartOf(anchor) });
+            if (stage != Stage.Draw)
+                Map.Panes.Add(new CityPane { Center = World(x, y + height / 2f, z), Yaw = turn, Width = width, Height = height, Part = PartOf(anchor) });
         }
 
         private CityMesh MeshFor(int surface, V3 position)
@@ -452,17 +508,20 @@ namespace RavenM.Cities
             {
                 // A whole house has to change at once.
                 changing = PartOf(anchor);
-                chunk = 100 + changing + ((int)detail - 1) * PARTS * PARTS;
+                chunk = 300 + changing + ((int)detail - 1) * PARTS * PARTS;
             }
             for (long part = 0; ; part++)
             {
                 // Meshes can't have more than 65535 vertices.
-                long key = (part * 1000 + chunk) * 1000 + material;
+                long key = (part * 10000 + chunk) * 1000 + material;
                 if (!meshes.TryGetValue(key, out var mesh))
                 {
                     mesh = new CityMesh { Material = material, Detail = detail, Part = changing };
                     meshes[key] = mesh;
-                    Map.Meshes.Add(mesh);
+                    if (stage == Stage.Draw)
+                        drawn.Add(mesh);
+                    else
+                        Map.Meshes.Add(mesh);
                 }
                 if (mesh.Vertices.Count < 60000)
                     return mesh;
@@ -504,6 +563,12 @@ namespace RavenM.Cities
             if (normal.Length < 1e-5f)
                 return;
             normal = normal.Normalized;
+            if (stage == Stage.Plan)
+            {
+                if (solid)
+                    AddSolid(middle, a, b, c, d);
+                return;
+            }
 
             var mesh = MeshFor(surface, middle);
             int first = mesh.Vertices.Count;
@@ -552,16 +617,25 @@ namespace RavenM.Cities
             if (mesh.Detail == CityDetail.Always && Math.Abs(normal.Y) < 0.3f)
                 walls.Add(new Side { Mesh = mesh, First = first, Surface = surface, Size = V3.Cross(c - a, d - b).Length / 2f });
 
-            if (solid)
-            {
-                var shape = SolidFor(middle);
-                first = shape.Vertices.Count;
-                shape.Vertices.Add(a);
-                shape.Vertices.Add(b);
-                shape.Vertices.Add(c);
-                shape.Vertices.Add(d);
-                AddTriangles(shape.Triangles, first, a, b, c, d);
-            }
+            if (solid && stage != Stage.Draw)
+                AddSolid(middle, a, b, c, d);
+        }
+
+        private void AddSolid(V3 middle, V3 a, V3 b, V3 c, V3 d)
+        {
+            var shape = SolidFor(middle);
+            int first = shape.Vertices.Count;
+            shape.Vertices.Add(a);
+            shape.Vertices.Add(b);
+            shape.Vertices.Add(c);
+            shape.Vertices.Add(d);
+            AddTriangles(shape.Triangles, first, a, b, c, d);
+        }
+
+        private void AddBox(CityBox box)
+        {
+            if (stage != Stage.Draw)
+                Map.Boxes.Add(box);
         }
 
         private static void AddTriangles(List<int> triangles, int first, V3 a, V3 b, V3 c, V3 d)
@@ -596,7 +670,7 @@ namespace RavenM.Cities
                 if (origin.Y - Height(origin.X, origin.Z) > 0.6f)
                     Face(top == -1 ? surface : top, World(-w, 0f, d), World(-w, 0f, -d), World(w, 0f, -d), World(w, 0f, d), false);
                 if (solid)
-                    Map.Boxes.Add(new CityBox { Center = World(0f, height / 2f, 0f), Size = new V3(width, height, depth), Yaw = turn });
+                    AddBox(new CityBox { Center = World(0f, height / 2f, 0f), Size = new V3(width, height, depth), Yaw = turn });
             });
         }
 
@@ -690,7 +764,7 @@ namespace RavenM.Cities
             if (solid)
             {
                 float flat = (float)Math.Sqrt(forward.X * forward.X + forward.Z * forward.Z);
-                Map.Boxes.Add(new CityBox
+                AddBox(new CityBox
                 {
                     Center = (a + b) * 0.5f,
                     Size = new V3(width, height, (b - a).Length),

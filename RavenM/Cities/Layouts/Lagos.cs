@@ -48,7 +48,7 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Glass(0x6F98A0), b.Glass(0x8FAAA0), b.Windows(0xD9CDB0), b.Glass(0x54707A) }, Signs = signs, Roofs = new[] { b.Concrete(0xB9AE98) }, Trim = pale, Inside = b.Plaster(0xE6E0D0), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 20, Open = 0.75f, MinWidth = 15f, MaxWidth = 20f,
+                Walls = new[] { b.Glass(0x6F98A0), b.Glass(0x8FAAA0), b.Windows(0xD9CDB0), b.Glass(0x54707A) }, Signs = signs, Roofs = new[] { b.Concrete(0xB9AE98) }, Trim = pale, Inside = b.Plaster(0xE6E0D0), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 20, MinWidth = 15f, MaxWidth = 20f,
             };
             low.Others = new[] { block };
             low.Mix = 0.2f;
@@ -239,7 +239,7 @@ namespace RavenM.Cities.Layouts
                             {
                                 foreach (float px in new[] { -3f, 3f })
                                     foreach (float pz in new[] { -2.2f, 2.2f })
-                                        b.Cylinder(px, -8f, pz, 0.16f, 8f, pole, 5, false);
+                                        b.Cylinder(px, -8f, pz, 0.16f, 8f, pole, 5);
                                 b.Box(0f, -0.4f, 0f, 7f, 0.4f, 6.4f, b.Planks());
                                 // Three walls and a front with a wide door
                                 b.Box(0f, 0f, 2.5f, 6.4f, height, 0.14f, wall);

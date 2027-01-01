@@ -53,8 +53,8 @@ namespace RavenM.Cities
             Taper(0f, waist - 0.12f, 0f, 1.76f, length, 0.12f, 1.62f, length - 0.3f, body, -1, 0f, false);
             float cabin = length - hood - trunk, middle = front + hood + cabin / 2f;
             Taper(0f, waist, middle, 1.6f, cabin, roof - waist, 1.3f, Math.Max(0.8f, cabin - (kind == 0 ? 1.15f : 0.65f)), glass, body, 0f, false, 0f, kind == 0 ? 0.05f : 0.15f);
-            Map.Boxes.Add(new CityBox { Center = World(0f, waist / 2f, 0f), Size = new V3(1.8f, waist, length), Yaw = turn });
-            Map.Boxes.Add(new CityBox { Center = World(0f, (waist + roof) / 2f, middle), Size = new V3(1.5f, roof - waist, cabin * 0.8f), Yaw = turn });
+            AddBox(new CityBox { Center = World(0f, waist / 2f, 0f), Size = new V3(1.8f, waist, length), Yaw = turn });
+            AddBox(new CityBox { Center = World(0f, (waist + roof) / 2f, middle), Size = new V3(1.5f, roof - waist, cabin * 0.8f), Yaw = turn });
 
             Only(CityDetail.Near, () =>
             {
@@ -117,9 +117,9 @@ namespace RavenM.Cities
 
         #region Obstacles
 
-        private void Solid(float x, float y, float z, float width, float height, float depth)
+        public void Solid(float x, float y, float z, float width, float height, float depth)
         {
-            Map.Boxes.Add(new CityBox { Center = World(x, y + height / 2f, z), Size = new V3(width, height, depth), Yaw = turn });
+            AddBox(new CityBox { Center = World(x, y + height / 2f, z), Size = new V3(width, height, depth), Yaw = turn });
         }
 
         /// <summary>

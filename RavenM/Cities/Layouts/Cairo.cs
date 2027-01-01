@@ -273,7 +273,7 @@ namespace RavenM.Cities.Layouts
             int red = b.Plaster(0xC07A5C), trim = b.Paint(0xE6D3AE), pane = b.Paint(0x4A4A44);
             b.Landmark(x, z, 180f, 40f, 24f, () =>
             {
-                b.Box(0f, -1f, 0f, 38f, 11f, 20f, red);
+                b.Hall(0f, -1f, 0f, 38f, 11f, 20f, red);
                 b.Box(0f, 10f, 0f, 38.8f, 0.9f, 20.8f, trim);
                 b.Box(0f, -1f, -9f, 11f, 15f, 6f, red);
                 b.Box(0f, 14f, -9f, 11.8f, 0.9f, 6.8f, trim);
@@ -308,11 +308,11 @@ namespace RavenM.Cities.Layouts
             int pane = b.Paint(0x3F4A4A), trim = b.Paint(0xEBDDB8);
             b.Landmark(x, z, 225f, 40f, 16f, () =>
             {
-                b.Box(0f, -1f, 0f, 38f, 10f, 13f, stone);
+                b.Hall(0f, -1f, 0f, 38f, 10f, 13f, stone);
                 foreach (float part in new[] { -16f, 0f, 16f })
                 {
                     float w = part == 0f ? 12f : 7f, h = part == 0f ? 15f : 12f;
-                    b.Box(part, -1f, -0.4f, w, h, 14f, stone);
+                    b.Hall(part, -1f, -0.4f, w, h, 14f, stone);
                     for (float along = -w / 2f + 0.6f; along < w / 2f; along += 1.2f)
                         b.Box(part + along, h - 1f, -7f, 0.6f, 1.2f, 0.5f, trim, -1, 0f, false);
                     b.Slab(part, 0f, -7.4f, w * 0.45f, h * 0.45f, 0.1f, pane);

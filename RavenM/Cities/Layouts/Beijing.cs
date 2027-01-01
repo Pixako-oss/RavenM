@@ -215,7 +215,7 @@ namespace RavenM.Cities.Layouts
                     for (int i = 0; i < pillars; i++)
                     {
                         float along = -width * 0.46f + width * 0.92f * i / (pillars - 1f);
-                        b.Cylinder(along, 0f, -depth * 0.46f, 0.32f, height, wood, 8, false);
+                        b.Cylinder(along, 0f, -depth * 0.46f, 0.32f, height, wood, 8);
                         if (i + 1 < pillars)
                             b.Slab(along + width * 0.46f / (pillars - 1f), 0.3f, -depth * 0.35f, width * 0.6f / (pillars - 1f), height * 0.62f, 0.1f, pane);
                     }
@@ -343,8 +343,8 @@ namespace RavenM.Cities.Layouts
             b.Landmark(x, z, yaw, width, depth, () =>
             {
                 b.Box(0f, -1f, 0f, width, 2f, depth, marble);
-                b.Box(0f, 1f, 1f, width - 4f, height, depth - 6f, b.Stone(0xDDD2B8));
-                b.Box(0f, 1f, 0f, width * 0.36f, height + 2f, depth - 3.4f, b.Stone(0xDDD2B8));
+                b.Hall(0f, 1f, 1f, width - 4f, height, depth - 6f, b.Stone(0xDDD2B8));
+                b.Hall(0f, 1f, 0f, width * 0.36f, height + 2f, depth - 3.4f, b.Stone(0xDDD2B8));
                 b.Box(0f, height + 1f, 1f, width - 2.6f, 0.9f, depth - 4.6f, gold);
                 b.Box(0f, height + 3f, 0f, width * 0.36f + 1.2f, 1f, depth - 2.2f, gold);
                 foreach (float face in new[] { 0f, 180f })
@@ -394,7 +394,7 @@ namespace RavenM.Cities.Layouts
                     b.Round(0f, y, 0f, 20, floor == 0 ? wood : green, true, radius * 0.86f, 0f, radius * 0.86f, tall);
                     for (int i = 0; i < 12; i++)
                     {
-                        b.Cylinder(CityMath.Sin(i * 30f) * radius, y, CityMath.Cos(i * 30f) * radius, 0.35f, tall, wood, 8, false);
+                        b.Cylinder(CityMath.Sin(i * 30f) * radius, y, CityMath.Cos(i * 30f) * radius, 0.35f, tall, wood, 8);
                         if (floor == 0)
                             b.At(0f, y, 0f, i * 30f + 15f, () => b.Slab(0f, 0.3f, -radius * 0.85f, 2.6f, 4f, 0.12f, pane));
                     }
@@ -469,12 +469,12 @@ namespace RavenM.Cities.Layouts
             int glass = b.Glass(0x5F7078, 0x3F484C);
             b.Landmark(x, z, 0f, 48f, 48f, () =>
             {
-                b.Taper(-13f, -1f, 13f, 20f, 20f, 76f, 16f, 16f, glass, -1, 0f, true, 3.4f, -3.4f);
-                b.Taper(13f, -1f, -13f, 20f, 20f, 66f, 16f, 16f, glass, -1, 0f, true, -3.4f, 3.4f);
-                b.Box(-13f, -1f, -6f, 20f, 12f, 28f, glass);
-                b.Box(3f, -1f, -13f, 22f, 12f, 20f, glass);
-                b.Box(-9.6f, 62f, -2.8f, 16f, 14f, 41f, glass);
-                b.Box(0f, 62f, -9.6f, 36f, 14f, 16f, glass);
+                b.Hall(-10.5f, -1f, 10.5f, 17f, 63f, 17f, glass);
+                b.Hall(10.5f, -1f, -10.5f, 17f, 63f, 17f, glass);
+                b.Hall(-10.5f, -1f, -9f, 19f, 12f, 24f, glass);
+                b.Hall(0.5f, -1f, -11f, 6f, 12f, 19f, glass);
+                b.Hall(-10.5f, 62f, 0f, 17.4f, 14f, 38.4f, glass);
+                b.Hall(1.5f, 62f, -10.5f, 35.4f, 14f, 17.4f, glass);
             });
         }
 

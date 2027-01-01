@@ -58,7 +58,7 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Glass(0x6A94A4), b.Glass(0x8FB0B8), b.Windows(0xD9D3C4) }, Signs = signs, Roofs = new[] { b.Concrete(0xB5AE9E) }, Trim = white, Inside = b.Plaster(0xE6E2D8), Window = CityWindow.Lines, MinFloors = 12, MaxFloors = 26, Open = 0.75f, MinWidth = 16f, MaxWidth = 21f, Behind = 0.4f, Others = new[] { brick }, Mix = 0.35f,
+                Walls = new[] { b.Glass(0x6A94A4), b.Glass(0x8FB0B8), b.Windows(0xD9D3C4) }, Signs = signs, Roofs = new[] { b.Concrete(0xB5AE9E) }, Trim = white, Inside = b.Plaster(0xE6E2D8), Window = CityWindow.Lines, MinFloors = 12, MaxFloors = 26, MinWidth = 16f, MaxWidth = 21f, Behind = 0.4f, Others = new[] { brick }, Mix = 0.35f,
             };
             b.Horizon(b.Grass(0x86A05C, 0x718A4C), flat, 0.1f);
             b.NoDistantHouses = (x, z) => x > 300f;
@@ -135,7 +135,7 @@ namespace RavenM.Cities.Layouts
             b.Landmark(88f, -52f, 180f, 40f, 11f, () =>
             {
                 int pane = b.Paint(0x4A3A2E);
-                b.Box(0f, -1f, 0.8f, 38f, 9f, 8f, white);
+                b.Hall(0f, -1f, 0.8f, 38f, 9f, 8f, white);
                 b.Gable(0f, 8f, 0.8f, 39f, 9.4f, 2.6f, b.RoofTiles(0xB5603E), white);
                 for (int i = -5; i <= 5; i++)
                 {
@@ -208,15 +208,15 @@ namespace RavenM.Cities.Layouts
             int pink = b.Plaster(0xD98A80), trim = b.Paint(0xF0DCCB), pane = b.Paint(0x4A3E3E), roof = b.Paint(0x5F666A);
             b.Landmark(x, z, 90f, 66f, 34f, () =>
             {
-                b.Box(0f, -1f, 2f, 64f, 14f, 27f, pink);
+                b.Hall(0f, -1f, 2f, 64f, 14f, 27f, pink);
                 foreach (float side in new[] { -1f, 1f })
                 {
-                    b.Box(side * 24f, -1f, -0.4f, 15f, 17f, 29f, pink);
+                    b.Hall(side * 24f, -1f, -0.4f, 15f, 17f, 29f, pink);
                     b.Taper(side * 24f, 16f, -0.4f, 15.6f, 29.6f, 2f, 11f, 25f, roof);
                     b.Slab(side * 24f, 15.4f, -14.9f, 15.6f, 0.7f, 0.5f, trim, false);
                 }
                 // The high arch between both halves
-                b.Box(0f, -1f, -1.4f, 13f, 18f, 27f, pink);
+                b.Hall(0f, -1f, -1.4f, 13f, 18f, 27f, pink);
                 b.Slab(0f, 0f, -14.9f, 6f, 9f, 0.1f, pane);
                 b.Arch(0f, 9f, -15f, 3.4f, 3.4f, 0.8f, 0.8f, trim, 0f, 12, false);
                 b.Disc(0f, 9f, -14.96f, 3f, pane, 16);
@@ -253,10 +253,10 @@ namespace RavenM.Cities.Layouts
             b.Landmark(x, z, 0f, 15f, 15f, () =>
             {
                 b.Box(0f, -0.6f, 0f, 14f, 1.6f, 14f, stone);
-                b.Box(0f, 1f, 0f, 9f, 6f, 9f, stone);
-                b.Box(0f, 7f, 0f, 7f, 32f, 7f, brick);
+                b.Hall(0f, 1f, 0f, 9f, 6f, 9f, stone);
+                b.Hall(0f, 7f, 0f, 7f, 32f, 7f, brick);
                 b.Box(0f, 39f, 0f, 8.4f, 1f, 8.4f, stone);
-                b.Box(0f, 40f, 0f, 7f, 7f, 7f, brick);
+                b.Hall(0f, 40f, 0f, 7f, 7f, 7f, brick);
                 b.Box(0f, 47f, 0f, 8.4f, 1f, 8.4f, stone);
                 b.Round(0f, 48f, 0f, 8, stone, false, 2.8f, 0f, 2.8f, 3f);
                 b.Dome(0f, 51f, 0f, 3.2f, 3.4f, copper, 8, false);

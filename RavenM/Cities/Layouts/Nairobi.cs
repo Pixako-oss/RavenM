@@ -41,7 +41,7 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Glass(0x6A94A0), b.Glass(0x86A898), b.Windows(0xD6C8AA), b.Glass(0x4F6C78) }, Signs = signs, Roofs = new[] { b.Concrete(0xB5A994) }, Trim = pale, Inside = b.Plaster(0xE6E0D0), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 20, Open = 0.75f, MinWidth = 15f, MaxWidth = 20f,
+                Walls = new[] { b.Glass(0x6A94A0), b.Glass(0x86A898), b.Windows(0xD6C8AA), b.Glass(0x4F6C78) }, Signs = signs, Roofs = new[] { b.Concrete(0xB5A994) }, Trim = pale, Inside = b.Plaster(0xE6E0D0), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 20, MinWidth = 15f, MaxWidth = 20f,
             };
             town.Others = new[] { tower };
             town.Mix = 0.28f;
@@ -84,7 +84,7 @@ namespace RavenM.Cities.Layouts
             int kicc = b.Point("City Square", 2f, 32f, -1, 11f);
             int market = b.Point("City Market", -16f, 156f, -1, 12f);
             int river = b.Point("River Road", 116f, 150f, -1, 12f);
-            int lions = b.Point("Lion Rock", 200f, -148f, -1, 12f, 18f, 80f);
+            int lions = b.Point("Lion Rock", 200f, -148f, -1, 14f, 18f, 80f);
             int east = b.Point("Eastleigh", 220f, 222f, 1, 13f);
             b.Link(lodge, kibera, lodge, hole, lodge, station, kibera, park, kibera, station, park, market, park, kicc, hole, station, hole, lions, station, kicc, kicc, market, kicc, river, market, river, river, east, lions, east, station, lions, market, east);
 
@@ -156,7 +156,7 @@ namespace RavenM.Cities.Layouts
             int clay = b.Paint(0xC4885C), dark = b.Paint(0x7A5238), pane = b.Paint(0x3F4A4C), stone = b.Stone(0xC9BB9C);
             b.Landmark(x, z, 0f, 62f, 42f, () =>
             {
-                b.Box(-6f, -1f, 2f, 34f, 9f, 30f, stone);
+                b.Hall(-6f, -1f, 2f, 34f, 9f, 30f, stone);
                 b.Cylinder(-6f, 8f, 4f, 9.6f, 78f, pane, 24);
                 for (int i = 0; i < 24; i++)
                     b.Round(-6f, 9.6f + i * 3.2f, 4f, 24, clay, false, 9.7f, 0f, 10.3f, 0.3f, 10.3f, 1.3f, 9.7f, 1.6f);
@@ -185,8 +185,8 @@ namespace RavenM.Cities.Layouts
             int wall = b.Plaster(0xE9DCBE), trim = b.Paint(0xA8543C), pane = b.Paint(0x3F4A4C), steel = b.Paint(0x8A8078), wood = b.Planks(0x5F4A36), gravel = b.Dirt(0x8E8476, 0x7A7064);
             b.Landmark(x, z, 180f, 74f, 12f, () =>
             {
-                b.Box(0f, -1f, 0f, 72f, 8f, 9f, wall);
-                b.Box(0f, -1f, -0.4f, 14f, 13f, 10f, wall);
+                b.Hall(0f, -1f, 0f, 72f, 8f, 9f, wall);
+                b.Hall(0f, -1f, -0.4f, 14f, 13f, 10f, wall);
                 foreach (float part in new[] { -22f, 22f })
                     b.Gable(part, 7f, 0f, 30f, 11f, 3f, b.RoofTiles(0xA8543C), wall);
                 b.Gable(0f, 12f, -0.4f, 15f, 11.4f, 4f, b.RoofTiles(0xA8543C), wall);
@@ -235,7 +235,7 @@ namespace RavenM.Cities.Layouts
                 for (int i = 1; i < SIDES; i++)
                     b.At(0f, 0f, 0f, i * 360f / SIDES, () => b.Box(0f, -1f, -5.6f, 3.1f, 4f, 0.3f, wall));
                 for (int i = 0; i < SIDES; i++)
-                    b.At(0f, 0f, 0f, (i + 0.5f) * 360f / SIDES, () => b.Cylinder(0f, 0f, -6.9f, 0.14f, 3f, pole, 5, false));
+                    b.At(0f, 0f, 0f, (i + 0.5f) * 360f / SIDES, () => b.Cylinder(0f, 0f, -6.9f, 0.14f, 3f, pole, 5));
                 b.Round(0f, 2.8f, 0f, 14, straw, true, 7.8f, 0f, 4.4f, 2.8f, 0.3f, 5.4f);
                 b.Box(0f, 0f, 3f, 3f, 0.9f, 1.2f, pole);
             });
@@ -265,6 +265,7 @@ namespace RavenM.Cities.Layouts
                     for (int i = 0; i < 4; i++)
                         b.Box(side * 0.24f, 4f + i * 0.5f, -1.16f - i * 0.23f, 0.03f, 0.3f, 0.24f, spot, -1, 0f, false);
                 }
+                b.Solid(0f, 0f, 0f, 1.1f, 3.5f, 2.6f);
                 b.Beam(new V3(0f, 3.1f, 1.3f), new V3(0f, 2f, 1.6f), 0.08f, 0.08f, spot, false);
             });
             b.Reserve(x, z, 3f, 4f, yaw);
@@ -284,6 +285,7 @@ namespace RavenM.Cities.Layouts
                 for (int i = 0; i < 6; i++)
                     b.Box(0f, 0.74f, -0.62f + i * 0.25f, 0.57f, 0.64f, 0.09f, black, -1, 0f, false);
                 b.Beam(new V3(0f, 1.4f, -0.5f), new V3(0f, 1.95f, -0.9f), 0.07f, 0.16f, black, false);
+                b.Solid(0f, 0f, 0f, 0.55f, 1.4f, 1.6f);
                 b.Box(0f, 1.42f, -1.5f, 0.2f, 0.2f, 0.12f, black, -1, 0f, false);
             });
             b.Reserve(x, z, 1.5f, 3f, yaw);
@@ -296,6 +298,7 @@ namespace RavenM.Cities.Layouts
             b.OnGround(x, z, yaw, () =>
             {
                 Legs(b, 0.7f * s, 1.1f * s, 1.6f * s, 0.75f * s, skin);
+                b.Solid(0f, 0f, 0f, 2f * s, 1.4f * s, 3f * s);
                 b.Box(0f, 1.3f * s, 0f, 2.1f * s, 2f * s, 3.3f * s, skin);
                 b.Box(0f, 3.1f * s, 0f, 1.4f * s, 0.4f * s, 2.6f * s, skin, -1, 0f, false);
                 b.Box(0f, 1.9f * s, -2.2f * s, 1.3f * s, 1.5f * s, 1.3f * s, skin);

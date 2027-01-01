@@ -50,7 +50,7 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Windows(0xE3D6B8), b.Glass(0x7FA0A4), b.Windows(0xD6C4A4), b.Glass(0x5F8088) }, Signs = signs, Roofs = new[] { b.Concrete(0xBDB29A) }, Trim = pale, Inside = b.Plaster(0xF0E8D2), Window = CityWindow.Lines, MinFloors = 11, MaxFloors = 24, Open = 0.75f, MinWidth = 14f, MaxWidth = 19f,
+                Walls = new[] { b.Windows(0xE3D6B8), b.Glass(0x7FA0A4), b.Windows(0xD6C4A4), b.Glass(0x5F8088) }, Signs = signs, Roofs = new[] { b.Concrete(0xBDB29A) }, Trim = pale, Inside = b.Plaster(0xF0E8D2), Window = CityWindow.Lines, MinFloors = 11, MaxFloors = 24, MinWidth = 14f, MaxWidth = 19f,
             };
             old.Others = new[] { tower, art };
             old.Mix = 0.25f;
@@ -257,8 +257,8 @@ namespace RavenM.Cities.Layouts
             int wall = b.Stone(0xC4AE8C), red = b.Paint(0xA84A3A), pane = b.Paint(0x3F4446), pale = b.Paint(0xEBDFC4);
             b.Landmark(x, z, 90f, 48f, 24f, () =>
             {
-                b.Box(0f, -1f, 0f, 46f, 20f, 18f, wall, pale);
-                b.Box(0f, -1f, -1f, 11f, 23f, 20f, wall, pale);
+                b.Hall(0f, -1f, 0f, 46f, 20f, 18f, wall, pale);
+                b.Hall(0f, -1f, -1f, 11f, 23f, 20f, wall, pale);
                 b.Round(0f, 22f, 0f, 8, wall, false, 5f, 0f, 5f, 4f);
                 b.Dome(0f, 26f, 0f, 5.2f, 6.4f, red, 16);
                 b.Cylinder(0f, 32f, 0f, 0.3f, 5f, pale, 6, false);
@@ -294,10 +294,10 @@ namespace RavenM.Cities.Layouts
             int wall = b.Stone(0xCFAE74), pane = b.Paint(0x3F3A34), slate = b.Paint(0x6F7A78), red = b.RoofTiles(0xA8543C);
             b.Landmark(x, z, 0f, 92f, 28f, () =>
             {
-                b.Box(0f, -1f, 2f, 90f, 15f, 16f, wall);
+                b.Hall(0f, -1f, 2f, 90f, 15f, 16f, wall);
                 foreach (float part in new[] { -30f, 30f })
                     b.Gable(part, 14f, 2f, 30f, 17f, 5f, red, wall);
-                b.Box(0f, -1f, 0f, 20f, 21f, 20f, wall);
+                b.Hall(0f, -1f, 0f, 20f, 21f, 20f, wall);
                 // The big dome with ribs in the middle
                 b.Round(0f, 20f, 0f, 8, wall, true, 8f, 0f, 8f, 6f);
                 b.Round(0f, 26f, 0f, 8, slate, false, 8.6f, 0f, 7.6f, 5f, 4.6f, 9.4f, 1.2f, 12f);
@@ -311,7 +311,7 @@ namespace RavenM.Cities.Layouts
                         b.Cylinder(side * 10f, -1f, end * 10f, 1.8f, 25f, wall, 8);
                         b.Round(side * 10f, 24f, end * 10f, 8, white, false, 2.2f, 0f, 2.2f, 0.6f, 1.7f, 0.6f, 0.1f, 8f);
                     }
-                    b.Box(side * 42f, -1f, -1f, 9f, 21f, 24f, wall);
+                    b.Hall(side * 42f, -1f, -1f, 9f, 21f, 24f, wall);
                     b.Taper(side * 42f, 20f, -7f, 9f, 10f, 9f, 0.4f, 0.4f, red);
                     b.Taper(side * 42f, 20f, 5f, 9f, 10f, 9f, 0.4f, 0.4f, red);
                     b.Disc(side * 42f, 15f, -13.1f, 2f, white, 16);
@@ -349,9 +349,9 @@ namespace RavenM.Cities.Layouts
             int wall = b.Stone(0xC4AE80), pane = b.Paint(0x3F3A34);
             b.Landmark(x, z, 90f, 34f, 20f, () =>
             {
-                b.Box(-9f, -1f, 0f, 16f, 11f, 13f, wall);
+                b.Hall(-9f, -1f, 0f, 16f, 11f, 13f, wall);
                 b.Gable(-9f, 10f, 0f, 17f, 14f, 6f, b.RoofTiles(0xA8543C), wall);
-                b.Box(8f, -1f, 0f, 8f, 27f, 8f, wall);
+                b.Hall(8f, -1f, 0f, 8f, 27f, 8f, wall);
                 b.Box(8f, 26f, 0f, 9f, 1f, 9f, white);
                 b.Round(8f, 27f, 0f, 8, wall, true, 3.8f, 0f, 3.4f, 22f);
                 b.Round(8f, 49f, 0f, 8, white, false, 4f, 0f, 4f, 0.8f, 3f, 0.8f, 2.6f, 5f, 1.4f, 8f, 0.1f, 13f);
@@ -381,9 +381,9 @@ namespace RavenM.Cities.Layouts
             int stone = b.Stone(0xC4A880), pane = b.Paint(0x3F3A34);
             b.Landmark(x, z, 0f, 18f, 22f, () =>
             {
-                b.Box(0f, -1f, -4f, 14f, 6f, 9f, stone);
+                b.Hall(0f, -1f, -4f, 14f, 6f, 9f, stone);
                 b.Slab(0f, 0f, -8.5f, 3f, 4f, 0.1f, pane);
-                b.Box(0f, -1f, 6f, 15f, 5f, 9f, b.Plaster(0xE9C48C), colors[4]);
+                b.Hall(0f, -1f, 6f, 15f, 5f, 9f, b.Plaster(0xE9C48C), colors[4]);
                 for (int i = 0; i < 6; i++)
                 {
                     float w = 12.6f - i * 1.6f, d = 7.8f - i * 0.9f, y = 5f + i * 2.5f;

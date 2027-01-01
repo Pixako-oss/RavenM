@@ -35,13 +35,13 @@ namespace RavenM.Cities.Layouts
             };
             var modern = new CityStyle
             {
-                Walls = new[] { b.Glass(0x6F949C), b.Windows(0xD6C4A0), b.Glass(0x8FAAA6), b.Windows(0xB58A6C) }, Shops = null, Signs = signs, Roofs = roofs, Trim = b.Paint(0xC9C2B2), Inside = b.Plaster(0xE3DCCB), Window = CityWindow.Lines, MinFloors = 7, MaxFloors = 16, Open = 0.75f, MinWidth = 15f, MaxWidth = 20f,
+                Walls = new[] { b.Glass(0x6F949C), b.Windows(0xD6C4A0), b.Glass(0x8FAAA6), b.Windows(0xB58A6C) }, Shops = null, Signs = signs, Roofs = roofs, Trim = b.Paint(0xC9C2B2), Inside = b.Plaster(0xE3DCCB), Window = CityWindow.Lines, MinFloors = 7, MaxFloors = 16, MinWidth = 15f, MaxWidth = 20f,
             };
             colonial.Others = new[] { modern };
             colonial.Mix = 0.12f;
             var reformaStyle = new CityStyle
             {
-                Walls = modern.Walls, Signs = signs, Roofs = roofs, Trim = modern.Trim, Inside = modern.Inside, Window = CityWindow.Lines, MinFloors = 8, MaxFloors = 18, Open = 0.75f, MinWidth = 15f, MaxWidth = 21f, Sidewalk = 7f, Others = new[] { colonial }, Mix = 0.35f, Behind = 0.6f,
+                Walls = modern.Walls, Signs = signs, Roofs = roofs, Trim = modern.Trim, Inside = modern.Inside, Window = CityWindow.Lines, MinFloors = 8, MaxFloors = 18, MinWidth = 15f, MaxWidth = 21f, Sidewalk = 7f, Others = new[] { colonial }, Mix = 0.35f, Behind = 0.6f,
             };
             var far = new CityStyle { Walls = new[] { b.Windows(0xCDBFA8), b.Windows(0xB9A08C), b.Windows(0xD9CDB8), b.Windows(0xA9A49C) }, Signs = signs, Roofs = roofs, Trim = pale, Inside = colonial.Inside };
             b.Horizon(paving, far, 0.04f);
@@ -110,9 +110,9 @@ namespace RavenM.Cities.Layouts
             b.Landmark(80f, -22f, 0f, 20f, 20f, () =>
             {
                 int glass = b.Glass(0x5F8A96), trim = b.Paint(0xBFC6C6);
-                b.Box(0f, -1f, 0f, 19f, 42f, 19f, glass, trim);
-                b.Box(0f, 41f, 0f, 13f, 50f, 13f, glass, trim);
-                b.Box(0f, 91f, 0f, 9f, 9f, 9f, glass, trim);
+                b.Hall(0f, -1f, 0f, 19f, 42f, 19f, glass, trim);
+                b.Hall(0f, 41f, 0f, 13f, 50f, 13f, glass, trim);
+                b.Hall(0f, 91f, 0f, 9f, 9f, 9f, glass, trim);
                 b.Sign("LATINO", 0f, 85f, -6.8f, 0f, 2.2f, white, 0.2f);
                 b.LatticeTower(new[] { trim }, 3, 100f, 2.4f, 0.4f, 112f, 1f, 0.3f, 126f, 0.2f, 0.2f);
             });
@@ -178,8 +178,8 @@ namespace RavenM.Cities.Layouts
             int pane = b.Paint(0x3A444C), wall = b.Stone(0xD3C6AC);
             b.Landmark(x - 2f, z - 2f, 45f, 26f, 18f, () =>
             {
-                b.Box(0f, -2f, 0f, 25f, 10f, 16f, wall);
-                b.Box(0f, 8f, 3f, 14f, 6f, 9f, wall);
+                b.Hall(0f, -2f, 0f, 25f, 10f, 16f, wall);
+                b.Hall(0f, 8f, 3f, 14f, 6f, 9f, wall);
                 b.Round(0f, 14f, 3f, 12, white, true, 3f, 0f, 3f, 7f, 3.4f, 7f, 3.4f, 8f);
                 b.Slab(0f, 0f, -8f, 3f, 4.4f, 0.1f, pane);
                 for (int side = 0; side < 4; side++)
@@ -228,8 +228,8 @@ namespace RavenM.Cities.Layouts
             int marble = b.Stone(0xEFE9DC), pane = b.Paint(0x4A5A60), orange = b.Paint(0xD98A2E), yellow = b.Paint(0xE9C24A);
             b.Landmark(x, z, 180f, 42f, 28f, () =>
             {
-                b.Box(0f, -1f, 0f, 40f, 11f, 24f, marble, white);
-                b.Box(0f, -1f, -10f, 16f, 14f, 8f, marble, white);
+                b.Hall(0f, -1f, 0f, 40f, 11f, 24f, marble, white);
+                b.Hall(0f, -1f, -10f, 16f, 14f, 8f, marble, white);
                 b.Arch(0f, 6f, -14.2f, 5f, 5.4f, 1f, 0.8f, white, 0f, 12, false);
                 b.Disc(0f, 6f, -14.1f, 4.6f, pane, 18);
                 b.Slab(0f, 0f, -14f, 9f, 6f, 0.1f, pane);
@@ -267,14 +267,14 @@ namespace RavenM.Cities.Layouts
             int trim = b.Paint(0xE0D3B8), dark = b.Paint(0x4A3526), red = b.Stone(0x9C6A58), pane = b.Paint(0x35302C);
             b.Landmark(x, z, 0f, 48f, 38f, () =>
             {
-                b.Box(-4f, -1f, 3f, 30f, 14f, 30f, stone);
+                b.Hall(-4f, -1f, 3f, 30f, 14f, 30f, stone);
                 b.Round(-4f, 13f, 6f, 8, stone, true, 5.4f, 0f, 5.4f, 5f);
                 b.Dome(-4f, 18f, 6f, 5.6f, 5.4f, b.Paint(0xC9A23C), 12);
                 b.Round(-4f, 23f, 6f, 8, trim, false, 1.2f, 0f, 1.2f, 3f, 0f, 5f);
                 foreach (float side in new[] { -1f, 1f })
                 {
                     float at = -4f + side * 14f;
-                    b.Box(at, -1f, -12f, 9f, 18f, 9f, stone);
+                    b.Hall(at, -1f, -12f, 9f, 18f, 9f, stone);
                     b.Box(at, 17f, -12f, 7.6f, 7f, 7.6f, stone);
                     b.Box(at, 24f, -12f, 6f, 4f, 6f, stone);
                     b.Round(at, 28f, -12f, 10, trim, false, 2.6f, 0f, 3f, 1.4f, 2.4f, 3f, 0.5f, 4.4f);
@@ -293,7 +293,7 @@ namespace RavenM.Cities.Layouts
                 b.Box(-4f, 13f, -11f, 10f, 4f, 2f, stone);
                 b.Disc(-4f, 15f, -12.1f, 1.4f, trim, 16);
                 // The chapel of red stone next to it
-                b.Box(18f, -1f, -4f, 11f, 11f, 14f, red);
+                b.Hall(18f, -1f, -4f, 11f, 11f, 14f, red);
                 b.Box(18f, 9f, -10.6f, 7f, 6f, 1.4f, trim);
                 b.Slab(18f, 0f, -11f, 5f, 9f, 0.4f, trim);
                 b.Slab(18f, 0f, -11.4f, 2f, 3.6f, 0.1f, dark);
@@ -306,9 +306,9 @@ namespace RavenM.Cities.Layouts
             int wall = b.Stone(0x9C6E5C), trim = b.Paint(0xE0D3B8), pane = b.Paint(0x3A3430), awning = b.Paint(0x7A3A3A);
             b.Landmark(x, z, 90f, 92f, 18f, () =>
             {
-                b.Box(0f, -1f, 0f, 90f, 13f, 15f, wall);
+                b.Hall(0f, -1f, 0f, 90f, 13f, 15f, wall);
                 foreach (float part in new[] { -42f, 0f, 42f })
-                    b.Box(part, -1f, -0.4f, 8f, 16f, 15.8f, wall);
+                    b.Hall(part, -1f, -0.4f, 8f, 16f, 15.8f, wall);
                 b.Box(0f, 15f, -4f, 4f, 3.4f, 2f, wall);
                 b.Round(0f, 18.4f, -4f, 10, b.Paint(0xC9A23C), false, 0.8f, 0f, 0.9f, 0.6f, 0f, 1.6f);
                 foreach (float face in new[] { 0f, 180f })
