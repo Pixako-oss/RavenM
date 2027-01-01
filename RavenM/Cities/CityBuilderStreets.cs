@@ -203,18 +203,14 @@ namespace RavenM.Cities
         /// A bridge that can be driven on. It starts and ends on the ground.
         /// </summary>
         /// <param name="rise">How much higher the middle is</param>
-        public void Bridge(float ax, float az, float bx, float bz, float width, float rise, int deck, int side, float railing = 1f, bool piers = true)
+        public void Bridge(float ax, float az, float bx, float bz, float width, float rise, int deck, int side, float railing = 1f, bool piers = true, CityBridge kind = CityBridge.Plain)
         {
             float startY = Height(ax, az), endY = Height(bx, bz);
             float length = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
             float yaw = Direction(ax, az, bx, bz);
-            int parts = Math.Max(4, (int)(length / 9f));
-            V3 Spot(float t)
-            {
-                // Flat at both ends, so that vehicles don't get stuck.
-                float height = CityMath.Lerp(startY, endY, t) + rise * CityMath.Smooth(0f, 0.38f, Math.Min(t, 1f - t));
-                return new V3(CityMath.Lerp(ax, bx, t), height + 0.06f, CityMath.Lerp(az, bz, t));
-            }
+            int parts = Math.Max(4, (int)(length / (kind == CityBridge.Plain ? 9f : 4.5f)));
+            // Flat at both ends, so that vehicles don't get stuck.
+            V3 Spot(float t) => new V3(CityMath.Lerp(ax, bx, t), CityMath.Lerp(startY, endY, t) + rise * CityMath.Smooth(0f, 0.38f, Math.Min(t, 1f - t)) + 0.06f, CityMath.Lerp(az, bz, t));
 
             // The street goes on towards the bridge, and over it.
             int street = Asphalt, curb = Material(CityTexture.Stone, 0xBFBBB0, 0, 4f), line = Paint(0xE3E0D6);
@@ -260,20 +256,28 @@ namespace RavenM.Cities
                             Face(curb, b + foot, b + foot + up, a + foot + up, a + foot, false);
                     }
                 }
+                if (kind == CityBridge.Hanging)
+                    SteelDeck(a, b, across, width, deck, side);
+                if (kind == CityBridge.Arches)
+                    Balustrade(a, b, across, width, side);
                 foreach (float edge in new[] { -1f, 1f })
                 {
                     var shift = new V3(CityMath.Cos(yaw), 0f, -CityMath.Sin(yaw)) * (edge * (width / 2f - 0.2f));
                     shift.Y = railing / 2f;
-                    if (railing > 0f)
+                    if (railing > 0f && kind == CityBridge.Plain)
                         Beam(a + shift, b + shift, 0.4f, railing, side);
                 }
-                if (piers && i > 0 && i % 3 == 0)
+                if (piers && kind == CityBridge.Plain && i > 0 && i % 3 == 0)
                 {
                     float ground = Height(a.X, a.Z);
                     if (a.Y - ground > 3f)
                         Box(a.X, ground - 1f, a.Z, width * 0.7f, a.Y - ground, 2.2f, side, -1, yaw);
                 }
             }
+            if (kind == CityBridge.Hanging)
+                HangingParts(Spot, length, yaw, width, side);
+            if (kind == CityBridge.Arches)
+                StoneArches(Spot, length, yaw, width, side);
             Mark((ax + bx) / 2f, (az + bz) / 2f, width + 4f, length + 8f, yaw, ROAD);
         }
 
