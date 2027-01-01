@@ -18,6 +18,8 @@ namespace RavenM.Strategy
         private const float ROUT_TIME = 25f;
         private const float ROUT_GRACE = 60f;
         private const float DEPLOY_INTERVAL = 5f;
+        // So that everyone knows the plane before someone gets in.
+        private const float PILOT_DELAY = 1f;
 
         private class Soldier
         {
@@ -37,7 +39,14 @@ namespace RavenM.Strategy
             public Vehicle Vehicle;
 
             // Unity destroys the object some time after the vehicle.
-            public bool IsLost => IsDeployed && (Vehicle == null || Vehicle.dead || Vehicle.burning);
+            public bool IsLost => IsDeployed && (Vehicle == null || Vehicle.dead || Vehicle.burning || Kind.IsAir && PilotTime == 0f && !Vehicle.HasDriver());
+
+            /// <summary>
+            /// When the pilot of a plane gets in, or 0 if that has happened.
+            /// </summary>
+            public float PilotTime;
+            public Order Order;
+            public float NextGoal;
         }
 
         private readonly int[] soldierCounts;
@@ -81,7 +90,8 @@ namespace RavenM.Strategy
                     }
                 }
                 // Mixed, so that the divisions arrive together.
-                soldiers[team] = soldiers[team].OrderBy(x => Random.value).ToList();
+                // The pilots have to be there first, as some places at the end belong to players.
+                soldiers[team] = soldiers[team].OrderBy(x => state.DesignOf(state.GetUnit(x.Unit)).IsAir ? 0 : 1).ThenBy(x => Random.value).ToList();
             }
             cars = cars.OrderBy(x => Random.value).ToList();
         }
@@ -101,6 +111,8 @@ namespace RavenM.Strategy
             {
                 car.IsDeployed = false;
                 car.Vehicle = null;
+                car.PilotTime = 0f;
+                car.Order = null;
             }
             Winner = -1;
             Survivors = null;
@@ -128,12 +140,16 @@ namespace RavenM.Strategy
 
             if (Time.time >= nextDeploy)
                 DeployVehicles();
+            UpdatePlanes();
 
             if (Time.time < startTime + ROUT_GRACE)
                 return;
             for (int team = 0; team < 2; team++)
             {
-                if (ActorManager.instance.spawnPoints.Any(x => x.owner == team))
+                // Planes can't hold anything, and nobody could reach them.
+                bool hasPoints = ActorManager.instance.spawnPoints.Any(x => x.owner == team);
+                bool hasGround = Field<int[]>(mode, "tickets").Value[team] > StrategyPlanes.GetFlying(team).Count;
+                if (hasPoints && hasGround)
                 {
                     routTime[team] = 0f;
                     isWarned[team] = false;
@@ -143,7 +159,7 @@ namespace RavenM.Strategy
                 if (!isWarned[team])
                 {
                     isWarned[team] = true;
-                    IngameUI.ShowOverlayText($"{GameManager.instance.GetRichTextColorTeamName(team, ColorVariant.Default)} HAS NO POINTS LEFT AND IS ABOUT TO RETREAT");
+                    IngameUI.ShowOverlayText($"{GameManager.instance.GetRichTextColorTeamName(team, ColorVariant.Default)} {(hasGround ? "HAS NO POINTS LEFT" : "ONLY HAS PLANES LEFT")} AND IS ABOUT TO RETREAT");
                 }
                 if (routTime[team] >= ROUT_TIME)
                 {
@@ -225,7 +241,7 @@ namespace RavenM.Strategy
 
             var spawners = ActorManager.instance.spawnPoints.SelectMany(x => x.vehicleSpawners)
                 .Where(x => x != null && x.enabled && x.spawnPoint != null && x.spawnPoint.owner >= 0).Distinct().OrderBy(x => Random.value).ToList();
-            foreach (var car in cars.Where(x => !x.IsDeployed))
+            foreach (var car in cars.Where(x => !x.IsDeployed && !x.Kind.IsAir))
             {
                 try
                 {
@@ -252,6 +268,98 @@ namespace RavenM.Strategy
                 return;
             car.Vehicle = spawner.SpawnVehicle(prefab);
             car.IsDeployed = true;
+        }
+
+        private void UpdatePlanes()
+        {
+            foreach (var plane in cars.Where(x => x.Kind.IsAir))
+            {
+                try
+                {
+                    UpdatePlane(plane);
+                }
+                catch (Exception e)
+                {
+                    // Once is enough. It goes back to its base.
+                    Plugin.logger.LogError($"Cannot bring {plane.Kind.Name} into the battle: {e}");
+                    if (plane.Vehicle != null && plane.PilotTime > 0f)
+                        UnityEngine.Object.Destroy(plane.Vehicle.gameObject);
+                    plane.Vehicle = null;
+                    plane.IsDeployed = false;
+                    plane.PilotTime = -1f;
+                }
+            }
+        }
+
+        private void UpdatePlane(Car car)
+        {
+            if (car.PilotTime < 0f)
+                return;
+            if (!car.IsDeployed)
+            {
+                // Those who were assigned to the same division.
+                if (FindPilot(car) == null)
+                    return;
+                var prefab = GameArsenal.FindVehicle(car.Kind.Id, car.Team);
+                if (prefab == null || prefab.GetComponent<Airplane>() == null)
+                    throw new InvalidOperationException("The game has no such plane.");
+                StrategyPlanes.FindStart(car.Team, cars.Count(x => x.Kind.IsAir && x.Team == car.Team && x.IsDeployed), out var position, out var rotation);
+                car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
+                car.Vehicle.rigidbody.isKinematic = true;
+                car.PilotTime = Time.time + PILOT_DELAY;
+                car.IsDeployed = true;
+                return;
+            }
+            if (car.Vehicle == null || car.Vehicle.dead)
+                return;
+
+            if (car.PilotTime > 0f)
+            {
+                if (Time.time < car.PilotTime)
+                    return;
+                var pilot = FindPilot(car);
+                // All of them were killed on the ground. Another soldier can do it too.
+                pilot ??= ActorManager.AliveActorsOnTeam(car.Team).FirstOrDefault(x => x.controller is AiActorController && !x.IsSeated());
+                if (pilot == null)
+                    return;
+                var plane = (Airplane)car.Vehicle;
+                plane.rigidbody.isKinematic = false;
+                plane.rigidbody.velocity = plane.transform.forward * StrategyPlanes.START_SPEED;
+                if (!pilot.EnterSeat(plane.seats[0], false, true))
+                    throw new InvalidOperationException("The pilot can't get in.");
+                StrategyPlanes.FinishTakeoff(plane);
+                car.PilotTime = 0f;
+
+                // On its own, so that nobody waits for passengers.
+                var controller = (AiActorController)pilot.controller;
+                controller.squad?.DropMember(controller);
+                plane.aiType = Vehicle.AiType.Roam;
+                var home = ActorManager.instance.spawnPoints.OrderBy(x => x.owner == car.Team ? 0 : 1).First();
+                car.Order = new Order(Order.OrderType.Roam, home, home, true);
+                SetGoal(car);
+                var squad = new Squad(new List<ActorController> { controller }, home, car.Order, plane, 0f);
+                squad.allowRequestNewOrders = false;
+                return;
+            }
+            if (Time.time >= car.NextGoal)
+                SetGoal(car);
+        }
+
+        /// <summary>
+        /// Fly to someone on the other side, as most maps don't tell planes where to go.
+        /// </summary>
+        private static void SetGoal(Car car)
+        {
+            car.NextGoal = Time.time + Random.Range(8f, 14f);
+            var enemies = ActorManager.AliveActorsOnTeam(1 - car.Team).Where(x => !x.IsSeated() || x.seat.vehicle is not Airplane).ToList();
+            if (enemies.Count > 0)
+                car.Order.SetOverrideTargetPosition(enemies[Random.Range(0, enemies.Count)].Position());
+        }
+
+        private Actor FindPilot(Car car)
+        {
+            return places.FirstOrDefault(x => x.Value.Unit == car.Unit && !x.Value.IsDead && x.Key != null && !x.Key.dead && !x.Key.IsSeated()
+                && x.Key.controller is AiActorController controller && controller.squad != null).Key;
         }
 
         private static bool Fits(Vehicle vehicle, VehicleSpawner spawner)

@@ -37,17 +37,27 @@ namespace RavenM.Strategy
     {
         public const int MAX_SOLDIERS = 30;
         public const int MAX_VEHICLES = 6;
+        public const int MAX_PLANES = 4;
         public const int MAX_GROUPS = 6;
         public const int MAX_NAME = 24;
 
         public string Name = string.Empty;
         public bool IsNaval;
+
+        /// <summary>
+        /// Has nothing but planes, and one pilot for each.
+        /// </summary>
+        public bool IsAir;
         public List<SoldierGroup> Soldiers = new List<SoldierGroup>();
         public List<VehicleGroup> Vehicles = new List<VehicleGroup>();
 
         public int SoldierCount => Soldiers.Sum(x => x.Count);
         public int VehicleCount => Vehicles.Sum(x => x.Count);
         public int Price => Soldiers.Sum(x => x.Count * x.Price) + Vehicles.Sum(x => x.Count * x.Price);
+
+        public int MaxVehicles => IsAir ? MAX_PLANES : MAX_VEHICLES;
+
+        public bool Fits(VehicleKind kind) => kind.IsNaval == IsNaval && kind.IsAir == IsAir;
 
         /// <returns>why such a division can't be built, or null if it can</returns>
         public string Check(Arsenal arsenal)
@@ -62,8 +72,14 @@ namespace RavenM.Strategy
                 return "The division needs soldiers.";
             if (SoldierCount > MAX_SOLDIERS)
                 return $"There can be {MAX_SOLDIERS} soldiers at most.";
-            if (VehicleCount > MAX_VEHICLES)
-                return $"There can be {MAX_VEHICLES} vehicles at most.";
+            if (IsNaval && IsAir)
+                return "Ships and planes can't be mixed.";
+            if (VehicleCount > MaxVehicles)
+                return $"There can be {MaxVehicles} {(IsAir ? "planes" : "vehicles")} at most.";
+            if (IsAir && VehicleCount == 0)
+                return "An air division needs a plane.";
+            if (IsAir && (SoldierCount != VehicleCount || Soldiers.Count != 1))
+                return "An air division has one pilot for each plane.";
             if (VehicleCount > SoldierCount)
                 return "Each vehicle needs a driver.";
             foreach (var group in Vehicles)
@@ -71,8 +87,8 @@ namespace RavenM.Strategy
                 var kind = Arsenal.FindVehicle(group.Kind);
                 if (kind == null)
                     return $"The vehicle \"{group.Kind}\" is unknown.";
-                if (kind.IsNaval != IsNaval)
-                    return "Ships and land vehicles can't be mixed.";
+                if (!Fits(kind))
+                    return "Ships, planes, and land vehicles can't be mixed.";
             }
             if (IsNaval && VehicleCount == 0)
                 return "A naval division needs a ship.";
@@ -113,6 +129,7 @@ namespace RavenM.Strategy
             var json = new JSONObject();
             json["name"] = Name;
             json["naval"] = IsNaval;
+            json["air"] = IsAir;
             var soldiers = new JSONArray();
             foreach (var group in Soldiers)
             {
@@ -146,6 +163,7 @@ namespace RavenM.Strategy
             {
                 Name = json["name"].Value,
                 IsNaval = json["naval"].AsBool,
+                IsAir = json["air"].AsBool,
                 Soldiers = json["soldiers"].Children.Select(x => new SoldierGroup
                 {
                     Count = x[0].AsInt,
@@ -170,6 +188,7 @@ namespace RavenM.Strategy
         private static SoldierGroup Medics(int count) => Group(count, "@ASSAULT", "@HANDGUNS", "#ResupplyHealth");
         private static SoldierGroup Marksmen(int count) => Group(count, "@MARKSMAN", "@HANDGUNS", "@GRENADES");
         private static SoldierGroup Rockets(int count) => Group(count, "@ASSAULT", "", "@GRENADES", "@ANTI ARMOR");
+        public static SoldierGroup Pilots(int count) => Group(count, "@CLOSE QUARTERS", "@HANDGUNS", "#ResupplyHealth");
         private static SoldierGroup Crew(int count) => Group(count, "@CLOSE QUARTERS", "@HANDGUNS", "#Repair");
 
         /// <summary>
@@ -215,6 +234,20 @@ namespace RavenM.Strategy
                     IsNaval = true,
                     Soldiers = { Crew(20), Rockets(6), Gunners(4) },
                     Vehicles = { new VehicleGroup { Kind = "AttackBoat", Count = 4 } },
+                },
+                new DivisionDesign
+                {
+                    Name = "Fighters",
+                    IsAir = true,
+                    Soldiers = { Pilots(2) },
+                    Vehicles = { new VehicleGroup { Kind = "AttackPlane", Count = 2 } },
+                },
+                new DivisionDesign
+                {
+                    Name = "Bombers",
+                    IsAir = true,
+                    Soldiers = { Pilots(4) },
+                    Vehicles = { new VehicleGroup { Kind = "BomberPlane", Count = 2 }, new VehicleGroup { Kind = "AttackPlane", Count = 2 } },
                 },
             };
             foreach (var design in designs)

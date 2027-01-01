@@ -76,6 +76,9 @@ namespace RavenM.UI
 
         private void Change()
         {
+            // Each plane has one pilot.
+            if (design.IsAir)
+                design.Soldiers[0].Count = Mathf.Max(1, design.VehicleCount);
             hasChanged = true;
             message = string.Empty;
         }
@@ -146,36 +149,44 @@ namespace RavenM.UI
 
         private void DrawDesign(StrategyModel model, float x, float y, float width)
         {
-            string name = MenuGui.TextField(new Rect(x, y, width - 320f, 50f), design.Name, DivisionDesign.MAX_NAME, "Name", "RavenM.DivisionName");
+            string name = MenuGui.TextField(new Rect(x, y, width - 350f, 50f), design.Name, DivisionDesign.MAX_NAME, "Name", "RavenM.DivisionName");
             if (name != design.Name)
             {
                 design.Name = name;
                 Change();
             }
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < 3; i++)
             {
-                bool isNaval = i == 1;
-                if (MenuGui.Button(new Rect(x + width - 310f + i * 158f, y, 152f, 50f), isNaval ? "NAVAL" : "LAND", 20, true, design.IsNaval == isNaval ? SELECTED : (Color?)null)
-                    && design.IsNaval != isNaval)
+                bool isNaval = i == 1, isAir = i == 2;
+                bool isCurrent = design.IsNaval == isNaval && design.IsAir == isAir;
+                if (MenuGui.Button(new Rect(x + width - 340f + i * 115f, y, 110f, 50f), isNaval ? "NAVAL" : isAir ? "AIR" : "LAND", 20, true, isCurrent ? SELECTED : (Color?)null) && !isCurrent)
                 {
-                    // Never both, so the old vehicles go.
+                    // Never more than one of them, so the old vehicles go.
+                    if (isAir || design.IsAir)
+                    {
+                        design.Soldiers.Clear();
+                        design.Soldiers.Add(isAir ? DivisionDesign.Pilots(1) : new SoldierGroup { Count = 10, Weapons = new[] { "@ASSAULT", "@HANDGUNS", "@GRENADES", string.Empty } });
+                        group = slot = 0;
+                    }
                     design.IsNaval = isNaval;
+                    design.IsAir = isAir;
                     design.Vehicles.Clear();
-                    if (isNaval)
-                        design.Vehicles.Add(new VehicleGroup { Kind = Arsenal.Vehicles.First(v => v.IsNaval).Id });
+                    if (isNaval || isAir)
+                        design.Vehicles.Add(new VehicleGroup { Kind = Arsenal.Vehicles.First(design.Fits).Id });
                     Change();
                 }
             }
             y += 66f;
 
             int soldiers = design.SoldierCount;
-            MenuGui.Label(new Rect(x, y, width, 34f), $"SOLDIERS: {soldiers} OF {DivisionDesign.MAX_SOLDIERS}", 21, MenuGui.TEXT);
+            int maxSoldiers = design.IsAir ? DivisionDesign.MAX_PLANES : DivisionDesign.MAX_SOLDIERS;
+            MenuGui.Label(new Rect(x, y, width, 34f), design.IsAir ? "PILOTS: ONE FOR EACH PLANE" : $"SOLDIERS: {soldiers} OF {maxSoldiers}", 21, MenuGui.TEXT);
             // All soldiers next to each other.
             for (int i = 0, first = 0; i <= design.Soldiers.Count; i++)
             {
-                int end = i < design.Soldiers.Count ? first + design.Soldiers[i].Count : DivisionDesign.MAX_SOLDIERS;
-                for (; first < end && first < DivisionDesign.MAX_SOLDIERS; first++)
-                    Icons.Draw(new Rect(x + 262f + first * 17f, y + 5f, 24f, 24f), "soldier", i < design.Soldiers.Count ? GROUP_COLORS[i % GROUP_COLORS.Length] : MISSING);
+                int end = i < design.Soldiers.Count ? first + design.Soldiers[i].Count : maxSoldiers;
+                for (; first < end && first < maxSoldiers; first++)
+                    Icons.Draw(new Rect(x + (design.IsAir ? 340f : 262f) + first * 17f, y + 5f, 24f, 24f), "soldier", i < design.Soldiers.Count ? GROUP_COLORS[i % GROUP_COLORS.Length] : MISSING);
             }
             MenuGui.Label(new Rect(x + width - 110f, y, 60f, 34f), "EACH", 15, MenuGui.DIM, TextAnchor.MiddleRight);
             y += 38f;
@@ -184,13 +195,13 @@ namespace RavenM.UI
             for (int i = 0; i < design.Soldiers.Count; i++)
             {
                 var item = design.Soldiers[i];
-                if (Small(x, y + 8f, "-", item.Count > 1))
+                if (!design.IsAir && Small(x, y + 8f, "-", item.Count > 1))
                 {
                     item.Count--;
                     Change();
                 }
                 MenuGui.Label(new Rect(x + 42f, y + 8f, 44f, 44f), item.Count.ToString(), 22, MenuGui.TEXT, TextAnchor.MiddleCenter);
-                if (Small(x + 88f, y + 8f, "+", soldiers < DivisionDesign.MAX_SOLDIERS))
+                if (!design.IsAir && Small(x + 88f, y + 8f, "+", soldiers < DivisionDesign.MAX_SOLDIERS))
                 {
                     item.Count++;
                     Change();
@@ -215,7 +226,7 @@ namespace RavenM.UI
                     }
                 }
                 MenuGui.Label(new Rect(x + width - 110f, y, 60f, 60f), $"${item.Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
-                if (Small(x + width - 42f, y + 8f, "x", design.Soldiers.Count > 1))
+                if (!design.IsAir && Small(x + width - 42f, y + 8f, "x", design.Soldiers.Count > 1))
                 {
                     design.Soldiers.RemoveAt(i);
                     group = Mathf.Clamp(group, 0, design.Soldiers.Count - 1);
@@ -224,7 +235,7 @@ namespace RavenM.UI
                 }
                 y += 64f;
             }
-            if (design.Soldiers.Count < DivisionDesign.MAX_GROUPS)
+            if (!design.IsAir && design.Soldiers.Count < DivisionDesign.MAX_GROUPS)
             {
                 if (MenuGui.Button(new Rect(x, y, 300f, 44f), "ADD OTHER SOLDIERS", 18))
                 {
@@ -241,11 +252,11 @@ namespace RavenM.UI
             y += 2f;
 
             int vehicles = design.VehicleCount;
-            MenuGui.Label(new Rect(x, y, width, 34f), $"{(design.IsNaval ? "SHIPS" : "VEHICLES")}: {vehicles} OF {DivisionDesign.MAX_VEHICLES}", 21, MenuGui.TEXT);
+            MenuGui.Label(new Rect(x, y, width, 34f), $"{(design.IsNaval ? "SHIPS" : design.IsAir ? "PLANES" : "VEHICLES")}: {vehicles} OF {design.MaxVehicles}", 21, MenuGui.TEXT);
             y += 38f;
             const int COLUMNS = 4;
             float column = (width + 6f) / COLUMNS;
-            var kinds = Arsenal.Vehicles.Where(v => v.IsNaval == design.IsNaval).ToList();
+            var kinds = Arsenal.Vehicles.Where(design.Fits).ToList();
             for (int i = 0; i < kinds.Count; i++)
             {
                 var kind = kinds[i];
@@ -272,7 +283,7 @@ namespace RavenM.UI
                     return;
                 }
                 MenuGui.Label(new Rect(buttons + 30f, card.y + 40f, 28f, 40f), count.ToString(), 22, count > 0 ? MenuGui.TEXT : MenuGui.DIM, TextAnchor.MiddleCenter);
-                if (MenuGui.Button(new Rect(buttons + 58f, card.y + 40f, 30f, 40f), "+", 22, vehicles < DivisionDesign.MAX_VEHICLES))
+                if (MenuGui.Button(new Rect(buttons + 58f, card.y + 40f, 30f, 40f), "+", 22, vehicles < design.MaxVehicles))
                 {
                     if (item == null)
                         design.Vehicles.Add(new VehicleGroup { Kind = kind.Id });
@@ -344,7 +355,7 @@ namespace RavenM.UI
             else
                 Icons.Draw(new Rect(face.x + 10f, face.y + 10f, 64f, 64f), "soldier", color);
             Icons.Draw(new Rect(area.x + 100f, area.y + 6f, 32f, 32f), role, color);
-            MenuGui.Label(new Rect(area.x + 142f, area.y + 2f, area.width - 142f, 40f), $"{item.Count} x {roleName}", 22, MenuGui.TEXT);
+            MenuGui.Label(new Rect(area.x + 142f, area.y + 2f, area.width - 142f, 40f), $"{item.Count} x {(design.IsAir ? "Pilot" : roleName)}", 22, MenuGui.TEXT);
             MenuGui.Label(new Rect(area.x + 100f, area.y + 44f, area.width - 100f, 36f), $"CHOOSE: {SLOT_NAMES[slot]}", 20, MenuGui.DIM);
 
             const float ROW = 62f;

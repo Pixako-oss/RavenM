@@ -45,6 +45,7 @@ namespace RavenM.UI
         public Action<int, DivisionDesign> Build;
         public Action<List<int>, BoardPoint, int> Move;
         public Action<List<int>> Stop, Repair;
+        public Action<List<int>, bool> SetAirSupport;
 
         /// <summary>
         /// Keep a design, in place of the one with the second name. Returns why it is not possible, or null.
@@ -234,7 +235,10 @@ namespace RavenM.UI
                 if (state != null)
                 {
                     if (state.IsStarted)
+                    {
                         DrawRoutes(model);
+                        DrawAirRange(state);
+                    }
                     for (int i = 0; i < state.Cities.Count; i++)
                         DrawCity(model, i);
                     foreach (var stack in stacks)
@@ -393,7 +397,7 @@ namespace RavenM.UI
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, area.width - 4f, 3f), Color.black);
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, (area.width - 4f) * health, 3f), health > 0.6f ? MenuGui.GREEN : health > 0.3f ? MenuGui.YELLOW : MenuGui.RED);
 
-            int cargo = stack.Units.Sum(x => state.CargoOf(x).Count());
+            int cargo = stack.Units.Sum(x => state.CargoOf(x).Count() + state.WingsOf(x).Count());
             if (stack.Units.Count > 1)
                 Badge(new Rect(area.xMax - 6f, area.y - 12f, 20f, 18f), stack.Units.Count.ToString(), Color.black);
             if (cargo > 0)
@@ -406,15 +410,27 @@ namespace RavenM.UI
             MenuGui.Label(area, text, 15, MenuGui.TEXT, TextAnchor.MiddleCenter);
         }
 
-        private void DrawBattlePlace(StrategyBattle battle)
+        private void DrawBattlePlace(StrategyBattle battle) => Circle(battle.Position, StrategyState.BATTLE_RADIUS, 48, ATTACK);
+
+        private void Circle(BoardPoint middle, float radius, int count, Color color)
         {
-            var place = ToScreen(battle.Position);
-            float radius = StrategyState.BATTLE_RADIUS * scale;
-            for (int i = 0; i < 48; i++)
+            var place = ToScreen(middle);
+            for (int i = 0; i < count; i++)
             {
-                float angle = i / 48f * Mathf.PI * 2f;
-                MenuGui.Fill(new Rect(place.x + Mathf.Cos(angle) * radius - 2f, place.y + Mathf.Sin(angle) * radius - 2f, 4f, 4f), ATTACK);
+                float angle = i / (float)count * Mathf.PI * 2f;
+                var point = new Vector2(place.x + Mathf.Cos(angle) * radius * scale, place.y + Mathf.Sin(angle) * radius * scale);
+                if (map.Contains(point))
+                    MenuGui.Fill(new Rect(point.x - 2f, point.y - 2f, 4f, 4f), color);
             }
+        }
+
+        /// <summary>
+        /// Where the selected planes can join battles.
+        /// </summary>
+        private void DrawAirRange(StrategyState state)
+        {
+            foreach (var place in selected.Select(state.GetUnit).Where(x => state.DesignOf(x).IsAir && !x.IsMoving).GroupBy(x => x.Position).Select(x => x.First()))
+                Circle(place.Position, StrategyState.AIR_RANGE, 90, state.IsReadyToFly(place) ? new Color(0.55f, 0.85f, 1f, 0.9f) : new Color(1f, 1f, 1f, 0.35f));
         }
 
         private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
@@ -422,6 +438,8 @@ namespace RavenM.UI
         private static string Describe(StrategyState state, StrategyUnit unit)
         {
             var design = state.DesignOf(unit);
+            if (design.IsAir)
+                return $"{design.Name}: {unit.VehicleCount}/{design.VehicleCount} planes, {Count(unit.SoldierCount, "pilot", "pilots")}";
             string text = $"{design.Name}: {unit.SoldierCount}/{design.SoldierCount} soldiers";
             if (design.VehicleCount > 0)
                 text += $", {unit.VehicleCount}/{design.VehicleCount} {(design.IsNaval ? "ships" : "vehicles")}";
@@ -566,7 +584,8 @@ namespace RavenM.UI
             {
                 // Troops that click on their ships want to go on board.
                 var ships = stacks.LastOrDefault(x => x.Units[0].Team == model.Team && x.Area.Contains(mouse));
-                var ship = ships?.Units.Where(x => state.DesignOf(x).IsNaval && !selected.Contains(x.Id)).OrderBy(x => state.CargoOf(x).Count()).FirstOrDefault();
+                var ship = ships?.Units.Where(x => state.DesignOf(x).IsNaval && !selected.Contains(x.Id)).OrderBy(x => selected.Any(id => state.DesignOf(state.GetUnit(id)).IsAir) ? -state.GetPlaneRoom(x) : 0)
+                    .ThenBy(x => state.CargoOf(x).Count()).FirstOrDefault();
                 if (ship != null)
                     target = ship.Id;
                 int city = CityAt(state, mouse);
@@ -725,7 +744,7 @@ namespace RavenM.UI
         {
             string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
                 : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
-                + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nYou lose when your last city falls.";
+                + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);
             var log = model.State.Log;
             // As many of the latest events as there is space for.
@@ -744,7 +763,13 @@ namespace RavenM.UI
 
             int price = units.Sum(state.GetRepairPrice);
             float half = (width - 6f) / 2f;
-            if (MenuGui.Button(new Rect(x, y, half, 46f), "STOP", 20, model.CanCommand && units.Any(u => u.IsMoving)))
+            if (units.All(u => state.DesignOf(u).IsAir))
+            {
+                bool joins = units.Any(u => !u.IsGrounded);
+                if (MenuGui.Button(new Rect(x, y, half, 46f), joins ? "JOIN BATTLES: YES" : "JOIN BATTLES: NO", 18, model.CanCommand))
+                    model.SetAirSupport(units.Select(u => u.Id).ToList(), !joins);
+            }
+            else if (MenuGui.Button(new Rect(x, y, half, 46f), "STOP", 20, model.CanCommand && units.Any(u => u.IsMoving)))
                 model.Stop(units.Select(u => u.Id).ToList());
             if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), price > 0 ? $"REPAIR (${price})" : "REPAIR", 20,
                 model.CanCommand && units.Any(u => state.CheckRepair(u) == null), START_BUTTON))
@@ -753,7 +778,9 @@ namespace RavenM.UI
             if (price > 0 && units.All(u => u.Repair <= 0f) && units.All(u => state.CheckRepair(u) != null))
                 Text(x, ref y, width, state.CheckRepair(units.First(u => state.GetRepairPrice(u) > 0)), 17, MenuGui.DIM);
 
-            foreach (var unit in units)
+            // The planes on a carrier are not on the map.
+            var rows = units.SelectMany(u => new[] { u }.Concat(state.WingsOf(u))).Distinct().ToList();
+            foreach (var unit in rows)
             {
                 if (y + 62f > bottom)
                     break;
@@ -763,7 +790,7 @@ namespace RavenM.UI
                 MenuGui.Texture(new Rect(x + 12f, y + 17f, 36f, 22f), symbols.Get(state.DesignOf(unit)), Color.white);
                 MenuGui.Label(new Rect(x + 62f, y + 4f, width - 70f, 26f), Describe(state, unit), 17, MenuGui.TEXT);
                 MenuGui.Label(new Rect(x + 62f, y + 30f, width - 70f, 24f), GetStatus(state, unit), 16, MenuGui.DIM);
-                if (units.Count > 1 && MenuGui.Clickable(row))
+                if (rows.Count > 1 && MenuGui.Clickable(row))
                 {
                     SelectUnits(new[] { unit.Id });
                     return;
@@ -774,7 +801,15 @@ namespace RavenM.UI
 
         private static string GetStatus(StrategyState state, StrategyUnit unit)
         {
-            int cargo = state.CargoOf(unit).Count();
+            if (state.DesignOf(unit).IsAir)
+            {
+                string place = unit.IsAboard ? "On a carrier" : "At its base";
+                return unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
+                    : unit.IsMoving ? "Flying"
+                    : state.IsReadyToFly(unit) ? $"{place}, ready for battles"
+                    : unit.IsGrounded ? $"{place}, stays out of battles" : $"{place}, needs pilots";
+            }
+            int cargo = state.CargoOf(unit).Count() + state.WingsOf(unit).Count();
             string carries = cargo > 0 ? $", carries {Count(cargo, "division", "divisions")}" : string.Empty;
             return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
                 : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"

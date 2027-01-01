@@ -41,6 +41,12 @@ namespace RavenM.Strategy
         public string Id = string.Empty;
         public string Name = string.Empty;
         public bool IsNaval;
+        public bool IsAir;
+
+        /// <summary>
+        /// How many planes can be based on it.
+        /// </summary>
+        public int PlaneRoom;
         public int Price;
     }
 
@@ -88,6 +94,8 @@ namespace RavenM.Strategy
             new VehicleKind { Id = "AttackHelicopter", Name = "Attack helicopter", Price = 320 },
             new VehicleKind { Id = "Rhib", Name = "Speedboat", IsNaval = true, Price = 60 },
             new VehicleKind { Id = "AttackBoat", Name = "Attack boat", IsNaval = true, Price = 170 },
+            new VehicleKind { Id = "AttackPlane", Name = "Fighter", IsAir = true, Price = 300 },
+            new VehicleKind { Id = "BomberPlane", Name = "Bomber", IsAir = true, Price = 380 },
         };
 
         public Arsenal()
