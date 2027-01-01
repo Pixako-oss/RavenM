@@ -43,7 +43,7 @@ namespace RavenM.Strategy
             public bool IsLost => IsDeployed && (Vehicle == null || Vehicle.dead || Vehicle.burning || Kind.IsAir && CrewTime == 0f && !Vehicle.HasDriver());
 
             /// <summary>
-            /// Too large for the places of the map, so it gets its crew on open water.
+            /// Too large for most places of the maps, and too far from the soldiers, so its crew starts on board.
             /// </summary>
             public bool IsLargeShip => Kind.Id == VehicleModels.DESTROYER || Kind.Id == VehicleModels.AIRCRAFT_CARRIER;
 
@@ -260,20 +260,44 @@ namespace RavenM.Strategy
             }
         }
 
-        private static void Deploy(Car car, List<VehicleSpawner> spawners)
+        private void Deploy(Car car, List<VehicleSpawner> spawners)
         {
             var prefab = GameArsenal.FindVehicle(car.Kind.Id, car.Team);
             var vehicle = prefab != null ? prefab.GetComponent<Vehicle>() : null;
             if (vehicle == null)
                 return;
 
-            var spawner = spawners.Where(x => x.spawnPoint.owner == car.Team && Fits(vehicle, x))
-                .OrderBy(x => x.typeToSpawn.ToString() == car.Kind.Id || car.Kind.Id == VehicleModels.LANDING_CRAFT && x.typeToSpawn == VehicleSpawner.VehicleSpawnType.AttackBoat ? 0 : x.VehiclePrefabIsAircraft() ? 1 : 2)
+            var spawner = spawners.Where(x => x.spawnPoint.owner == car.Team && Fits(vehicle, x) && !IsReserved(x, car.Team))
+                .OrderBy(x => GetRank(x, car, prefab))
                 .FirstOrDefault(x => IsFree(x) && !x.SpawnIsBlocked(vehicle));
             if (spawner == null)
                 return;
             car.Vehicle = spawner.SpawnVehicle(prefab);
             car.IsDeployed = true;
+        }
+
+        /// <summary>
+        /// How well a vehicle belongs to this place. Lower is better.
+        /// </summary>
+        private static int GetRank(VehicleSpawner spawner, Car car, GameObject prefab)
+        {
+            // The type of a place with its own vehicle is only a stand-in.
+            if (spawner.prefab != null)
+                return spawner.prefab == prefab ? 0 : 4;
+            if (spawner.typeToSpawn.ToString() == car.Kind.Id)
+                return 0;
+            if (car.Kind.Id == VehicleModels.LANDING_CRAFT && spawner.typeToSpawn == VehicleSpawner.VehicleSpawnType.AttackBoat)
+                return 1;
+            return spawner.VehiclePrefabIsAircraft() ? 2 : 3;
+        }
+
+        /// <summary>
+        /// Is this the place of a large ship that hasn't arrived yet?
+        /// </summary>
+        private bool IsReserved(VehicleSpawner spawner, int team)
+        {
+            return spawner.prefab != null && cars.Any(x => x.Team == team && x.IsLargeShip && !x.IsDeployed && x.CrewTime >= 0f
+                && spawner.prefab == GameArsenal.FindVehicle(x.Kind.Id, team));
         }
 
         private void UpdatePlanesAndShips()
@@ -366,13 +390,24 @@ namespace RavenM.Strategy
                 var prefab = GameArsenal.FindVehicle(car.Kind.Id, car.Team);
                 if (prefab == null)
                     throw new InvalidOperationException("The ship is missing.");
-                if (!OpenWater.TryFind(model, car.Team, out var position, out var rotation))
+                // Many maps have no place for it, or not enough of them.
+                var ship = prefab.GetComponent<Vehicle>();
+                var berth = ActorManager.instance.spawnPoints.Where(x => x.owner == car.Team).SelectMany(x => x.vehicleSpawners)
+                    .FirstOrDefault(x => x != null && x.enabled && x.prefab == prefab && IsFree(x) && !x.SpawnIsBlocked(ship));
+                if (berth != null)
+                {
+                    car.Vehicle = berth.SpawnVehicle(prefab);
+                }
+                else if (OpenWater.TryFind(model, car.Team, out var position, out var rotation))
+                {
+                    car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
+                }
+                else
                 {
                     Plugin.logger.LogInfo($"There is no room for {car.Kind.Name} on this map");
                     car.CrewTime = -1f;
                     return;
                 }
-                car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
                 car.CrewTime = Time.time + CREW_DELAY;
                 car.IsDeployed = true;
                 return;
