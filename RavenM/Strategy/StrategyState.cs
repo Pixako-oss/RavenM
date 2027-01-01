@@ -77,6 +77,11 @@ namespace RavenM.Strategy
         public int Carrier = -1;
 
         /// <summary>
+        /// The same for all units that were sent off together, or -1. They travel at the speed of the slowest one.
+        /// </summary>
+        public int Group = -1;
+
+        /// <summary>
         /// The own naval division that it wants to board, or -1
         /// </summary>
         public int Boarding = -1;
@@ -351,6 +356,21 @@ namespace RavenM.Strategy
         }
 
         /// <summary>
+        /// Those that this unit keeps pace with, including itself. Whoever has arrived, is on a ship, or retreats doesn't
+        /// slow down the others. Planes are on their own, as they can't join a battle until they have landed.
+        /// </summary>
+        private IEnumerable<StrategyUnit> GroupOf(StrategyUnit unit)
+        {
+            bool Travels(StrategyUnit x) => x.IsMoving && !x.IsAboard && x.Retreat <= 0f;
+            if (unit.Group == -1 || !Travels(unit))
+                return new[] { unit };
+            bool isAir = DesignOf(unit).IsAir;
+            return Units.Where(x => x.Group == unit.Group && x.Team == unit.Team && Travels(x) && DesignOf(x).IsAir == isAir);
+        }
+
+        public bool IsInGroup(StrategyUnit unit) => GroupOf(unit).Skip(1).Any();
+
+        /// <summary>
         /// The money of a team in each minute.
         /// </summary>
         public float GetIncome(int team)
@@ -455,7 +475,7 @@ namespace RavenM.Strategy
             {
                 case "build": error = Build(team, order["city"].AsInt, DivisionDesign.FromJson(order["design"]), arsenal); break;
                 case "cancel": error = CancelBuild(team, order["city"].AsInt); break;
-                case "move": error = ForUnits(team, order, x => Move(x, order)); break;
+                case "move": error = MoveGroup(team, order); break;
                 case "air": error = ForUnits(team, order, x => SetGrounded(x, !order["value"].AsBool)); break;
                 case "stop": error = ForUnits(team, order, Stop); break;
                 case "repair": error = ForUnits(team, order, StartRepair); break;
@@ -482,6 +502,22 @@ namespace RavenM.Strategy
                 error ??= problem;
             }
             return isDone ? null : error ?? "These divisions are gone.";
+        }
+
+        private string MoveGroup(int team, JSONNode order)
+        {
+            var group = new List<StrategyUnit>();
+            string error = ForUnits(team, order, unit =>
+            {
+                string problem = Move(unit, order);
+                if (problem == null)
+                    group.Add(unit);
+                return problem;
+            });
+            int id = group.Count > 1 ? Units.Max(x => x.Group) + 1 : -1;
+            foreach (var unit in group)
+                unit.Group = id;
+            return error;
         }
 
         private string Pick(int team, int city)
@@ -627,6 +663,7 @@ namespace RavenM.Strategy
             unit.Boarding = -1;
             unit.Goal = null;
             unit.Landing = null;
+            unit.Group = -1;
         }
 
         private string Move(StrategyUnit unit, JSONNode order)
@@ -766,6 +803,7 @@ namespace RavenM.Strategy
             unit.Boarding = ship.Id;
             unit.Goal = goal;
             ship.Target = -1;
+            ship.Group = -1;
             ship.Path = way;
             ship.Landing = landing;
             CancelRepair(ship);
@@ -868,8 +906,11 @@ namespace RavenM.Strategy
                 }
             }
 
-            foreach (var unit in Units)
+            // Before anyone moves, so that it is the same for the whole group.
+            var speeds = Units.Select(x => GroupOf(x).Min(GetSpeed)).ToList();
+            for (int i = 0; i < Units.Count; i++)
             {
+                var unit = Units[i];
                 unit.Retreat = Math.Max(0f, unit.Retreat - time);
                 if (unit.Repair > 0f)
                 {
@@ -882,7 +923,7 @@ namespace RavenM.Strategy
                     }
                 }
                 if (!unit.IsAboard)
-                    Walk(unit, GetSpeed(unit) * time);
+                    Walk(unit, speeds[i] * time);
             }
             foreach (var unit in Units.Where(x => x.IsAboard))
                 unit.Position = GetUnit(unit.Carrier).Position;
@@ -1015,9 +1056,11 @@ namespace RavenM.Strategy
                 && !Grid.TryFindNearest(ship.Position, false, 0, 0.02f, out land))
                 return;
             var goal = unit.Goal;
+            int group = unit.Group;
             unit.Carrier = -1;
             unit.Position = land;
             ClearOrders(unit);
+            unit.Group = group;
             if (goal != null)
                 unit.Path = Grid.FindPath(land, goal.Value, false) ?? new List<BoardPoint>();
         }

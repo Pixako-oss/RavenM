@@ -816,8 +816,8 @@ namespace RavenM.UI
             return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
                 : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
                 : unit.Boarding != -1 ? "Going on board"
-                : unit.Target != -1 ? "Attacking"
-                : unit.IsMoving ? "Moving" : "Waiting") + carries;
+                : unit.Target != -1 ? state.IsInGroup(unit) ? "Attacking in a group" : "Attacking"
+                : unit.IsMoving ? state.IsInGroup(unit) ? "Moving in a group" : "Moving" : "Waiting") + carries;
         }
 
         private void DrawSelectedCity(StrategyModel model, float x, ref float y, float width, float bottom)
