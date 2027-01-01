@@ -35,11 +35,11 @@ namespace RavenM.Cities
         /// <summary>
         /// A bridge from bank to bank, at the place of the river that is closest.
         /// </summary>
-        public void BridgeOver(CityRiver river, float x, float z, float half, float width, float rise, int deck, int side)
+        public void BridgeOver(CityRiver river, float x, float z, float half, float width, float rise, int deck, int side, CityBridge kind = CityBridge.Plain)
         {
             float t = river.Closest(x, z);
             V3 from = river.Beside(t, half + 7f), to = river.Beside(t, -half - 7f);
-            Bridge(from.X, from.Z, to.X, to.Z, width, rise, deck, side);
+            Bridge(from.X, from.Z, to.X, to.Z, width, rise, deck, side, 1f, true, kind);
         }
 
         /// <summary>
@@ -67,27 +67,19 @@ namespace RavenM.Cities
         /// Towers and cables above a bridge, which has to be built on its own.
         /// </summary>
         /// <param name="at">Where the towers are, from 0 to 1</param>
-        public void Cables(float ax, float az, float bx, float bz, float width, float deck, float height, float at, int tower, int cable, bool isStone = false)
+        public void Cables(float ax, float az, float bx, float bz, float width, float deck, float height, float at, int tower, int cable)
         {
             float length = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), yaw = Direction(ax, az, bx, bz);
             At((ax + bx) / 2f, deck, (az + bz) / 2f, yaw, () =>
             {
-                float tz = length * (0.5f - at), side = width / 2f + (isStone ? 1.6f : 0.9f);
+                float tz = length * (0.5f - at), side = width / 2f + 1.6f;
                 foreach (float end in new[] { -tz, tz })
                 {
                     foreach (float s in new[] { -side, side })
-                        Box(s, -deck - 7f, end, isStone ? 3f : 1.4f, height + deck + 7f, isStone ? 4f : 2f, tower);
-                    if (isStone)
-                    {
-                        Box(0f, -deck - 7f, end, width * 0.12f, height + deck + 7f, 4f, tower, -1, 0f, false);
-                        Box(0f, height - 5f, end, width + 6f, 6f, 4.4f, tower, -1, 0f, false);
-                        Box(0f, -3f, end, width + 3f, 1.6f, 4f, tower, -1, 0f, false);
-                    }
-                    else
-                    {
-                        foreach (float y in new[] { height * 0.45f, height * 0.7f, height * 0.96f })
-                            Box(0f, y, end, width + 1.8f, 1.2f, 1.6f, tower, -1, 0f, false);
-                    }
+                        Box(s, -deck - 7f, end, 3f, height + deck + 7f, 4f, tower);
+                    Box(0f, -deck - 7f, end, width * 0.12f, height + deck + 7f, 4f, tower, -1, 0f, false);
+                    Box(0f, height - 5f, end, width + 6f, 6f, 4.4f, tower, -1, 0f, false);
+                    Box(0f, -3f, end, width + 3f, 1.6f, 4f, tower, -1, 0f, false);
                 }
                 foreach (float s in new[] { -side, side })
                 {

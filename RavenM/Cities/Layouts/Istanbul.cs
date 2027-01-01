@@ -89,13 +89,13 @@ namespace RavenM.Cities.Layouts
             Way(12f, 240f, 0f, 330f, -10f);
             Way(12f, 262f, 196f, 330f, 200f);
 
-            int deck = b.Concrete(0xBDB7A8), steel = b.Paint(0x8F9BA0);
-            b.BridgeOver(horn, 44f, 30f, HALF, 15f, 1.6f, deck, steel);
-            b.BridgeOver(horn, -100f, 116f, HALF, 14f, 1.6f, deck, steel);
+            int deck = b.Concrete(0xBDB7A8);
+            b.BridgeOver(horn, 44f, 30f, HALF, 15f, 1.6f, deck, stone, CityBridge.Arches);
+            b.BridgeOver(horn, -100f, 116f, HALF, 14f, 1.6f, deck, stone, CityBridge.Arches);
             float at = strait.Closest(196f, 206f);
             V3 west = strait.Beside(at, WIDE + 9f), east = strait.Beside(at, -WIDE - 9f);
-            b.Bridge(west.X, west.Z, east.X, east.Z, 14f, 6f, deck, steel);
-            b.Cables(west.X, west.Z, east.X, east.Z, 14f, 8f, 34f, 0.16f, b.Paint(0xAEB6B8), b.Paint(0x5F6A6E));
+            // The first bridge between the continents
+            b.Bridge(west.X, west.Z, east.X, east.Z, 14f, 6f, b.Paint(0xC3C8C8), b.Paint(0xA9B1B4), 1f, true, CityBridge.Hanging);
             b.BoatRamp(horn, 78f, 20f, HALF, -1f, stone);
             b.BoatRamp(horn, -10f, 60f, HALF, 1f, stone);
             b.BoatRamp(strait, 176f, 60f, WIDE, -1f, stone, CityVehicleType.AttackBoat);

@@ -72,7 +72,7 @@ namespace RavenM.Cities.Layouts
             b.RoundPlaza(-68f, 212f, 15f, path);
 
             b.Bridge(280f, S23, 361f, S23, 14f, 2.4f, b.Concrete(), stone);
-            b.Cables(280f, S23, 361f, S23, 14f, 6f, 28f, 0.25f, b.Material(CityTexture.Stone, 0xB59B7C, 0, 3f), b.Paint(0x6E6A62), true);
+            b.Cables(280f, S23, 361f, S23, 14f, 6f, 28f, 0.25f, b.Material(CityTexture.Stone, 0xB59B7C, 0, 3f), b.Paint(0x6E6A62));
             b.CoastRamp(-121f, -281f, -121f, -300f, stone);
             b.CoastRamp(60f, -281f, 60f, -300f, stone, CityVehicleType.AttackBoat);
             b.Quay(stone, 5f, -287f, 384f, -287f, -291f, 287f, -291f, 287f, 384f);
