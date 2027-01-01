@@ -263,6 +263,16 @@ namespace RavenM.Strategy
 
         public static readonly float[] SPEEDS = { 0f, 1f, 2f, 4f, 8f };
 
+        /// <summary>
+        /// The seconds of the rules that pass in one real second at normal speed. Makes everything on the board slower or faster alike.
+        /// </summary>
+        public const float PACE = 0.5f;
+
+        /// <summary>
+        /// How long this takes for the players, at normal speed.
+        /// </summary>
+        public static float ToRealTime(float seconds) => seconds / PACE;
+
         private const float MAX_STEP = 0.1f;
         private const int LOG_LENGTH = 8;
 
@@ -967,6 +977,7 @@ namespace RavenM.Strategy
         /// <summary>
         /// Let time pass.
         /// </summary>
+        /// <param name="seconds">Of the rules, see `PACE`</param>
         /// <param name="isHost">Everyone else only works out what is certain until the host sends the next state.</param>
         public void Advance(float seconds, bool isHost)
         {

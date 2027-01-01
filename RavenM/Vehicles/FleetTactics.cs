@@ -266,6 +266,15 @@ namespace RavenM.Vehicles
             ship.IsIdle = false;
             var threats = EnemiesOf(ship).Where(x => x.Kind == ShipKind.Warship).ToList();
             var friends = Ships.Where(x => x != ship && x.Team == ship.Team && (x.Kind == ShipKind.Carrier || x.Kind == ShipKind.Convoy)).ToList();
+            if (threats.Count == 0 && !Ships.Any(x => x.Team == ship.Team && x.Kind == ShipKind.Warship) && Coasts.Any(x => x.Owner != ship.Team))
+            {
+                // Nobody else is there to take the points, and nothing keeps it from doing so.
+                Bombard(ship);
+                ship.IsIdle = false;
+                return;
+            }
+            // It may have just been on its way to a point, and that lasts longer.
+            ship.NextPlace = Math.Min(ship.NextPlace, time + 12f);
             float closest = threats.Count == 0 ? float.MaxValue : threats.Min(ship.DistanceTo);
             if (threats.Count > 0 && closest < safety && time >= ship.NextPlace)
             {
@@ -371,7 +380,9 @@ namespace RavenM.Vehicles
                 ship.NextPlace = time + 60f;
                 ship.HasPlace = false;
                 var coasts = Coasts.Where(x => x.Owner != ship.Team)
-                    .OrderBy(x => Distance(ship.X, ship.Z, x.X, x.Z) + (x.Owner < 0 ? 200f : 0f) + (float)random.NextDouble() * 250f);
+                    .OrderBy(x => Distance(ship.X, ship.Z, x.X, x.Z) + (x.Owner < 0 ? 200f : 0f)
+                        // Nobody gets a point while the ships of both are there.
+                        + (EnemiesOf(ship).Any(e => Distance(e.X, e.Z, x.X, x.Z) < 450f) ? 800f : 0f) + (float)random.NextDouble() * 250f);
                 foreach (var coast in coasts.Take(4))
                 {
                     if (!chart.TryFindPlace(LayerOf(ship), coast.X, coast.Z, 450f, ComfortOf(ship) * 0.7f,

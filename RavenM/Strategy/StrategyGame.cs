@@ -116,7 +116,7 @@ namespace RavenM.Strategy
             bool hadBattle = State.Battle != null;
             int winner = State.Winner;
             // Loading something must not make everything jump.
-            State.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f), true);
+            State.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f) * StrategyState.PACE, true);
             if (isAIPlaying)
                 ai.Update(State);
 
