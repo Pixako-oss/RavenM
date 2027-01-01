@@ -5,6 +5,7 @@ using System.Linq;
 using HarmonyLib;
 using Ravenfield.Campaign;
 using Ravenfield.Configuration;
+using RavenM.Cities;
 using RavenM.Conquest;
 using RavenM.Strategy;
 using Steamworks;
@@ -349,7 +350,12 @@ namespace RavenM
 
         private static MapEntryData ResolveMap(CampaignBattlePacket packet)
         {
-            MapEntryData entry = null;
+            // The maps of RavenM are custom maps to the game, but don't belong to a mod. Every player has them.
+            MapEntryData entry = packet.MapScene.StartsWith(CityMaps.SCENE_PREFIX, StringComparison.OrdinalIgnoreCase)
+                ? CityMaps.Find(packet.MapScene.Substring(CityMaps.SCENE_PREFIX.Length))
+                : null;
+            if (entry != null)
+                return entry;
 
             if (packet.MapIsOfficial)
             {
