@@ -332,7 +332,7 @@ namespace RavenM.Cities.Layouts
         {
             int wall = b.Windows(color, 0x5A7A84), plain = b.Plaster(color), bright = b.Paint(accent), white = b.Paint(0xF8F4EA);
             b.Landmark(x, z, 270f, 24f, 15f, () => { }, -1);
-            b.OnGround(x, z, 90f, () =>
+            b.OnGround(x, z, 270f, () =>
             {
                 b.Hall(0f, -1f, 1f, 22f, 18.5f, 12f, wall, white);
                 foreach (float y in new[] { 4.4f, 8f, 11.6f, 15.2f })

@@ -18,8 +18,9 @@ namespace RavenM.Cities.Layouts
         /// <summary>
         /// Four legs of crossed iron that become one high above the point. There is no way up.
         /// </summary>
-        private static void Tower(CityBuilder b, float x, float z, float yaw)
+        internal static void Tower(CityBuilder b, float x, float z, float yaw, float size = 1f)
         {
+            var s = new Sized { Builder = b, Size = size };
             int light = b.Paint(0xA48560), iron = b.Paint(0x92744F), dark = b.Paint(0x75593B), stone = b.Material(CityTexture.Stone, 0xCFC4AC, 0, 2.4f);
             b.OnGround(x, z, yaw, () =>
             {
@@ -30,7 +31,7 @@ namespace RavenM.Cities.Layouts
                     foreach (float px in new[] { -1f, 1f })
                     {
                         foreach (float pz in new[] { -1f, 1f })
-                            b.Taper(sx * (20.2f + px * 4.8f), -1f, sz * (20.2f + pz * 4.8f), 3.6f, 3.6f, 3f, 2.4f, 2.4f, stone);
+                            s.Taper(sx * (20.2f + px * 4.8f), -1f, sz * (20.2f + pz * 4.8f), 3.6f, 3.6f, 3f, 2.4f, 2.4f, stone);
                     }
                     for (int i = 0; i + 1 < TOWER_HEIGHTS.Length; i++)
                     {
@@ -43,8 +44,8 @@ namespace RavenM.Cities.Layouts
                         {
                             V3 a = Low(k), c = High(k), a2 = Low((k + 1) % 4), c2 = High((k + 1) % 4);
                             float thick = i < 4 ? 0.95f : 0.7f;
-                            b.Beam(a, c, thick, thick, light, i == 0);
-                            Lattice(b, a, a2, c, c2, i < 4 ? 0.34f : 0.26f, iron, dark);
+                            s.Beam(a, c, thick, thick, light, i == 0);
+                            Lattice(s, a, a2, c, c2, i < 4 ? 0.34f : 0.26f, iron, dark);
                         }
                     }
                 }
@@ -57,23 +58,23 @@ namespace RavenM.Cities.Layouts
                     float t0 = i / (float)PARTS, t1 = (i + 1f) / PARTS, y0 = 47.4f + 63f * t0, y1 = 47.4f + 63f * t1, e0 = Edge(t0), e1 = Edge(t1);
                     for (int side = 0; side < 4; side++)
                     {
-                        b.At(0f, 0f, 0f, side * 90f, () =>
+                        s.At(0f, 0f, 0f, side * 90f, () =>
                         {
                             V3 a = new V3(-e0, y0, -e0), a2 = new V3(e0, y0, -e0), c = new V3(-e1, y1, -e1), c2 = new V3(e1, y1, -e1);
-                            b.Beam(a, c, 0.62f, 0.62f, light, false);
+                            s.Beam(a, c, 0.62f, 0.62f, light, false);
                             // There are two posts in the middle up to a third of the way.
                             if (i < 5)
                             {
                                 float gap0 = e0 * (0.24f - i * 0.05f), gap1 = e1 * (0.24f - (i + 1) * 0.05f);
                                 V3 m = new V3(-gap0, y0, -e0), m2 = new V3(gap0, y0, -e0), n = new V3(-gap1, y1, -e1), n2 = new V3(gap1, y1, -e1);
-                                b.Beam(m, n, 0.4f, 0.4f, light, false);
-                                b.Beam(m2, n2, 0.4f, 0.4f, light, false);
-                                Lattice(b, a, m, c, n, 0.22f, iron, dark);
-                                Lattice(b, m2, a2, n2, c2, 0.22f, iron, dark);
+                                s.Beam(m, n, 0.4f, 0.4f, light, false);
+                                s.Beam(m2, n2, 0.4f, 0.4f, light, false);
+                                Lattice(s, a, m, c, n, 0.22f, iron, dark);
+                                Lattice(s, m2, a2, n2, c2, 0.22f, iron, dark);
                             }
                             else
                             {
-                                Lattice(b, a, a2, c, c2, 0.24f, iron, dark);
+                                Lattice(s, a, a2, c, c2, 0.24f, iron, dark);
                             }
                         });
                     }
@@ -81,7 +82,7 @@ namespace RavenM.Cities.Layouts
 
                 for (int side = 0; side < 4; side++)
                 {
-                    b.At(0f, 0f, 0f, side * 90f, () =>
+                    s.At(0f, 0f, 0f, side * 90f, () =>
                     {
                         // The large arch between the legs, with its bars like rays
                         const int RAYS = 26;
@@ -94,81 +95,110 @@ namespace RavenM.Cities.Layouts
                         for (int i = 0; i < RAYS; i++)
                         {
                             float t0 = i / (float)RAYS, t1 = (i + 1f) / RAYS;
-                            b.Beam(On(t0, 0f), On(t1, 0f), 0.7f, 0.45f, light, false);
-                            b.Beam(On(t0, 2f), On(t1, 2f), 0.5f, 0.4f, light, false);
-                            b.Beam(On(t0, 0f), On(t1, 2f), 0.18f, 0.18f, dark, false);
-                            b.Beam(On(t0, 2f), On(t1, 0f), 0.18f, 0.18f, dark, false);
+                            s.Beam(On(t0, 0f), On(t1, 0f), 0.7f, 0.45f, light, false);
+                            s.Beam(On(t0, 2f), On(t1, 2f), 0.5f, 0.4f, light, false);
+                            s.Beam(On(t0, 0f), On(t1, 2f), 0.18f, 0.18f, dark, false);
+                            s.Beam(On(t0, 2f), On(t1, 0f), 0.18f, 0.18f, dark, false);
                         }
                         // The girder below the first floor, and the names on the edge
-                        b.Box(0f, 21.6f, -15.2f, 30.6f, 0.5f, 0.6f, light, -1, 0f, false);
-                        b.Box(0f, 24.5f, -15.2f, 30.6f, 0.5f, 0.6f, light, -1, 0f, false);
+                        s.Box(0f, 21.6f, -15.2f, 30.6f, 0.5f, 0.6f, light, -1, 0f, false);
+                        s.Box(0f, 24.5f, -15.2f, 30.6f, 0.5f, 0.6f, light, -1, 0f, false);
                         for (float along = -15f; along < 14.9f; along += 2f)
                         {
-                            b.Beam(new V3(along, 22f, -15.2f), new V3(along + 2f, 24.6f, -15.2f), 0.22f, 0.22f, iron, false);
-                            b.Beam(new V3(along + 2f, 22f, -15.2f), new V3(along, 24.6f, -15.2f), 0.22f, 0.22f, iron, false);
+                            s.Beam(new V3(along, 22f, -15.2f), new V3(along + 2f, 24.6f, -15.2f), 0.22f, 0.22f, iron, false);
+                            s.Beam(new V3(along + 2f, 22f, -15.2f), new V3(along, 24.6f, -15.2f), 0.22f, 0.22f, iron, false);
                         }
-                        b.Box(0f, 25f, -16.2f, 33.4f, 1.3f, 0.5f, iron, -1, 0f, false);
+                        s.Box(0f, 25f, -16.2f, 33.4f, 1.3f, 0.5f, iron, -1, 0f, false);
                         for (float along = -16f; along < 16.2f; along += 1.6f)
                         {
-                            b.Box(along, 23.7f, -15.9f, 0.3f, 1.4f, 0.9f, dark, -1, 0f, false);
-                            b.Box(along, 26.3f, -16.3f, 0.16f, 3f, 0.16f, light, -1, 0f, false);
+                            s.Box(along, 23.7f, -15.9f, 0.3f, 1.4f, 0.9f, dark, -1, 0f, false);
+                            s.Box(along, 26.3f, -16.3f, 0.16f, 3f, 0.16f, light, -1, 0f, false);
                         }
-                        b.Box(0f, 27.4f, -16.3f, 33f, 0.12f, 0.12f, light, -1, 0f, false);
-                        b.Box(0f, 29.2f, -16f, 33.4f, 0.4f, 1.6f, iron, -1, 0f, false);
-                        b.Box(0f, 26.5f, -11.4f, 17f, 2.7f, 3.4f, b.Paint(0x6E3B30), dark, 0f, false);
+                        s.Box(0f, 27.4f, -16.3f, 33f, 0.12f, 0.12f, light, -1, 0f, false);
+                        s.Box(0f, 29.2f, -16f, 33.4f, 0.4f, 1.6f, iron, -1, 0f, false);
+                        s.Box(0f, 26.5f, -11.4f, 17f, 2.7f, 3.4f, b.Paint(0x6E3B30), dark, 0f, false);
                         // The second floor
-                        b.Box(0f, 45.6f, -8.4f, 17f, 0.5f, 0.5f, light, -1, 0f, false);
-                        b.Box(0f, 47f, -9.1f, 18.8f, 1f, 0.4f, iron, -1, 0f, false);
+                        s.Box(0f, 45.6f, -8.4f, 17f, 0.5f, 0.5f, light, -1, 0f, false);
+                        s.Box(0f, 47f, -9.1f, 18.8f, 1f, 0.4f, iron, -1, 0f, false);
                         for (float along = -9f; along < 9.1f; along += 1.2f)
                         {
-                            b.Box(along, 45.9f, -8.8f, 0.24f, 1.2f, 0.7f, dark, -1, 0f, false);
-                            b.Box(along, 48f, -9.1f, 0.12f, 1.5f, 0.12f, light, -1, 0f, false);
+                            s.Box(along, 45.9f, -8.8f, 0.24f, 1.2f, 0.7f, dark, -1, 0f, false);
+                            s.Box(along, 48f, -9.1f, 0.12f, 1.5f, 0.12f, light, -1, 0f, false);
                         }
-                        b.Box(0f, 49.4f, -9.1f, 18.6f, 0.15f, 0.15f, light, -1, 0f, false);
+                        s.Box(0f, 49.4f, -9.1f, 18.6f, 0.15f, 0.15f, light, -1, 0f, false);
                     });
                 }
                 // The first floor is open in the middle.
                 foreach (float side in new[] { -1f, 1f })
                 {
-                    b.Box(0f, 25.7f, side * 11.4f, 32.8f, 0.6f, 10f, dark);
-                    b.Box(side * 11.4f, 25.7f, 0f, 10f, 0.6f, 12.8f, dark);
+                    s.Box(0f, 25.7f, side * 11.4f, 32.8f, 0.6f, 10f, dark);
+                    s.Box(side * 11.4f, 25.7f, 0f, 10f, 0.6f, 12.8f, dark);
                 }
-                b.Box(0f, 47.2f, 0f, 18.4f, 0.6f, 18.4f, dark);
-                b.Box(0f, 47.8f, 0f, 9f, 3f, 9f, iron, dark, 0f, false);
+                s.Box(0f, 47.2f, 0f, 18.4f, 0.6f, 18.4f, dark);
+                s.Box(0f, 47.8f, 0f, 9f, 3f, 9f, iron, dark, 0f, false);
                 // The top with its cabin and antennas
-                b.Taper(0f, 109f, 0f, 3.4f, 3.4f, 1.6f, 6.6f, 6.6f, iron, -1, 0f, false);
-                b.Box(0f, 110.6f, 0f, 6.8f, 2.4f, 6.8f, light, dark, 0f, false);
-                b.Box(0f, 111.3f, 0f, 6.9f, 0.9f, 6.9f, b.Paint(0x3C4A50), -1, 0f, false);
-                b.Box(0f, 113f, 0f, 4.6f, 2f, 4.6f, iron, dark, 0f, false);
-                b.Dome(0f, 115f, 0f, 2f, 2.4f, light, 10, false);
-                b.Round(0f, 117f, 0f, 8, iron, false, 0.9f, 0f, 0.8f, 2f, 1.3f, 2f, 1.3f, 2.6f, 0.4f, 2.6f, 0.35f, 7f, 0.16f, 7f, 0.12f, 14f);
+                s.Taper(0f, 109f, 0f, 3.4f, 3.4f, 1.6f, 6.6f, 6.6f, iron, -1, 0f, false);
+                s.Box(0f, 110.6f, 0f, 6.8f, 2.4f, 6.8f, light, dark, 0f, false);
+                s.Box(0f, 111.3f, 0f, 6.9f, 0.9f, 6.9f, b.Paint(0x3C4A50), -1, 0f, false);
+                s.Box(0f, 113f, 0f, 4.6f, 2f, 4.6f, iron, dark, 0f, false);
+                s.Dome(0f, 115f, 0f, 2f, 2.4f, light, 10, false);
+                s.Round(0f, 117f, 0f, 8, iron, false, 0.9f, 0f, 0.8f, 2f, 1.3f, 2f, 1.3f, 2.6f, 0.4f, 2.6f, 0.35f, 7f, 0.16f, 7f, 0.12f, 14f);
                 foreach (float side in new[] { -2.6f, 2.6f })
-                    b.Box(side, 113f, side * 0.6f, 0.14f, 5f, 0.14f, iron, -1, 0f, false);
+                    s.Box(side, 113f, side * 0.6f, 0.14f, 5f, 0.14f, iron, -1, 0f, false);
             });
             // The legs. Everyone can go below them.
-            foreach (float side in new[] { -20f, 20f })
+            foreach (float side in new[] { -20f * size, 20f * size })
             {
-                foreach (float end in new[] { -20f, 20f })
-                    b.Reserve(x + side * CityMath.Cos(yaw) + end * CityMath.Sin(yaw), z - side * CityMath.Sin(yaw) + end * CityMath.Cos(yaw), 13f, 13f, yaw);
+                foreach (float end in new[] { -20f * size, 20f * size })
+                    b.Reserve(x + side * CityMath.Cos(yaw) + end * CityMath.Sin(yaw), z - side * CityMath.Sin(yaw) + end * CityMath.Cos(yaw), 13f * size, 13f * size, yaw);
             }
         }
 
         /// <summary>
         /// Crossed bars between two posts, with a bar at the bottom.
         /// </summary>
-        private static void Lattice(CityBuilder b, V3 low, V3 low2, V3 high, V3 high2, float thick, int bars, int dark)
+        private static void Lattice(Sized s, V3 low, V3 low2, V3 high, V3 high2, float thick, int bars, int dark)
         {
-            b.Beam(low, low2, thick * 1.2f, thick * 1.2f, bars, false);
+            s.Beam(low, low2, thick * 1.2f, thick * 1.2f, bars, false);
             V3 middle = V3.Lerp(low, high, 0.5f), middle2 = V3.Lerp(low2, high2, 0.5f);
-            b.Beam(low, high2, thick, thick, bars, false);
-            b.Beam(low2, high, thick, thick, bars, false);
-            b.Beam(middle, middle2, thick * 0.7f, thick * 0.7f, dark, false);
+            s.Beam(low, high2, thick, thick, bars, false);
+            s.Beam(low2, high, thick, thick, bars, false);
+            s.Beam(middle, middle2, thick * 0.7f, thick * 0.7f, dark, false);
             // The smaller crosses inside of the large one
             V3 center = V3.Lerp(low, low2, 0.5f), centerUp = V3.Lerp(high, high2, 0.5f);
-            b.Beam(middle, center, thick * 0.6f, thick * 0.6f, dark, false);
-            b.Beam(middle2, center, thick * 0.6f, thick * 0.6f, dark, false);
-            b.Beam(middle, centerUp, thick * 0.6f, thick * 0.6f, dark, false);
-            b.Beam(middle2, centerUp, thick * 0.6f, thick * 0.6f, dark, false);
+            s.Beam(middle, center, thick * 0.6f, thick * 0.6f, dark, false);
+            s.Beam(middle2, center, thick * 0.6f, thick * 0.6f, dark, false);
+            s.Beam(middle, centerUp, thick * 0.6f, thick * 0.6f, dark, false);
+            s.Beam(middle2, centerUp, thick * 0.6f, thick * 0.6f, dark, false);
+        }
+
+        /// <summary>
+        /// Builds the same shapes smaller or larger, for the copy of the tower in Las Vegas.
+        /// </summary>
+        private class Sized
+        {
+            public CityBuilder Builder;
+            public float Size;
+
+            public void At(float x, float y, float z, float yaw, Action build) => Builder.At(x * Size, y * Size, z * Size, yaw, build);
+
+            public void Box(float x, float y, float z, float width, float height, float depth, int surface, int top = -1, float yaw = 0f, bool solid = true) =>
+                Builder.Box(x * Size, y * Size, z * Size, width * Size, height * Size, depth * Size, surface, top, yaw, solid);
+
+            public void Beam(V3 from, V3 to, float width, float height, int surface, bool solid = true) => Builder.Beam(from * Size, to * Size, width * Size, height * Size, surface, solid);
+
+            public void Taper(float x, float y, float z, float width, float depth, float height, float topWidth, float topDepth, int surface, int top = -1, float yaw = 0f, bool solid = true) =>
+                Builder.Taper(x * Size, y * Size, z * Size, width * Size, depth * Size, height * Size, topWidth * Size, topDepth * Size, surface, top, yaw, solid);
+
+            public void Dome(float x, float y, float z, float radius, float height, int surface, int sides, bool solid) => Builder.Dome(x * Size, y * Size, z * Size, radius * Size, height * Size, surface, sides, solid);
+
+            public void Round(float x, float y, float z, int sides, int surface, bool solid, params float[] profile)
+            {
+                var shape = new float[profile.Length];
+                for (int i = 0; i < profile.Length; i++)
+                    shape[i] = profile[i] * Size;
+                Builder.Round(x * Size, y * Size, z * Size, sides, surface, solid, shape);
+            }
         }
 
         #endregion

@@ -181,19 +181,32 @@ namespace RavenM.Cities.Layouts
             });
             b.Landmark(-48f, LUXOR_Z, 270f, 16f, 30f, () =>
             {
-                b.Box(0f, -0.5f, 2f, 9f, 6f, 18f, sand);
-                b.Box(0f, 5f, 6f, 8f, 2f, 9f, sand);
-                foreach (float side in new[] { -3.4f, 3.4f })
-                    b.Box(side, -0.5f, -10f, 2.6f, 2.8f, 9f, sand);
-                b.Box(0f, 5f, -5.6f, 5f, 2.4f, 4f, sand);
-                b.Taper(0f, 6f, -6f, 8.4f, 3.4f, 5.6f, 5f, 3f, blue);
-                b.Box(0f, 6.6f, -7.2f, 3.9f, 5f, 2.6f, sand);
-                for (int i = 0; i < 4; i++)
-                    b.Box(0f, 6.6f + i * 1.3f, -5.8f, 8.3f - i * 0.7f, 0.5f, 3.7f, gold, -1, 0f, false);
-                foreach (float side in new[] { -0.9f, 0.9f })
-                    b.Box(side, 9.4f, -8.5f, 0.8f, 0.4f, 0.1f, b.Paint(0x2E2A28), -1, 0f, false);
-                b.Box(0f, 7.6f, -8.5f, 1.7f, 0.3f, 0.1f, b.Paint(0x8A5A3A), -1, 0f, false);
-                b.Box(0f, 5f, -8f, 0.9f, 1.8f, 0.8f, gold, -1, 0f, false);
+                int skin = b.Paint(0xC98F5A), line = b.Paint(0x2E2A28);
+                b.Taper(0f, -0.5f, 5f, 9f, 17f, 6f, 6.4f, 15f, sand);
+                b.Taper(0f, -0.5f, -3.6f, 7.4f, 5f, 8.4f, 5.4f, 3.6f, sand);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.Box(side * 3f, -0.5f, -9f, 2.3f, 2.6f, 11f, sand);
+                    b.Box(side * 3f, -0.5f, -14.6f, 2.7f, 1.9f, 1.6f, sand);
+                    for (int toe = -1; toe <= 1; toe++)
+                        b.Box(side * 3f + toe * 0.7f, 0.2f, -15.46f, 0.12f, 1.1f, 0.12f, line, -1, 0f, false);
+                    b.Round(side * 4.2f, -0.5f, 9.6f, 10, sand, true, 2.6f, 0f, 2.7f, 2f, 1.9f, 4.4f, 0f, 5.4f);
+                    // The striped cloth falls on the shoulders.
+                    for (int i = 0; i < 9; i++)
+                        b.Box(side * (2.3f + 0.16f * (8 - i)), 6.4f + i * 0.8f, -5f, 1.5f, 0.8f, 3.4f - i * 0.1f, i % 2 == 0 ? gold : blue);
+                    b.Box(side * 1.9f, 6.2f, -7.1f, 1f, 2.6f, 0.6f, gold, -1, 0f, false);
+                    b.Box(side * 0.85f, 11.2f, -7.56f, 0.9f, 0.34f, 0.1f, line, -1, 0f, false);
+                    b.Box(side * 0.85f, 11.75f, -7.56f, 1.1f, 0.18f, 0.1f, line, -1, 0f, false);
+                    b.Box(side * 1.8f, 10.5f, -6.6f, 0.3f, 1f, 0.5f, skin, -1, 0f, false);
+                }
+                b.Round(0f, 7.6f, -5.6f, 12, skin, true, 1.1f, 0f, 1.2f, 1f, 1.7f, 2.2f, 2.05f, 3.8f, 1.9f, 5.6f);
+                b.Box(0f, 10.4f, -7.7f, 0.46f, 1.1f, 0.5f, skin, -1, 0f, false);
+                b.Box(0f, 9.7f, -7.36f, 1.1f, 0.24f, 0.14f, b.Paint(0x8A4A34), -1, 0f, false);
+                b.Box(0f, 7.1f, -7f, 0.7f, 1.8f, 0.7f, blue, -1, 0f, false);
+                for (int i = 0; i < 5; i++)
+                    b.Box(0f, 12.6f + i * 0.5f, -4.9f, 5.2f - i * 0.5f, 0.5f, 5f - i * 0.5f, i % 2 == 0 ? gold : blue);
+                b.Taper(0f, 12.9f, -7.5f, 0.5f, 0.5f, 1.5f, 0.3f, 0.2f, gold, -1, 0f, false);
+                b.Beam(new V3(3.4f, 1f, 13.4f), new V3(5.6f, 0.6f, 6f), 0.8f, 0.8f, sand, false);
             });
             b.OnGround(-28f, LUXOR_Z - 22f, 0f, () => { b.Taper(0f, -0.5f, 0f, 2.6f, 2.6f, 17f, 1.6f, 1.6f, sand); b.Taper(0f, 16.5f, 0f, 1.6f, 1.6f, 1.8f, 0.1f, 0.1f, gold); });
             b.Reserve(-28f, LUXOR_Z - 22f, 4f, 4f);
@@ -337,10 +350,15 @@ namespace RavenM.Cities.Layouts
                 b.Sign("BELLAGIO", 0f, 50f, -6.5f, 0f, 2.6f, b.Paint(0x8A4A34));
             });
             // The fountains dance
-            for (int i = 0; i < 26; i++)
+            for (int i = 0; i < 30; i++)
             {
-                float a = i * 360f / 26f, high = 6f + 9f * Math.Abs(CityMath.Sin(a * 2f + 20f));
-                b.Round(LAKE_X + CityMath.Sin(a) * 22f, -0.2f, LAKE_Z + CityMath.Cos(a) * 24f, 6, spray, false, 0.5f, 0f, 0.16f, high * 0.6f, 0.3f, high * 0.9f, 0f, high);
+                float a = i * 12f, high = 9f + 6f * Math.Abs(CityMath.Sin(a * 2f + 20f));
+                // Each jet bends to the middle and becomes wider where it falls.
+                V3 On(float t) => new V3(LAKE_X + CityMath.Sin(a) * (23f - t * 13f), -0.2f + high * 4f * t * (1f - t), LAKE_Z + CityMath.Cos(a) * (25f - t * 13f));
+                for (int part = 0; part < 9; part++)
+                    b.Beam(On(part / 9f), On((part + 1f) / 9f), 0.16f + part * 0.07f, 0.16f + part * 0.07f, spray, false);
+                b.Round(On(0f).X, -0.05f, On(0f).Z, 8, spray, false, 0.9f, 0f, 0.5f, 0.3f, 0f, 0.5f);
+                b.Round(On(1f).X, -0.05f, On(1f).Z, 8, spray, false, 1.3f, 0f, 0.8f, 0.5f, 0f, 0.8f);
             }
             for (int i = 0; i < 7; i++)
                 b.Round(LAKE_X, -0.2f, LAKE_Z - 15f + i * 5f, 6, spray, false, 0.9f, 0f, 0.25f, 13f, 0.55f, 22f - Math.Abs(i - 3) * 2f, 0f, 25f - Math.Abs(i - 3) * 2f);
@@ -348,19 +366,8 @@ namespace RavenM.Cities.Layouts
 
         private static void Paris(CityBuilder b, int gold)
         {
-            int iron = b.Paint(0x8A6A4C), iron2 = b.Paint(0x7A5C42), blue = b.Paint(0x2F6FC4), stone = b.Stone(0xE0D2B4);
-            b.KeepClear(62f, LAKE_Z, 32f, 32f);
-            b.At(62f, b.Height(62f, LAKE_Z), LAKE_Z, 0f, () => b.LatticeTower(new[] { iron, iron2 }, 9, 0f, 14f, 3.4f, 14f, 9f, 2.7f, 28f, 5.4f, 1.9f, 50f, 2.4f, 1.2f, 74f, 0.7f, 0.6f));
-            b.At(62f, b.Height(62f, LAKE_Z), LAKE_Z, 0f, () =>
-            {
-                b.Box(0f, 14f, 0f, 20f, 1.4f, 20f, iron2);
-                b.Box(0f, 28f, 0f, 12f, 1.2f, 12f, iron2);
-                b.Box(0f, 72f, 0f, 3.4f, 3f, 3.4f, iron);
-                b.Cylinder(0f, 75f, 0f, 0.2f, 7f, iron, 6, false);
-            });
-            foreach (float sx in new[] { -13f, 13f })
-                foreach (float sz in new[] { -13f, 13f })
-                    b.Reserve(62f + sx, LAKE_Z + sz, 6f, 6f);
+            int blue = b.Paint(0x2F6FC4), stone = b.Stone(0xE0D2B4);
+            Layouts.Paris.Tower(b, 62f, LAKE_Z, 0f, 0.64f);
             // A balloon with the name
             b.OnGround(27f, LAKE_Z + 26f, 90f, () =>
             {
@@ -368,7 +375,7 @@ namespace RavenM.Cities.Layouts
                 b.Box(0f, 7.5f, 0f, 2f, 1.6f, 2f, gold);
                 b.Round(0f, 9.6f, 0f, 16, blue, false, 1f, 0f, 3.6f, 3.4f, 4.4f, 6.4f, 3.6f, 9f, 1.6f, 10.8f, 0f, 11.2f);
                 b.Cylinder(0f, 15.2f, 0f, 4.55f, 1f, gold, 16, false);
-                b.Sign("PARIS", 0f, 13f, -4.6f, 0f, 1.6f, gold);
+                b.Sign("PARIS", 0f, 13.2f, -4.4f, 0f, 1.05f, gold);
             });
             b.Reserve(27f, LAKE_Z + 26f, 4f, 4f);
             int wall = b.Haussmann(0xE3D3B0), slate = b.Concrete(0x5A6670);
@@ -485,14 +492,29 @@ namespace RavenM.Cities.Layouts
         private static void Ball(CityBuilder b)
         {
             int[] colors = { b.Paint(0x2F3FA8), b.Paint(0x6A3FC4), b.Paint(0xC93F9A), b.Paint(0xF2743A), b.Paint(0xF2C23A), b.Paint(0x2FA9B5) };
-            int dark = b.Paint(0x24262E), white = b.Paint(0xF2F0EA);
+            int dark = b.Paint(0x24262E);
             b.Landmark(BALL_X, BALL_Z, 90f, 64f, 64f, () =>
             {
                 b.Cylinder(0f, -1f, 0f, 29f, 2f, b.Concrete(0xC9C4BA), 32);
                 b.Hall(0f, 0f, 0f, 30f, 7f, 30f, b.Glass(0x35424E), dark);
-                const int UP = 14, AROUND = 32;
+                const int UP = 30, AROUND = 64;
                 const float SIZE = 27f;
-                for (int k = 2; k < UP; k++)
+                // The whole ball is a screen, and it shows a smile to the Strip.
+                int yellow = b.Paint(0xF7CF2E), shade = b.Paint(0xEDB024), cheek = b.Paint(0xF08A4A);
+                int Show(float side, float up)
+                {
+                    float eye = (Math.Abs(side) - 24f) / 8f, high = (up - 20f) / 14f, mouth = (float)Math.Sqrt(side * side + (up - 2f) * (up - 2f) * 1.3f);
+                    if (eye * eye + high * high < 1f)
+                        return dark;
+                    if (up < -6f && mouth > 30f && mouth < 41f && Math.Abs(side) < 42f)
+                        return dark;
+                    if ((Math.Abs(side) - 46f) * (Math.Abs(side) - 46f) + (up + 2f) * (up + 2f) * 1.4f < 70f)
+                        return cheek;
+                    if (Math.Abs(side) < 96f)
+                        return up < -36f || up > 62f ? shade : yellow;
+                    return colors[(int)((CityMath.Fractal(side / 30f, up / 20f, 6, 2) + up / 260f + 0.4f) * 6.5f) % 6];
+                }
+                for (int k = 4; k < UP; k++)
                     for (int i = 0; i < AROUND; i++)
                     {
                         V3 On(int a, int c)
@@ -500,21 +522,11 @@ namespace RavenM.Cities.Layouts
                             float up = c * 180f / UP, turn = a * 360f / AROUND, r = CityMath.Sin(up) * SIZE;
                             return new V3(CityMath.Sin(turn) * r, 23f - CityMath.Cos(up) * SIZE, CityMath.Cos(turn) * r);
                         }
-                        float pattern = CityMath.Fractal(i / 7f, k / 4f, 6, 2) + k * 0.045f;
-                        int color = colors[(int)(pattern * 6.5f) % 6];
+                        float middle = (i + 0.5f) * 360f / AROUND - 180f, height = (k + 0.5f) * 180f / UP - 90f;
                         b.Panel(On(i + 1, k), On(i, k), On(i, k + 1), On(i + 1, k + 1), dark);
-                        b.Panel(On(i, k), On(i + 1, k), On(i + 1, k + 1), On(i, k + 1), color);
+                        b.Panel(On(i, k), On(i + 1, k), On(i + 1, k + 1), On(i, k + 1), Show(middle, height));
                     }
                 b.Cylinder(0f, 7f, 0f, 19f, 34f, dark, 20);
-                // A face that smiles at the Strip
-                foreach (float side in new[] { -8f, 8f })
-                {
-                    b.Cylinder(side, 27f, -24.9f, 0.1f, 0.1f, white, 6, false);
-                    for (int i = 0; i < 2; i++)
-                        b.Box(side, 26f + i, -25.6f + i * 0.6f, 5f - i, 6f - i * 2f, 0.5f, i == 0 ? white : dark, -1, 0f, false);
-                }
-                for (int i = -5; i <= 5; i++)
-                    b.Box(i * 1.7f, 14f + i * i * 0.16f, -25.4f + i * i * 0.09f, 1.9f, 1.3f, 0.8f, white, -1, 0f, false);
             });
         }
 
