@@ -811,7 +811,7 @@ namespace RavenM.UI
             ModeButton(voice, new Rect(x, y, 370f, 54f), VoiceMode.OpenMic, "WHENEVER YOU SPEAK");
             ModeButton(voice, new Rect(x + 385f, y, 370f, 54f), VoiceMode.PushToTalk, $"HOLD {voice.TalkKeyName}");
             ModeButton(voice, new Rect(x + 770f, y, 370f, 54f), VoiceMode.Off, "NEVER");
-            string help = "In the lobby, everyone hears everyone. In a match, only players close to you hear you, on both sides.";
+            string help = "Everyone in the lobby hears everyone, also during a match and across both teams.";
             MenuGui.Label(new Rect(x, y + 62f, 1140f, 34f), help, 20, MenuGui.DIM);
 
             DrawVoiceMembers(model, new Rect(x + 1200f, TOP, 500f, Bottom - TOP));
