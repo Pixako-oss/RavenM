@@ -21,6 +21,7 @@ namespace RavenM.UI
             string kind = design.IsNaval ? "naval"
                 : design.IsAir ? "plane"
                 : design.Vehicles.Any(x => x.Kind.EndsWith("Helicopter")) ? "air"
+                : design.Vehicles.Any(x => x.Kind == "mobile_artillery") ? "artillery"
                 : design.Vehicles.Any(x => x.Kind == "Tank" || x.Kind == "Apc") ? "armor"
                 : design.Vehicles.Count > 0 ? "motorized" : "infantry";
             if (!textures.TryGetValue(kind, out var texture) || texture == null)
@@ -75,6 +76,8 @@ namespace RavenM.UI
                     return IsCross() || IsCircle(0f, 0f, 1f, 1f, 3f) || Math.Abs(x) < line;
                 case "armor":
                     return IsCircle(0f, 0f, 19f, 8.5f, line);
+                case "artillery":
+                    return IsCircle(0f, 0f, 19f, 8.5f, line) || x * x + y * y < 14f;
                 case "air":
                     // Two blades.
                     return Math.Abs(x) < 20f && Math.Abs(y) < 1f + Math.Abs(x) * 0.4f && Math.Abs(y) > Math.Abs(x) * 0.4f - 2f
