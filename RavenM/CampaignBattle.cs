@@ -75,7 +75,7 @@ namespace RavenM
 
         public static bool IsOnBoard()
         {
-            return ConquestGame.IsOnBoard
+            return BoardGame.IsOnBoard
                 || CampaignState.HasActiveCampaign() && GameManager.IsIngame(out bool isNoGameplayScene) && isNoGameplayScene;
         }
 

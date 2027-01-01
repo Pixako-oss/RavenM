@@ -50,19 +50,19 @@ namespace RavenM
             // The campaign board is a level too, but not a match.
             if (CampaignBattle.IsNonBattleLevel(entry))
             {
-                ConquestGame.Leave();
+                BoardGame.Leave();
                 if (LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner)
                     CampaignBattle.OnEnterBoard();
                 CampaignBattle.isLevelStarting = true;
                 return true;
             }
 
-            if (ConquestGame.IsFinishedBattle(parameters))
+            if (BoardGame.IsFinishedBattle(parameters))
                 return false;
-            bool isConquestBattle = ConquestGame.IsBattle(parameters);
+            bool isConquestBattle = BoardGame.IsBattle(parameters);
             // The host has chosen to play something else.
             if (!isConquestBattle)
-                ConquestGame.Leave();
+                BoardGame.Leave();
 
             bool isCampaignBattle = LobbySystem.instance.InLobby && LobbySystem.instance.IsLobbyOwner && (isConquestBattle || CampaignState.HasActiveCampaign());
 
@@ -392,7 +392,7 @@ namespace RavenM
             LobbySystem.instance.shouldHideInLobbyMenu = false;
             LobbySystem.instance.shouldShowMoreOptions = false;
 
-            ConquestGame.Leave();
+            BoardGame.Leave();
             CampaignBoardSync.OnLeaveLobby();
             ChatManager.instance.ResetChat();
         }
@@ -422,7 +422,7 @@ namespace RavenM
                 CampaignBattle.ClearPendingStart();
                 LobbySystem.instance.SetLobbyDataDedup("started", "false");
                 LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE,
-                    ConquestGame.OnReturnToMenu() ? CampaignBattle.LOBBYDATA_STATE_BOARD : CampaignBattle.LOBBYDATA_STATE_NONE);
+                    BoardGame.OnReturnToMenu() ? CampaignBattle.LOBBYDATA_STATE_BOARD : CampaignBattle.LOBBYDATA_STATE_NONE);
             }
             else if (GameManager.gameOver || IngameNetManager.instance.hostClosedMatch)
             {
@@ -1429,7 +1429,7 @@ namespace RavenM
             }
 
             // The host always is on the blue side of Conquest.
-            if (IsLobbyOwner && ConquestGame.Current != null)
+            if (IsLobbyOwner && BoardGame.Current != null)
             {
                 SetLobbyMemberDataDedup("team", HASH_LOBBYDATAM_TEAM_E);
             }

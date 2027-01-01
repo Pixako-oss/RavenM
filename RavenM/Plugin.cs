@@ -265,6 +265,7 @@ namespace RavenM
                 lobbyObject.AddComponent<LobbySystem>();
                 lobbyObject.AddComponent<CampaignBoardUI>();
                 lobbyObject.AddComponent<UI.ConquestScreen>();
+                lobbyObject.AddComponent<UI.StrategyScreen>();
                 lobbyObject.AddComponent<Voice.VoiceChat>();
                 lobbyObject.AddComponent<UI.MultiplayerScreen>();
                 DontDestroyOnLoad(lobbyObject);

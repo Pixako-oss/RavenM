@@ -1,0 +1,1160 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RavenM.Conquest;
+using SimpleJSON;
+
+namespace RavenM.Strategy
+{
+    public class StrategyBuild
+    {
+        public int Design;
+        public float Left;
+    }
+
+    public class StrategyCity
+    {
+        /// <summary>
+        /// The id from `EarthBoard`
+        /// </summary>
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public BoardPoint Position;
+
+        /// <summary>
+        /// Where its ships are, if there is a sea close by.
+        /// </summary>
+        public BoardPoint Harbor;
+        public bool IsCoastal;
+
+        /// <summary>
+        /// The money it earns in each minute.
+        /// </summary>
+        public int Income;
+
+        /// <summary>
+        /// The team that holds it, or -1
+        /// </summary>
+        public int Owner = -1;
+
+        // From 0 to 1, for the team that is taking it.
+        public float Capture;
+        public int Capturer = -1;
+
+        /// <summary>
+        /// Seconds until a city that was just taken can build.
+        /// </summary>
+        public float Unrest;
+        public List<StrategyBuild> Builds = new List<StrategyBuild>();
+    }
+
+    /// <summary>
+    /// One division on the board.
+    /// </summary>
+    public class StrategyUnit
+    {
+        public int Id;
+        public int Team;
+        public int Design;
+
+        /// <summary>
+        /// How many are left of each group of the design.
+        /// </summary>
+        public int[] Soldiers = new int[0];
+        public int[] Vehicles = new int[0];
+
+        public BoardPoint Position;
+        public List<BoardPoint> Path = new List<BoardPoint>();
+
+        /// <summary>
+        /// The enemy to follow and attack, or -1
+        /// </summary>
+        public int Target = -1;
+
+        /// <summary>
+        /// The own naval division that carries it, or -1
+        /// </summary>
+        public int Carrier = -1;
+
+        /// <summary>
+        /// The own naval division that it wants to board, or -1
+        /// </summary>
+        public int Boarding = -1;
+
+        /// <summary>
+        /// Where it goes after it has landed.
+        /// </summary>
+        public BoardPoint? Goal;
+
+        /// <summary>
+        /// Where a naval division takes everyone on board once they are there.
+        /// </summary>
+        public BoardPoint? Landing;
+
+        /// <summary>
+        /// Seconds during which it leaves a lost battle, and can't fight.
+        /// </summary>
+        public float Retreat;
+
+        /// <summary>
+        /// Seconds until a repair is done, or 0. It has been paid for already.
+        /// </summary>
+        public float Repair;
+        public int RepairPrice;
+
+        public int SoldierCount => Soldiers.Sum();
+        public int VehicleCount => Vehicles.Sum();
+        public bool IsAboard => Carrier != -1;
+        public bool IsMoving => Path.Count > 0;
+    }
+
+    /// <summary>
+    /// Everything stands still until it is decided.
+    /// </summary>
+    public class StrategyBattle
+    {
+        public int Attacker;
+        public BoardPoint Position;
+
+        /// <summary>
+        /// The index of the city whose map is used, or -1
+        /// </summary>
+        public int City = -1;
+        public string Place = string.Empty;
+
+        /// <summary>
+        /// The id of a city, or what the map has to be like, such as "coast_desert".
+        /// </summary>
+        public string MapKey = string.Empty;
+        public bool HasShips;
+
+        /// <summary>
+        /// The units that fight, for each team.
+        /// </summary>
+        public List<int>[] Units = { new List<int>(), new List<int>() };
+
+        /// <summary>
+        /// Identifies the map for the host.
+        /// </summary>
+        public string MapId = string.Empty;
+        public string MapName = string.Empty;
+    }
+
+    /// <summary>
+    /// What is left of a unit after a battle.
+    /// </summary>
+    public class StrategySurvivors
+    {
+        public int[] Soldiers;
+        public int[] Vehicles;
+    }
+
+    /// <summary>
+    /// The rules of the real-time strategy mode. Two teams move divisions over the Earth, take cities, and build more divisions.
+    /// Knows nothing about the game or the network, so that it can be tested on its own.
+    /// </summary>
+    public partial class StrategyState
+    {
+        public const string KIND = "strategy";
+
+        #region Balance
+
+        /// <summary>
+        /// The soldiers of both teams in a battle. Units that don't fit stay out.
+        /// </summary>
+        public const int MAX_BATTLE_SOLDIERS = 180;
+        public const float BATTLE_RADIUS = 0.04f;
+        private const float CONTACT = 0.012f;
+        /// <summary>
+        /// A battle this close to a city uses its map.
+        /// </summary>
+        private const float CITY_BATTLE_RADIUS = 0.022f;
+        private const float HARBOR_DISTANCE = 0.016f;
+
+        private const float FOOT_SPEED = 0.003f;
+        private const float DRIVE_SPEED = 0.0055f;
+        private const float SHIP_SPEED = 0.0085f;
+        private const float RETREAT_SPEED = 2f;
+        private const float RETREAT_TIME = 20f;
+
+        private const float CAPTURE_RADIUS = 0.01f;
+        private const float CAPTURE_TIME = 8f;
+        private const float UNREST_TIME = 30f;
+
+        private const float REPAIR_RADIUS = 0.022f;
+        private const float REPAIR_SPEED = 20f; // money for each second
+        private const float BUILD_SPEED = 20f;
+        private const int MAX_BUILDS = 5;
+        public const int MAX_UNITS = 30;
+        /// <summary>
+        /// Land divisions that fit on a naval one.
+        /// </summary>
+        public const int MAX_CARGO = 2;
+        private const float BOARDING_DISTANCE = 0.014f;
+
+        private const int START_MONEY = 600;
+        private const float MIN_START_DISTANCE = 0.08f;
+        // The part of a unit's price that it costs each minute.
+        private const float UPKEEP = 0.02f;
+
+        public static readonly float[] SPEEDS = { 0f, 1f, 2f, 4f };
+
+        private const float MAX_STEP = 0.1f;
+        private const int LOG_LENGTH = 8;
+
+        private static readonly HashSet<string> LARGE_CITIES = new HashSet<string> { "new_york", "london", "beijing", "tokyo" };
+        private static readonly HashSet<string> SMALL_CITIES = new HashSet<string> { "nairobi", "cape_town", "buenos_aires", "lagos", "sydney", "dubai" };
+
+        #endregion
+
+        /// <summary>
+        /// Seconds since the start, without pauses.
+        /// </summary>
+        public float Time;
+
+        /// <summary>
+        /// How fast it goes. 0 is a pause.
+        /// </summary>
+        public float Speed = 1f;
+        public readonly List<StrategyCity> Cities = new List<StrategyCity>();
+        public readonly List<StrategyUnit> Units = new List<StrategyUnit>();
+        public readonly Dictionary<int, DivisionDesign> Designs = new Dictionary<int, DivisionDesign>();
+        public float[] Money = { START_MONEY, START_MONEY };
+
+        /// <summary>
+        /// The index of the city where each team wants to start, or -1. Secret until both have chosen.
+        /// </summary>
+        public int[] Picks = { -1, -1 };
+        public bool[] HasPicked = new bool[2];
+        public bool IsStarted;
+        public StrategyBattle Battle;
+
+        /// <summary>
+        /// The team that has won the game, or -1
+        /// </summary>
+        public int Winner = -1;
+        public bool IsSurrender;
+        public List<string> Log = new List<string>();
+
+        /// <summary>
+        /// Chosen by the host, for places that have no map of their own.
+        /// </summary>
+        public bool UseWorkshopMaps;
+        public List<string> RecentMaps = new List<string>();
+
+        private int nextUnit = 1;
+        private int nextDesign = 1;
+
+        /// <summary>
+        /// Goes up whenever something happens that others could not work out on their own.
+        /// </summary>
+        public int Revision { get; private set; }
+
+        private static EarthGrid Grid => EarthGrid.Instance;
+
+        public bool IsRunning => IsStarted && Battle == null && Winner == -1;
+
+        public static StrategyState Create()
+        {
+            var state = new StrategyState();
+            foreach (var city in EarthBoard.Cities)
+            {
+                var position = new BoardPoint(city.X, city.Y);
+                if (!Grid.TryFindNearest(position, false, 0, 0.05f, out var land))
+                    throw new InvalidOperationException($"{city.Name} is not on land.");
+                // Its battle map has no water.
+                bool isInland = city.Id == "mexico_city";
+                bool isCoastal = !isInland & Grid.TryFindNearest(land, true, 0, HARBOR_DISTANCE, out var harbor);
+                state.Cities.Add(new StrategyCity
+                {
+                    Id = city.Id,
+                    Name = city.Name,
+                    Position = Round(land),
+                    IsCoastal = isCoastal,
+                    Harbor = Round(harbor),
+                    Income = LARGE_CITIES.Contains(city.Id) ? 120 : SMALL_CITIES.Contains(city.Id) ? 70 : 90,
+                });
+            }
+            return state;
+        }
+
+        #region Questions
+
+        public StrategyUnit GetUnit(int id) => id == -1 ? null : Units.Find(x => x.Id == id);
+        public DivisionDesign DesignOf(StrategyUnit unit) => Designs[unit.Design];
+        public StrategyCity GetCity(int index) => index >= 0 && index < Cities.Count ? Cities[index] : null;
+        public IEnumerable<StrategyUnit> CargoOf(StrategyUnit ship) => Units.Where(x => x.Carrier == ship.Id);
+
+        /// <summary>
+        /// What it would cost to replace everything the unit has lost.
+        /// </summary>
+        public int GetRepairPrice(StrategyUnit unit)
+        {
+            var design = DesignOf(unit);
+            return design.Soldiers.Select((x, i) => (x.Count - unit.Soldiers[i]) * x.Price).Sum()
+                + design.Vehicles.Select((x, i) => (x.Count - unit.Vehicles[i]) * x.Price).Sum();
+        }
+
+        /// <summary>
+        /// The worth of everything that is left.
+        /// </summary>
+        public int GetStrength(StrategyUnit unit) => DesignOf(unit).Price - GetRepairPrice(unit);
+
+        public float GetSpeed(StrategyUnit unit)
+        {
+            var design = DesignOf(unit);
+            float speed = SHIP_SPEED;
+            if (!design.IsNaval)
+                speed = FOOT_SPEED + (DRIVE_SPEED - FOOT_SPEED) * Math.Min(1f, unit.VehicleCount * 6f / Math.Max(1, unit.SoldierCount));
+            return unit.Retreat > 0f ? speed * RETREAT_SPEED : speed;
+        }
+
+        /// <summary>
+        /// The money of a team in each minute.
+        /// </summary>
+        public float GetIncome(int team)
+        {
+            return Cities.Where(x => x.Owner == team).Sum(x => x.Income) - Units.Where(x => x.Team == team).Sum(x => DesignOf(x).Price) * UPKEEP;
+        }
+
+        public string CheckStart(int team, int city)
+        {
+            if (IsStarted)
+                return "The game has already started.";
+            return GetCity(city) == null ? "This is not a city." : null;
+        }
+
+        /// <returns>why it is not possible, or null if it is</returns>
+        public string CheckBuild(int team, int index, DivisionDesign design)
+        {
+            var city = GetCity(index);
+            if (city == null || city.Owner != team)
+                return "You don't hold this city.";
+            if (design.IsNaval && !city.IsCoastal)
+                return $"{city.Name} is not at the sea.";
+            if (city.Unrest > 0f)
+                return $"{city.Name} can build in {(int)Math.Ceiling(city.Unrest)} seconds.";
+            if (city.Builds.Count >= MAX_BUILDS)
+                return $"{city.Name} is busy.";
+            if (Units.Count(x => x.Team == team) + Cities.Where(x => x.Owner == team).Sum(x => x.Builds.Count) >= MAX_UNITS)
+                return $"You can't have more than {MAX_UNITS} divisions.";
+            if (Money[team] < design.Price)
+                return "You don't have enough money.";
+            return null;
+        }
+
+        /// <returns>why it is not possible, or null if it is</returns>
+        public string CheckRepair(StrategyUnit unit)
+        {
+            int price = GetRepairPrice(unit);
+            if (price == 0)
+                return "Nothing has to be repaired.";
+            if (unit.Repair > 0f)
+                return "It is already being repaired.";
+            if (unit.IsAboard || unit.IsMoving || unit.Retreat > 0f)
+                return "It has to stop first.";
+            bool isNaval = DesignOf(unit).IsNaval;
+            if (!Cities.Any(x => x.Owner == unit.Team && (!isNaval || x.IsCoastal)
+                && (isNaval ? x.Harbor : x.Position).DistanceTo(unit.Position) < REPAIR_RADIUS))
+                return isNaval ? "It has to be close to one of your cities at the sea." : "It has to be close to one of your cities.";
+            if (Money[unit.Team] < price)
+                return "You don't have enough money.";
+            return null;
+        }
+
+        #endregion
+
+        public void Changed() => Revision++;
+
+        private void AddLog(string text)
+        {
+            Log.Add(text);
+            if (Log.Count > LOG_LENGTH)
+                Log.RemoveAt(0);
+            Changed();
+        }
+
+        private static string TeamName(int team) => team == 0 ? "Blue" : "Red";
+
+        #region Orders
+
+        /// <returns>why the order is not possible, or null if it was carried out</returns>
+        public string Execute(int team, JSONNode order, Arsenal arsenal)
+        {
+            string type = order["type"].Value;
+            if (Winner != -1)
+                return "The game is over.";
+            if (type == "pick")
+                return Pick(team, order["city"].AsInt);
+            if (!IsStarted)
+                return "Choose a city first.";
+
+            string error;
+            switch (type)
+            {
+                case "speed":
+                    float speed = order["value"].AsFloat;
+                    if (!SPEEDS.Contains(speed))
+                        return "This speed is not possible.";
+                    Speed = speed;
+                    Changed();
+                    return null;
+                case "surrender":
+                    Winner = 1 - team;
+                    IsSurrender = true;
+                    Battle = null;
+                    AddLog($"{TeamName(team)} surrendered");
+                    return null;
+            }
+            if (Battle != null)
+                return "There is a battle.";
+
+            switch (type)
+            {
+                case "build": error = Build(team, order["city"].AsInt, DivisionDesign.FromJson(order["design"]), arsenal); break;
+                case "cancel": error = CancelBuild(team, order["city"].AsInt); break;
+                case "move": error = ForUnits(team, order, x => Move(x, order)); break;
+                case "stop": error = ForUnits(team, order, Stop); break;
+                case "repair": error = ForUnits(team, order, StartRepair); break;
+                default: return "This order is unknown.";
+            }
+            Changed();
+            return error;
+        }
+
+        /// <summary>
+        /// One unit that can't do it doesn't keep the others from doing it.
+        /// </summary>
+        private string ForUnits(int team, JSONNode order, Func<StrategyUnit, string> action)
+        {
+            string error = null;
+            bool isDone = false;
+            foreach (int id in order["units"].Children.Select(x => x.AsInt).Distinct().ToList())
+            {
+                var unit = GetUnit(id);
+                if (unit == null || unit.Team != team)
+                    continue;
+                string problem = unit.Retreat > 0f ? "It is still retreating." : action(unit);
+                isDone |= problem == null;
+                error ??= problem;
+            }
+            return isDone ? null : error ?? "These divisions are gone.";
+        }
+
+        private string Pick(int team, int city)
+        {
+            string error = CheckStart(team, city);
+            if (error != null)
+                return error;
+            Picks[team] = city;
+            HasPicked[team] = true;
+            Changed();
+            if (!HasPicked[1 - team])
+                return null;
+
+            if (Cities[Picks[0]].Position.DistanceTo(Cities[Picks[1]].Position) < MIN_START_DISTANCE)
+            {
+                Picks = new[] { -1, -1 };
+                HasPicked = new bool[2];
+                AddLog("Both sides chose almost the same place. Choose again.");
+                return null;
+            }
+
+            IsStarted = true;
+            var infantry = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => !x.IsNaval));
+            var ships = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => x.IsNaval));
+            for (int i = 0; i < 2; i++)
+            {
+                var start = Cities[Picks[i]];
+                start.Owner = i;
+                AddUnit(i, infantry, start);
+                AddUnit(i, infantry, start);
+                if (start.IsCoastal)
+                    AddUnit(i, ships, start);
+                AddLog($"{TeamName(i)} starts in {start.Name}");
+            }
+            return null;
+        }
+
+        private int AddDesign(DivisionDesign design)
+        {
+            string text = design.ToJson().ToString();
+            foreach (var known in Designs)
+            {
+                if (known.Value.ToJson().ToString() == text)
+                    return known.Key;
+            }
+            // Forget those that nobody has any more.
+            foreach (int id in Designs.Keys.Where(x => Units.All(u => u.Design != x) && Cities.All(c => c.Builds.All(b => b.Design != x))).ToList())
+            {
+                if (IsStarted && Units.Count > 0)
+                    Designs.Remove(id);
+            }
+            Designs[nextDesign] = design;
+            return nextDesign++;
+        }
+
+        private StrategyUnit AddUnit(int team, int designId, StrategyCity city)
+        {
+            var design = Designs[designId];
+            var unit = new StrategyUnit
+            {
+                Id = nextUnit++,
+                Team = team,
+                Design = designId,
+                Soldiers = design.Soldiers.Select(x => x.Count).ToArray(),
+                Vehicles = design.Vehicles.Select(x => x.Count).ToArray(),
+                Position = design.IsNaval ? city.Harbor : city.Position,
+            };
+            Units.Add(unit);
+            return unit;
+        }
+
+        private string Build(int team, int index, DivisionDesign design, Arsenal arsenal)
+        {
+            string error = design.Check(arsenal);
+            if (error != null)
+                return error;
+            // Never trust the prices of another player.
+            design.UpdatePrices(arsenal);
+            error = CheckBuild(team, index, design);
+            if (error != null)
+                return error;
+
+            Money[team] -= design.Price;
+            Cities[index].Builds.Add(new StrategyBuild { Design = AddDesign(design), Left = GetBuildTime(design) });
+            return null;
+        }
+
+        public static float GetBuildTime(DivisionDesign design) => Math.Max(5f, Math.Min(60f, design.Price / BUILD_SPEED));
+
+        private string CancelBuild(int team, int index)
+        {
+            var city = GetCity(index);
+            if (city == null || city.Owner != team || city.Builds.Count == 0)
+                return "There is nothing to cancel.";
+            var build = city.Builds[city.Builds.Count - 1];
+            city.Builds.RemoveAt(city.Builds.Count - 1);
+            Money[team] += Designs[build.Design].Price;
+            return null;
+        }
+
+        private string StartRepair(StrategyUnit unit)
+        {
+            string error = CheckRepair(unit);
+            if (error != null)
+                return error;
+            unit.RepairPrice = GetRepairPrice(unit);
+            Money[unit.Team] -= unit.RepairPrice;
+            unit.Repair = Math.Max(3f, unit.RepairPrice / REPAIR_SPEED);
+            return null;
+        }
+
+        private void CancelRepair(StrategyUnit unit)
+        {
+            if (unit.Repair <= 0f)
+                return;
+            Money[unit.Team] += unit.RepairPrice;
+            unit.Repair = 0f;
+            unit.RepairPrice = 0;
+        }
+
+        private string Stop(StrategyUnit unit)
+        {
+            if (unit.IsAboard)
+                return "It is on a ship.";
+            ClearOrders(unit);
+            return null;
+        }
+
+        private void ClearOrders(StrategyUnit unit)
+        {
+            unit.Path.Clear();
+            unit.Target = -1;
+            unit.Boarding = -1;
+            unit.Goal = null;
+            unit.Landing = null;
+        }
+
+        private string Move(StrategyUnit unit, JSONNode order)
+        {
+            if (unit.Repair > 0f)
+                CancelRepair(unit);
+            var goal = new BoardPoint(FromFixed(order["x"].AsInt), FromFixed(order["y"].AsInt)).Wrapped();
+            if (goal.Y < 0f || goal.Y >= 1f)
+                return "This is not on the map.";
+            bool isNaval = DesignOf(unit).IsNaval;
+
+            var target = order.HasKey("target") ? GetUnit(order["target"].AsInt) : null;
+            if (target != null)
+            {
+                if (target.Team == unit.Team)
+                    return !isNaval && DesignOf(target).IsNaval ? Board(unit, target, null) : MoveTo(unit, target.Position);
+                if (unit.IsAboard)
+                    return "It has to land first.";
+                string error = MoveTo(unit, target.Position);
+                if (error == null)
+                    unit.Target = target.Id;
+                return error;
+            }
+            return MoveTo(unit, goal);
+        }
+
+        /// <summary>
+        /// Go anywhere. Land units take a ship if they have to, and ships with units on board land them.
+        /// </summary>
+        public string MoveTo(StrategyUnit unit, BoardPoint goal)
+        {
+            bool isNaval = DesignOf(unit).IsNaval;
+            if (unit.IsAboard)
+            {
+                // Tell it where to go once it is on land.
+                var ship = GetUnit(unit.Carrier);
+                if (!Grid.TryFindNearest(goal, false, 0, 0.03f, out goal))
+                    return "There is no land.";
+                string problem = Land(ship, goal);
+                if (problem == null)
+                    unit.Goal = goal;
+                return problem;
+            }
+
+            if (isNaval)
+            {
+                if (CargoOf(unit).Any() && !Grid.IsSea(goal))
+                {
+                    string problem = Land(unit, goal);
+                    if (problem == null)
+                    {
+                        foreach (var cargo in CargoOf(unit))
+                            cargo.Goal = goal;
+                    }
+                    return problem;
+                }
+                int sea = Grid.GetPart(unit.Position, true);
+                if (!Grid.TryFindNearest(goal, true, sea, 0.06f, out goal))
+                    return "Ships can't get there.";
+                var way = Grid.FindPath(unit.Position, goal, true);
+                if (way == null)
+                    return "Ships can't get there.";
+                ClearOrders(unit);
+                unit.Path = way;
+                return null;
+            }
+
+            if (!Grid.TryFindNearest(goal, false, 0, 0.03f, out goal))
+                return "Only ships can go there.";
+            var path = Grid.FindPath(unit.Position, goal, false);
+            if (path != null)
+            {
+                ClearOrders(unit);
+                unit.Path = path;
+                return null;
+            }
+
+            // Take the closest ship that can do it.
+            var ships = Units.Where(x => x.Team == unit.Team && DesignOf(x).IsNaval && x.Retreat <= 0f && x.Repair <= 0f && HasRoom(x, unit)
+                && (!x.IsMoving || x.Landing != null && !CargoOf(x).Any())).OrderBy(x => x.Position.DistanceTo(unit.Position)).ToList();
+            if (ships.Count == 0)
+                return "That is across the sea, and no naval division is free to carry it.";
+            string error = null;
+            foreach (var ship in ships)
+            {
+                error = Board(unit, ship, goal);
+                if (error == null)
+                    return null;
+            }
+            return error;
+        }
+
+        private bool HasRoom(StrategyUnit ship, StrategyUnit unit)
+        {
+            return Units.Count(x => x != unit && (x.Carrier == ship.Id || x.Boarding == ship.Id)) < MAX_CARGO;
+        }
+
+        /// <param name="goal">Where the ship should take it, or null if it only should go on board</param>
+        private string Board(StrategyUnit unit, StrategyUnit ship, BoardPoint? goal)
+        {
+            if (unit.IsAboard)
+                return "It is already on a ship.";
+            if (!HasRoom(ship, unit))
+                return $"A naval division can carry {MAX_CARGO} others.";
+
+            int land = Grid.GetPart(unit.Position, false), sea = Grid.GetPart(ship.Position, true);
+            // Everyone who boards the same ship meets in the same place.
+            var other = Units.Find(x => x.Boarding == ship.Id && x != unit);
+            var near = other != null ? (other.IsMoving ? other.Path[other.Path.Count - 1] : other.Position) : unit.Position;
+            if (!Grid.TryFindCoast(near, land, sea, out var coast, out var pickup))
+                return "The ships can't get there.";
+            BoardPoint? landing = null;
+            if (goal != null)
+            {
+                if (!Grid.TryFindCoast(goal.Value, Grid.GetPart(goal.Value, false), sea, out _, out var drop))
+                    return "The ships can't get there.";
+                landing = drop;
+            }
+            var path = Grid.FindPath(unit.Position, coast, false);
+            var way = Grid.FindPath(ship.Position, pickup, true);
+            if (path == null || way == null)
+                return "The ships can't get there.";
+
+            ClearOrders(unit);
+            unit.Path = path;
+            unit.Boarding = ship.Id;
+            unit.Goal = goal;
+            ship.Target = -1;
+            ship.Path = way;
+            ship.Landing = landing;
+            CancelRepair(ship);
+            return null;
+        }
+
+        /// <summary>
+        /// Take everyone on board to the coast next to a place on land.
+        /// </summary>
+        private string Land(StrategyUnit ship, BoardPoint goal)
+        {
+            if (ship.Retreat > 0f)
+                return "It is still retreating.";
+            int sea = Grid.GetPart(ship.Position, true);
+            if (!Grid.TryFindCoast(goal, Grid.GetPart(goal, false), sea, out _, out var drop))
+                return "The ships can't get there.";
+            var way = Grid.FindPath(ship.Position, drop, true);
+            if (way == null)
+                return "The ships can't get there.";
+            foreach (var unit in Units.Where(x => x.Boarding == ship.Id))
+                ClearOrders(unit);
+            CancelRepair(ship);
+            ClearOrders(ship);
+            ship.Path = way;
+            ship.Landing = drop;
+            return null;
+        }
+
+        #endregion
+
+        #region Time
+
+        /// <summary>
+        /// Let time pass.
+        /// </summary>
+        /// <param name="isHost">Everyone else only works out what is certain until the host sends the next state.</param>
+        public void Advance(float seconds, bool isHost)
+        {
+            seconds *= Speed;
+            while (seconds > 0f && IsRunning)
+            {
+                float step = Math.Min(MAX_STEP, seconds);
+                seconds -= step;
+                Step(step, isHost);
+            }
+        }
+
+        private void Step(float time, bool isHost)
+        {
+            Time += time;
+            for (int i = 0; i < 2; i++)
+                Money[i] = Math.Max(0f, Money[i] + GetIncome(i) / 60f * time);
+
+            foreach (var city in Cities)
+            {
+                city.Unrest = Math.Max(0f, city.Unrest - time);
+                if (city.Builds.Count == 0)
+                    continue;
+                city.Builds[0].Left = Math.Max(0f, city.Builds[0].Left - time);
+                if (isHost && city.Builds[0].Left <= 0f)
+                {
+                    AddUnit(city.Owner, city.Builds[0].Design, city);
+                    city.Builds.RemoveAt(0);
+                    Changed();
+                }
+            }
+
+            foreach (var unit in Units)
+            {
+                unit.Retreat = Math.Max(0f, unit.Retreat - time);
+                if (unit.Repair > 0f)
+                {
+                    unit.Repair = Math.Max(0f, unit.Repair - time);
+                    if (unit.Repair <= 0f)
+                    {
+                        unit.Soldiers = DesignOf(unit).Soldiers.Select(x => x.Count).ToArray();
+                        unit.Vehicles = DesignOf(unit).Vehicles.Select(x => x.Count).ToArray();
+                        unit.RepairPrice = 0;
+                    }
+                }
+                if (!unit.IsAboard)
+                    Walk(unit, GetSpeed(unit) * time);
+            }
+            foreach (var unit in Units.Where(x => x.IsAboard))
+                unit.Position = GetUnit(unit.Carrier).Position;
+
+            if (!isHost)
+                return;
+            UpdateTransport();
+            UpdateTargets(time);
+            UpdateCapture(time);
+            if (Winner == -1)
+                FindBattle();
+        }
+
+        private static void Walk(StrategyUnit unit, float distance)
+        {
+            while (unit.Path.Count > 0 && distance > 0f)
+            {
+                var next = unit.Path[0];
+                float left = unit.Position.DistanceTo(next);
+                if (left <= distance)
+                {
+                    distance -= left;
+                    unit.Position = next;
+                    unit.Path.RemoveAt(0);
+                    continue;
+                }
+                float part = distance / left;
+                unit.Position = new BoardPoint(unit.Position.X + BoardPoint.DeltaX(unit.Position.X, next.X) * part,
+                    unit.Position.Y + (next.Y - unit.Position.Y) * part).Wrapped();
+                return;
+            }
+        }
+
+        private void UpdateTransport()
+        {
+            foreach (var unit in Units)
+            {
+                if (unit.Boarding == -1)
+                    continue;
+                var ship = GetUnit(unit.Boarding);
+                if (ship == null)
+                {
+                    ClearOrders(unit);
+                    Changed();
+                }
+                else if (!unit.IsMoving && !ship.IsMoving)
+                {
+                    if (unit.Position.DistanceTo(ship.Position) < BOARDING_DISTANCE)
+                    {
+                        unit.Carrier = ship.Id;
+                        unit.Position = ship.Position;
+                    }
+                    // Otherwise the ship has got another order.
+                    unit.Boarding = -1;
+                    Changed();
+                }
+            }
+
+            foreach (var ship in Units)
+            {
+                if (ship.Landing == null || ship.IsMoving || Units.Any(x => x.Boarding == ship.Id))
+                    continue;
+                var cargo = CargoOf(ship).ToList();
+                if (cargo.Count > 0 && ship.Position.DistanceTo(ship.Landing.Value) > 0.001f)
+                {
+                    ship.Path = Grid.FindPath(ship.Position, ship.Landing.Value, true) ?? new List<BoardPoint>();
+                    if (!ship.IsMoving)
+                        ship.Landing = null;
+                    Changed();
+                    continue;
+                }
+                foreach (var unit in cargo)
+                    Disembark(unit, ship);
+                ship.Landing = null;
+                Changed();
+            }
+        }
+
+        private void Disembark(StrategyUnit unit, StrategyUnit ship)
+        {
+            int part = unit.Goal != null ? Grid.GetPart(unit.Goal.Value, false) : 0;
+            if (!Grid.TryFindNearest(ship.Position, false, part, 0.02f, out var land)
+                && !Grid.TryFindNearest(ship.Position, false, 0, 0.02f, out land))
+                return;
+            var goal = unit.Goal;
+            unit.Carrier = -1;
+            unit.Position = land;
+            ClearOrders(unit);
+            if (goal != null)
+                unit.Path = Grid.FindPath(land, goal.Value, false) ?? new List<BoardPoint>();
+        }
+
+        private float nextTargetUpdate;
+
+        private void UpdateTargets(float time)
+        {
+            nextTargetUpdate -= time;
+            if (nextTargetUpdate > 0f)
+                return;
+            nextTargetUpdate = 1f;
+            foreach (var unit in Units.Where(x => x.Target != -1).ToList())
+            {
+                var target = GetUnit(unit.Target);
+                if (target == null || target.IsAboard)
+                {
+                    ClearOrders(unit);
+                    Changed();
+                    continue;
+                }
+                var end = unit.IsMoving ? unit.Path[unit.Path.Count - 1] : unit.Position;
+                if (end.DistanceTo(target.Position) < CONTACT * 0.6f)
+                    continue;
+                int id = unit.Target;
+                // It may have got on other land. Keep following it only if that is easy.
+                bool isNaval = DesignOf(unit).IsNaval;
+                if (Grid.TryFindNearest(target.Position, isNaval, Grid.GetPart(unit.Position, isNaval), 0.03f, out var goal)
+                    && goal.DistanceTo(end) > 0.001f)
+                {
+                    unit.Path = Grid.FindPath(unit.Position, goal, isNaval) ?? new List<BoardPoint>();
+                    unit.Target = id;
+                    Changed();
+                }
+                else if (!unit.IsMoving)
+                {
+                    unit.Target = -1;
+                    Changed();
+                }
+            }
+        }
+
+        private void UpdateCapture(float time)
+        {
+            foreach (var city in Cities)
+            {
+                var present = Units.Where(x => !x.IsAboard && x.Retreat <= 0f && !DesignOf(x).IsNaval && x.Position.DistanceTo(city.Position) < CAPTURE_RADIUS)
+                    .Select(x => x.Team).Distinct().ToList();
+                int team = present.Count == 1 ? present[0] : -1;
+                if (team == -1 || team == city.Owner)
+                {
+                    if (city.Capturer != -1 && present.Count < 2)
+                    {
+                        city.Capturer = -1;
+                        city.Capture = 0f;
+                        Changed();
+                    }
+                    continue;
+                }
+                if (city.Capturer != team)
+                {
+                    city.Capturer = team;
+                    city.Capture = 0f;
+                    Changed();
+                }
+                city.Capture += time / CAPTURE_TIME;
+                if (city.Capture >= 1f)
+                    TakeCity(city, team);
+            }
+        }
+
+        private void TakeCity(StrategyCity city, int team)
+        {
+            int loser = city.Owner;
+            city.Owner = team;
+            city.Capturer = -1;
+            city.Capture = 0f;
+            city.Unrest = UNREST_TIME;
+            city.Builds.Clear();
+            AddLog($"{TeamName(team)} took {city.Name}");
+            if (loser != -1 && Cities.All(x => x.Owner != loser))
+            {
+                Winner = team;
+                AddLog($"{TeamName(loser)} has no cities left");
+            }
+        }
+
+        #endregion
+
+        #region Battle
+
+        private bool CanFight(StrategyUnit unit) => !unit.IsAboard && unit.Retreat <= 0f;
+
+        private void FindBattle()
+        {
+            StrategyUnit first = null, second = null;
+            float best = CONTACT;
+            foreach (var a in Units)
+            {
+                if (a.Team != 0 || !CanFight(a))
+                    continue;
+                foreach (var b in Units)
+                {
+                    if (b.Team != 1 || !CanFight(b))
+                        continue;
+                    // Ships only fight with troops on land if someone wants it.
+                    if (DesignOf(a).IsNaval != DesignOf(b).IsNaval && a.Target != b.Id && b.Target != a.Id)
+                        continue;
+                    float distance = a.Position.DistanceTo(b.Position);
+                    if (distance >= best)
+                        continue;
+                    best = distance;
+                    first = a;
+                    second = b;
+                }
+            }
+            if (first != null)
+                StartBattle(first, second);
+        }
+
+        private void StartBattle(StrategyUnit blue, StrategyUnit red)
+        {
+            // Whoever holds the city nearby defends it. Otherwise it is whoever came.
+            var position = new BoardPoint(blue.Position.X + BoardPoint.DeltaX(blue.Position.X, red.Position.X) / 2f, (blue.Position.Y + red.Position.Y) / 2f).Wrapped();
+            int city = Enumerable.Range(0, Cities.Count).OrderBy(x => Cities[x].Position.DistanceTo(position)).First();
+            bool isSea = DesignOf(blue).IsNaval && DesignOf(red).IsNaval;
+            bool needsShips = DesignOf(blue).IsNaval || DesignOf(red).IsNaval;
+            if (isSea || Cities[city].Position.DistanceTo(position) > CITY_BATTLE_RADIUS || needsShips && !Cities[city].IsCoastal)
+                city = -1;
+
+            int attacker = blue.Target == red.Id ? 0 : red.Target == blue.Id ? 1
+                : city != -1 && Cities[city].Owner != -1 ? 1 - Cities[city].Owner
+                : red.IsMoving && !blue.IsMoving ? 1 : 0;
+
+            var battle = new StrategyBattle { Attacker = attacker, Position = position, City = city };
+            bool allowShips = isSea || city == -1 || Cities[city].IsCoastal;
+            ChooseUnits(battle, blue, red, x => isSea ? DesignOf(x).IsNaval : allowShips || !DesignOf(x).IsNaval);
+            battle.HasShips = battle.Units.Any(x => x.Any(id => DesignOf(GetUnit(id)).IsNaval));
+
+            string biome = Grid.GetBiome(Grid.TryFindNearest(position, false, 0, 0.03f, out var land) ? land : position).ToString().ToLowerInvariant();
+            battle.MapKey = city != -1 ? Cities[city].Id : isSea ? "sea_islands" : (battle.HasShips ? "coast_" : "field_") + biome;
+            var nearest = Cities.OrderBy(x => x.Position.DistanceTo(position)).First();
+            battle.Place = city != -1 ? Cities[city].Name : isSea ? $"the sea near {nearest.Name}" : battle.HasShips ? $"the coast near {nearest.Name}" : $"the land near {nearest.Name}";
+            Battle = battle;
+            foreach (var unit in battle.Units.SelectMany(x => x).Select(GetUnit))
+                CancelRepair(unit);
+            AddLog($"{TeamName(attacker)} attacks at {battle.Place}");
+        }
+
+        /// <summary>
+        /// The two that met, and then the closest ones until the battle is full. Each team can count on half of the room.
+        /// </summary>
+        private void ChooseUnits(StrategyBattle battle, StrategyUnit blue, StrategyUnit red, Func<StrategyUnit, bool> isAllowed)
+        {
+            var near = Units.Where(x => x != blue && x != red && CanFight(x) && isAllowed(x) && x.Position.DistanceTo(battle.Position) < BATTLE_RADIUS)
+                .OrderBy(x => x.Position.DistanceTo(battle.Position)).ThenBy(x => x.Id).ToList();
+            near.Insert(0, blue);
+            near.Insert(1, red);
+
+            var soldiers = new int[2];
+            for (int round = 0; round < 2; round++)
+            {
+                foreach (var unit in near)
+                {
+                    if (battle.Units[unit.Team].Contains(unit.Id)
+                        || soldiers[0] + soldiers[1] + unit.SoldierCount > MAX_BATTLE_SOLDIERS
+                        || round == 0 && soldiers[unit.Team] + unit.SoldierCount > MAX_BATTLE_SOLDIERS / 2)
+                        continue;
+                    battle.Units[unit.Team].Add(unit.Id);
+                    soldiers[unit.Team] += unit.SoldierCount;
+                }
+            }
+        }
+
+        public int CountBattleSoldiers(int team) => Battle.Units[team].Sum(x => GetUnit(x).SoldierCount);
+
+        public void SetMap(string id, string name)
+        {
+            Battle.MapId = id;
+            Battle.MapName = name;
+            Changed();
+        }
+
+        /// <param name="survivors">What is left of each unit. Those that are missing have not lost anything.</param>
+        public void EndBattle(int winner, Dictionary<int, StrategySurvivors> survivors)
+        {
+            var battle = Battle;
+            Battle = null;
+            foreach (var unit in battle.Units.SelectMany(x => x).Select(GetUnit).ToList())
+            {
+                if (survivors.TryGetValue(unit.Id, out var left))
+                {
+                    unit.Soldiers = unit.Soldiers.Select((x, i) => Math.Max(0, Math.Min(x, left.Soldiers[i]))).ToArray();
+                    unit.Vehicles = unit.Vehicles.Select((x, i) => Math.Max(0, Math.Min(x, left.Vehicles[i]))).ToArray();
+                }
+                if (unit.SoldierCount == 0 || DesignOf(unit).IsNaval && unit.VehicleCount == 0)
+                    Destroy(unit);
+                else if (unit.Team != winner)
+                    SendAway(unit);
+            }
+            AddLog($"{TeamName(winner)} won at {battle.Place}");
+        }
+
+        private void Destroy(StrategyUnit unit)
+        {
+            foreach (var cargo in CargoOf(unit).ToList())
+                Units.Remove(cargo);
+            foreach (var other in Units.Where(x => x.Boarding == unit.Id))
+                ClearOrders(other);
+            Units.Remove(unit);
+            AddLog($"{TeamName(unit.Team)} lost {DesignOf(unit).Name}");
+        }
+
+        /// <summary>
+        /// Those who lost go to the closest city that is still safe.
+        /// </summary>
+        private void SendAway(StrategyUnit unit)
+        {
+            ClearOrders(unit);
+            unit.Retreat = RETREAT_TIME;
+            bool isNaval = DesignOf(unit).IsNaval;
+            foreach (var city in Cities.Where(x => x.Owner == unit.Team && (!isNaval || x.IsCoastal) && x.Position.DistanceTo(unit.Position) > CITY_BATTLE_RADIUS)
+                .OrderBy(x => x.Position.DistanceTo(unit.Position)))
+            {
+                var path = Grid.FindPath(unit.Position, isNaval ? city.Harbor : city.Position, isNaval);
+                if (path == null)
+                    continue;
+                unit.Path = path;
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Decide the battle by chance. What the units are worth matters most, and the defender has a small advantage.
+        /// </summary>
+        public void AutoResolve(Random random)
+        {
+            var strength = Enumerable.Range(0, 2).Select(team => Battle.Units[team].Sum(x => (double)GetStrength(GetUnit(x))) * (team == Battle.Attacker ? 1 : 1.15)).ToArray();
+            // Strength counts twice, as more units also last longer.
+            double blue = strength[0] * strength[0] * (0.6 + random.NextDouble() * 0.8);
+            double red = strength[1] * strength[1] * (0.6 + random.NextDouble() * 0.8);
+            int winner = blue >= red ? 0 : 1;
+            double ratio = Math.Sqrt(Math.Min(blue, red) / Math.Max(1, Math.Max(blue, red)));
+            var losses = new double[2];
+            losses[winner] = ratio * 0.7;
+            losses[1 - winner] = 0.65 + random.NextDouble() * 0.45;
+
+            var survivors = new Dictionary<int, StrategySurvivors>();
+            for (int team = 0; team < 2; team++)
+            {
+                foreach (var unit in Battle.Units[team].Select(GetUnit))
+                {
+                    double chance = 1 - losses[team];
+                    int Keep(int count) => Enumerable.Range(0, count).Count(x => random.NextDouble() < chance);
+                    survivors[unit.Id] = new StrategySurvivors { Soldiers = unit.Soldiers.Select(Keep).ToArray(), Vehicles = unit.Vehicles.Select(Keep).ToArray() };
+                }
+            }
+            EndBattle(winner, survivors);
+        }
+
+        /// <summary>
+        /// Choose any map that was made for ships or for land. Used while there is none for the place.
+        /// </summary>
+        public void ChooseMap(IEnumerable<ConquestMapInfo> maps, Random random)
+        {
+            var pool = maps.ToList();
+            if (pool.Count == 0)
+                throw new InvalidOperationException("There are no maps for this battle.");
+            // Large battles don't fit on the smallest maps. Many maps don't say how large they are.
+            int soldiers = CountBattleSoldiers(0) + CountBattleSoldiers(1);
+            var fitting = pool.Where(x => x.Soldiers == 0 || x.Soldiers * 3 >= soldiers).ToList();
+            if (fitting.Count == 0)
+                fitting = pool;
+            var fresh = fitting.Where(x => !RecentMaps.Contains(x.Id)).ToList();
+            if (fresh.Count == 0)
+                fresh = fitting;
+            var map = fresh[random.Next(fresh.Count)];
+            RecentMaps.Add(map.Id);
+            if (RecentMaps.Count > 3)
+                RecentMaps.RemoveAt(0);
+            SetMap(map.Id, map.Name);
+        }
+
+        #endregion
+    }
+}

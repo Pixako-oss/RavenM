@@ -1,0 +1,914 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RavenM.Conquest;
+using RavenM.Strategy;
+using UnityEngine;
+
+namespace RavenM.UI
+{
+    /// <summary>
+    /// What the strategy screen shows and does. Has no part in how the game is synced, so that it can also be drawn
+    /// outside of the game.
+    /// </summary>
+    public class StrategyModel
+    {
+        /// <summary>
+        /// The running game, or null in the setup.
+        /// </summary>
+        public StrategyState State;
+        public bool IsHost;
+        public bool HasSave;
+        public bool UseWorkshopMaps;
+
+        /// <summary>
+        /// The team that this player commands, or -1 if they only watch.
+        /// </summary>
+        public int Team = -1;
+
+        /// <summary>
+        /// The city that this player has chosen for the start, or -1. Nobody else sees it before the start.
+        /// </summary>
+        public int OwnPick = -1;
+        public string Error = string.Empty;
+        public string[] Players = { string.Empty, string.Empty };
+        public bool CanUseKeys;
+
+        public Arsenal Arsenal = new Arsenal();
+        public List<DivisionDesign> Designs = new List<DivisionDesign>();
+        public List<DivisionDesign> OwnDesigns = new List<DivisionDesign>();
+
+        public Action Hide, Leave, StartGame, ContinueGame, OpenSetup;
+        public Action Fight, AutoResolve, ChangeMap, Surrender;
+        public Action<int> Pick, CancelBuild;
+        public Action<float> SetSpeed;
+        public Action<int, DivisionDesign> Build;
+        public Action<List<int>, BoardPoint, int> Move;
+        public Action<List<int>> Stop, Repair;
+
+        /// <summary>
+        /// Keep a design, in place of the one with the second name. Returns why it is not possible, or null.
+        /// </summary>
+        public Func<DivisionDesign, string, string> SaveDesign;
+        public Func<string, string> DeleteDesign;
+
+        public bool CanCommand => State != null && Team != -1 && State.IsStarted && State.Winner == -1 && State.Battle == null;
+    }
+
+    /// <summary>
+    /// Draws the map of the real-time strategy mode, and turns clicks on it into orders.
+    /// </summary>
+    public class StrategyView
+    {
+        private const float SIDEBAR_WIDTH = 460f;
+        private const float TOP = 84f;
+        private const float MAX_ZOOM = 7f;
+        private const float COUNTER_WIDTH = 46f;
+        private const float COUNTER_HEIGHT = 28f;
+        private const float DRAG_DISTANCE = 6f;
+
+        private static readonly Color BACKGROUND = new Color(0.07f, 0.1f, 0.13f, 1f);
+        private static readonly Color SIDEBAR = new Color(0.045f, 0.055f, 0.065f, 1f);
+        private static readonly Color ATTACK = new Color(1f, 0.45f, 0.2f);
+        private static readonly Color START_BUTTON = new Color(0.12f, 0.35f, 0.14f);
+        private static readonly Color[] COUNTERS = { new Color(0.1f, 0.25f, 0.62f), new Color(0.6f, 0.13f, 0.11f) };
+        private static readonly string[] TEAMS = { "BLUE", "RED" };
+
+        /// <summary>
+        /// Units of one team that are too close together to draw each of them.
+        /// </summary>
+        private class Stack
+        {
+            public Vector2 Position;
+            public List<StrategyUnit> Units = new List<StrategyUnit>();
+            public Rect Area => new Rect(Position.x - COUNTER_WIDTH / 2f, Position.y - COUNTER_HEIGHT - 8f, COUNTER_WIDTH, COUNTER_HEIGHT);
+        }
+
+        public readonly DesignerView Designer = new DesignerView();
+        private readonly UnitSymbols symbols = new UnitSymbols();
+        private EarthMap earth;
+
+        private readonly HashSet<int> selected = new HashSet<int>();
+        private int selectedCity = -1;
+        private bool confirmLeave;
+        private bool confirmSurrender;
+        private Vector2 designScroll;
+
+        // The map: what is in the middle, and how much larger it is than the whole Earth.
+        private float zoom = 1f;
+        private Vector2 center = new Vector2(EarthBoard.WIDTH / 2f, 0.5f);
+        private Rect map;
+        private float scale = 1f;
+
+        // Which mouse button is held on the map, or -1.
+        private int heldButton = -1;
+        private Vector2 heldFrom;
+        private Vector2 heldCenter;
+        private bool isDragging;
+
+        private static Color TeamColor(int team) => team == 0 ? MenuGui.BLUE : team == 1 ? MenuGui.RED : MenuGui.DIM;
+
+        public void Reset()
+        {
+            selected.Clear();
+            selectedCity = -1;
+            confirmLeave = confirmSurrender = false;
+            heldButton = -1;
+            Designer.Close();
+        }
+
+        /// <summary>
+        /// Look at a place, such as the start of this player.
+        /// </summary>
+        public void LookAt(BoardPoint point, float newZoom)
+        {
+            zoom = newZoom;
+            center = new Vector2(point.X, point.Y);
+        }
+
+        public void SelectUnits(IEnumerable<int> ids)
+        {
+            selected.Clear();
+            selected.UnionWith(ids);
+            selectedCity = -1;
+        }
+
+        public void SelectCity(int city)
+        {
+            selected.Clear();
+            selectedCity = city;
+            confirmSurrender = false;
+        }
+
+        public void Draw(StrategyModel model)
+        {
+            MenuGui.Fill(new Rect(0f, 0f, MenuGui.Width, MenuGui.Height), BACKGROUND);
+            if (Designer.IsOpen)
+            {
+                Designer.Draw(model);
+                return;
+            }
+
+            var state = model.State;
+            selected.RemoveWhere(x => state?.GetUnit(x) == null || state.GetUnit(x).Team != model.Team);
+
+            // Leaves some space below for the chat.
+            map = new Rect(24f, TOP, MenuGui.Width - SIDEBAR_WIDTH - 48f, MenuGui.Height - TOP - 190f);
+            bool hasDialog = state != null && (state.Winner != -1 || state.Battle != null);
+            bool wasEnabled = GUI.enabled;
+            // The map must not react to clicks on a message in front of it.
+            GUI.enabled = wasEnabled && !hasDialog;
+            DrawMap(model);
+            GUI.enabled = wasEnabled;
+
+            DrawTop(model);
+            var sidebar = new Rect(MenuGui.Width - SIDEBAR_WIDTH, 0f, SIDEBAR_WIDTH, MenuGui.Height);
+            MenuGui.Fill(sidebar, SIDEBAR);
+            if (state == null)
+                DrawSetup(model, sidebar);
+            else
+                DrawSidebar(model, sidebar);
+
+            if (state != null && state.Winner != -1)
+                DrawWinner(model);
+            else if (state?.Battle != null)
+                DrawBattle(model);
+        }
+
+        #region Map
+
+        private Vector2 ToScreen(BoardPoint point)
+        {
+            // The side of the Earth that is closer to the middle of the map.
+            float x = center.x + (zoom > 1f ? BoardPoint.DeltaX(center.x, point.X) : point.X - center.x);
+            return new Vector2(map.center.x + (x - center.x) * scale, map.center.y + (point.Y - center.y) * scale);
+        }
+
+        private BoardPoint ToBoard(Vector2 position)
+        {
+            return new BoardPoint((position.x - map.center.x) / scale + center.x, (position.y - map.center.y) / scale + center.y);
+        }
+
+        private static Vector2 MousePosition => Event.current.mousePosition / MenuGui.Scale;
+
+        private static Rect Expand(Rect rect, float amount)
+        {
+            return new Rect(rect.x - amount, rect.y - amount, rect.width + amount * 2f, rect.height + amount * 2f);
+        }
+
+        private void UpdateCamera()
+        {
+            zoom = Mathf.Clamp(zoom, 1f, MAX_ZOOM);
+            scale = Mathf.Min(map.width / EarthBoard.WIDTH, map.height) * zoom;
+            // Stay on the Earth. A side with room to spare is centered.
+            float width = map.width / scale / 2f, height = map.height / scale / 2f;
+            center.x = width * 2f >= EarthBoard.WIDTH ? EarthBoard.WIDTH / 2f : Mathf.Clamp(center.x, width, EarthBoard.WIDTH - width);
+            center.y = height * 2f >= 1f ? 0.5f : Mathf.Clamp(center.y, height, 1f - height);
+        }
+
+        private void DrawMap(StrategyModel model)
+        {
+            var state = model.State;
+            // There is one repaint in each frame.
+            if (Event.current.type == EventType.Repaint && Input.mouseScrollDelta.y != 0f && MenuGui.IsHovered(map))
+            {
+                var place = ToBoard(MousePosition);
+                zoom = Mathf.Clamp(zoom * Mathf.Pow(1.2f, Input.mouseScrollDelta.y), 1f, MAX_ZOOM);
+                UpdateCamera();
+                // Keep what is under the mouse where it is.
+                var moved = ToBoard(MousePosition);
+                center += new Vector2(place.X - moved.X, place.Y - moved.Y);
+            }
+            UpdateCamera();
+
+            var stacks = state != null ? CreateStacks(state) : new List<Stack>();
+            if (Event.current.type == EventType.Repaint)
+            {
+                DrawEarth(state);
+                if (state != null)
+                {
+                    if (state.IsStarted)
+                        DrawRoutes(model);
+                    for (int i = 0; i < state.Cities.Count; i++)
+                        DrawCity(model, i);
+                    foreach (var stack in stacks)
+                        DrawStack(model, stack);
+                    if (state.Battle != null)
+                        DrawBattlePlace(state.Battle);
+                    if (isDragging && heldButton == 0)
+                        Outline(DragArea(), 2f, Color.white);
+                    DrawHint(model, stacks);
+                }
+                // Cover what reaches over the edges.
+                MenuGui.Fill(new Rect(0f, 0f, MenuGui.Width, map.y), BACKGROUND);
+                MenuGui.Fill(new Rect(0f, map.yMax, MenuGui.Width, MenuGui.Height - map.yMax), BACKGROUND);
+                MenuGui.Fill(new Rect(0f, 0f, map.x, MenuGui.Height), BACKGROUND);
+                MenuGui.Fill(new Rect(map.xMax, 0f, MenuGui.Width - map.xMax, MenuGui.Height), BACKGROUND);
+            }
+            if (state != null)
+                HandleMouse(model, stacks);
+        }
+
+        private static readonly StrategyCity[] NO_CITIES = new StrategyCity[0];
+
+        private void DrawEarth(StrategyState state)
+        {
+            var texture = (earth ??= new EarthMap()).GetTexture(state?.Cities ?? (IList<StrategyCity>)NO_CITIES, x => x.Id, x => x.Owner);
+            float left = Mathf.Max(0f, ToBoardX(map.x)), right = Mathf.Min(EarthBoard.WIDTH, ToBoardX(map.xMax));
+            float top = Mathf.Max(0f, ToBoardY(map.y)), bottom = Mathf.Min(1f, ToBoardY(map.yMax));
+            var area = Rect.MinMaxRect(map.center.x + (left - center.x) * scale, map.center.y + (top - center.y) * scale,
+                map.center.x + (right - center.x) * scale, map.center.y + (bottom - center.y) * scale);
+            // Textures start at the bottom.
+            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), texture,
+                new Rect(left / EarthBoard.WIDTH, 1f - bottom, (right - left) / EarthBoard.WIDTH, bottom - top));
+        }
+
+        private float ToBoardX(float x) => (x - map.center.x) / scale + center.x;
+        private float ToBoardY(float y) => (y - map.center.y) / scale + center.y;
+
+        private List<Stack> CreateStacks(StrategyState state)
+        {
+            var stacks = new List<Stack>();
+            foreach (var unit in state.Units.Where(x => !x.IsAboard).OrderBy(x => x.Id))
+            {
+                var position = ToScreen(unit.Position);
+                var stack = stacks.Find(x => x.Units[0].Team == unit.Team && Mathf.Abs(x.Position.x - position.x) < COUNTER_WIDTH * 0.8f
+                    && Mathf.Abs(x.Position.y - position.y) < COUNTER_HEIGHT * 0.8f);
+                if (stack == null)
+                    stacks.Add(stack = new Stack { Position = position });
+                stack.Units.Add(unit);
+            }
+            // Two enemies in the same place stand next to each other.
+            foreach (var blue in stacks.Where(x => x.Units[0].Team == 0))
+            {
+                foreach (var red in stacks.Where(x => x.Units[0].Team == 1 && blue.Area.Overlaps(x.Area)))
+                {
+                    float push = (COUNTER_WIDTH + 4f - Mathf.Abs(blue.Position.x - red.Position.x)) / 2f * (blue.Position.x <= red.Position.x ? 1f : -1f);
+                    blue.Position.x -= push;
+                    red.Position.x += push;
+                }
+            }
+            return stacks;
+        }
+
+        private static void Outline(Rect rect, float width, Color color)
+        {
+            MenuGui.Fill(new Rect(rect.x, rect.y, rect.width, width), color);
+            MenuGui.Fill(new Rect(rect.x, rect.yMax - width, rect.width, width), color);
+            MenuGui.Fill(new Rect(rect.x, rect.y, width, rect.height), color);
+            MenuGui.Fill(new Rect(rect.xMax - width, rect.y, width, rect.height), color);
+        }
+
+        private void DrawRoutes(StrategyModel model)
+        {
+            foreach (var unit in model.State.Units.Where(x => x.Team == model.Team && !x.IsAboard))
+            {
+                bool isSelected = selected.Contains(unit.Id);
+                var color = unit.Target != -1 ? ATTACK : isSelected ? MenuGui.YELLOW : new Color(1f, 1f, 1f, 0.45f);
+                var from = unit.Position;
+                foreach (var next in unit.Path)
+                {
+                    Dots(from, next, isSelected ? 5f : 3f, color);
+                    from = next;
+                }
+                if (unit.IsMoving)
+                {
+                    var end = ToScreen(from);
+                    Outline(new Rect(end.x - 6f, end.y - 6f, 12f, 12f), 2f, color);
+                }
+            }
+        }
+
+        private void Dots(BoardPoint from, BoardPoint to, float size, Color color)
+        {
+            float x = BoardPoint.DeltaX(from.X, to.X), y = to.Y - from.Y;
+            int count = Mathf.Max(1, Mathf.RoundToInt(from.DistanceTo(to) * scale / 11f));
+            for (int i = 1; i <= count; i++)
+            {
+                var point = ToScreen(new BoardPoint(from.X + x * i / count, from.Y + y * i / count).Wrapped());
+                if (map.Contains(point))
+                    MenuGui.Fill(new Rect(point.x - size / 2f, point.y - size / 2f, size, size), color);
+            }
+        }
+
+        private void DrawCity(StrategyModel model, int index)
+        {
+            var state = model.State;
+            var city = state.Cities[index];
+            var place = ToScreen(city.Position);
+            if (!Expand(map, 30f).Contains(place))
+                return;
+
+            bool isPicked = !state.IsStarted && model.OwnPick == index;
+            if (index == selectedCity || isPicked)
+                MenuGui.Fill(new Rect(place.x - 11f, place.y - 11f, 22f, 22f), isPicked ? MenuGui.GREEN : Color.white);
+            MenuGui.Fill(new Rect(place.x - 8f, place.y - 8f, 16f, 16f), Color.black);
+            MenuGui.Fill(new Rect(place.x - 6f, place.y - 6f, 12f, 12f), city.Owner == -1 ? new Color(0.85f, 0.85f, 0.8f) : TeamColor(city.Owner));
+            if (city.Capturer != -1)
+            {
+                var bar = new Rect(place.x - 22f, place.y + 30f, 44f, 6f);
+                MenuGui.Fill(bar, Color.black);
+                MenuGui.Fill(new Rect(bar.x + 1f, bar.y + 1f, (bar.width - 2f) * Mathf.Clamp01(city.Capture), 4f), TeamColor(city.Capturer));
+            }
+            Shadowed(new Rect(place.x - 100f, place.y + 8f, 200f, 22f), city.Name, 17);
+        }
+
+        private static void Shadowed(Rect area, string text, int size, TextAnchor anchor = TextAnchor.UpperCenter)
+        {
+            MenuGui.Label(new Rect(area.x + 1.5f, area.y + 1.5f, area.width, area.height), text, size, new Color(0f, 0f, 0f, 0.9f), anchor);
+            MenuGui.Label(area, text, size, MenuGui.TEXT, anchor);
+        }
+
+        private void DrawStack(StrategyModel model, Stack stack)
+        {
+            if (!Expand(map, 30f).Contains(stack.Position))
+                return;
+            var state = model.State;
+            var area = stack.Area;
+            int team = stack.Units[0].Team;
+            bool isSelected = stack.Units.Any(x => selected.Contains(x.Id));
+            bool isRetreating = stack.Units.All(x => x.Retreat > 0f);
+
+            // The point where it really is.
+            MenuGui.Fill(new Rect(stack.Position.x - 1f, area.yMax, 2f, 8f), Color.black);
+            if (stack.Units.Count > 1)
+            {
+                var behind = new Rect(area.x + 4f, area.y - 4f, area.width, area.height);
+                MenuGui.Fill(Expand(behind, 1f), Color.black);
+                MenuGui.Fill(behind, COUNTERS[team] * new Color(0.7f, 0.7f, 0.7f, 1f));
+            }
+            MenuGui.Fill(Expand(area, isSelected ? 3f : 1f), isSelected ? Color.white : Color.black);
+            MenuGui.Fill(area, isRetreating ? new Color(0.35f, 0.35f, 0.35f) : COUNTERS[team]);
+
+            // The strongest one on top.
+            var unit = stack.Units.OrderByDescending(x => state.GetStrength(x)).ThenBy(x => x.Id).First();
+            MenuGui.Texture(new Rect(area.x + 6f, area.y + 2f, 34f, 20f), symbols.Get(state.DesignOf(unit)), Color.white);
+            float health = stack.Units.Sum(x => (float)state.GetStrength(x)) / Mathf.Max(1f, stack.Units.Sum(x => (float)state.DesignOf(x).Price));
+            MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, area.width - 4f, 3f), Color.black);
+            MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, (area.width - 4f) * health, 3f), health > 0.6f ? MenuGui.GREEN : health > 0.3f ? MenuGui.YELLOW : MenuGui.RED);
+
+            int cargo = stack.Units.Sum(x => state.CargoOf(x).Count());
+            if (stack.Units.Count > 1)
+                Badge(new Rect(area.xMax - 6f, area.y - 12f, 20f, 18f), stack.Units.Count.ToString(), Color.black);
+            if (cargo > 0)
+                Badge(new Rect(area.x - 12f, area.y - 10f, 26f, 18f), "+" + cargo, new Color(0.45f, 0.35f, 0.05f));
+        }
+
+        private static void Badge(Rect area, string text, Color color)
+        {
+            MenuGui.Fill(area, color);
+            MenuGui.Label(area, text, 15, MenuGui.TEXT, TextAnchor.MiddleCenter);
+        }
+
+        private void DrawBattlePlace(StrategyBattle battle)
+        {
+            var place = ToScreen(battle.Position);
+            float radius = StrategyState.BATTLE_RADIUS * scale;
+            for (int i = 0; i < 48; i++)
+            {
+                float angle = i / 48f * Mathf.PI * 2f;
+                MenuGui.Fill(new Rect(place.x + Mathf.Cos(angle) * radius - 2f, place.y + Mathf.Sin(angle) * radius - 2f, 4f, 4f), ATTACK);
+            }
+        }
+
+        private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+
+        private static string Describe(StrategyState state, StrategyUnit unit)
+        {
+            var design = state.DesignOf(unit);
+            string text = $"{design.Name}: {unit.SoldierCount}/{design.SoldierCount} soldiers";
+            if (design.VehicleCount > 0)
+                text += $", {unit.VehicleCount}/{design.VehicleCount} {(design.IsNaval ? "ships" : "vehicles")}";
+            return text;
+        }
+
+        private void DrawHint(StrategyModel model, List<Stack> stacks)
+        {
+            if (!MenuGui.IsHovered(map) || isDragging)
+                return;
+            var mouse = MousePosition;
+            var stack = stacks.LastOrDefault(x => x.Area.Contains(mouse));
+            if (stack == null)
+                return;
+            var lines = stack.Units.Take(8).Select(x => Describe(model.State, x)).ToList();
+            if (stack.Units.Count > lines.Count)
+                lines.Add($"and {stack.Units.Count - lines.Count} more");
+            var area = new Rect(Mathf.Min(mouse.x + 18f, map.xMax - 430f), Mathf.Min(mouse.y + 18f, map.yMax - lines.Count * 24f - 12f), 430f, lines.Count * 24f + 12f);
+            MenuGui.Fill(area, new Color(0f, 0f, 0f, 0.88f));
+            for (int i = 0; i < lines.Count; i++)
+                MenuGui.Label(new Rect(area.x + 10f, area.y + 6f + i * 24f, area.width - 16f, 24f), lines[i], 17, MenuGui.TEXT);
+        }
+
+        #endregion
+
+        #region Mouse
+
+        private Rect DragArea()
+        {
+            var mouse = MousePosition;
+            return Rect.MinMaxRect(Mathf.Max(map.x, Mathf.Min(heldFrom.x, mouse.x)), Mathf.Max(map.y, Mathf.Min(heldFrom.y, mouse.y)),
+                Mathf.Min(map.xMax, Mathf.Max(heldFrom.x, mouse.x)), Mathf.Min(map.yMax, Mathf.Max(heldFrom.y, mouse.y)));
+        }
+
+        private void HandleMouse(StrategyModel model, List<Stack> stacks)
+        {
+            var current = Event.current;
+            var mouse = MousePosition;
+            if (!GUI.enabled)
+            {
+                heldButton = -1;
+                isDragging = false;
+                return;
+            }
+
+            if (model.CanUseKeys && current.type == EventType.KeyDown && current.keyCode == KeyCode.Space && model.CanCommand)
+            {
+                model.SetSpeed(model.State.Speed > 0f ? 0f : 1f);
+                current.Use();
+                return;
+            }
+            if (current.type == EventType.MouseDown && MenuGui.IsHovered(map))
+            {
+                heldButton = current.button;
+                heldFrom = mouse;
+                heldCenter = center;
+                isDragging = false;
+                current.Use();
+                return;
+            }
+            if (heldButton == -1)
+                return;
+
+            if (current.type == EventType.MouseDrag)
+            {
+                isDragging |= Vector2.Distance(mouse, heldFrom) > DRAG_DISTANCE;
+                // The left button draws a frame, and the others move the map.
+                if (isDragging && heldButton != 0)
+                    center = heldCenter - (mouse - heldFrom) / scale;
+                current.Use();
+                return;
+            }
+            if (current.rawType != EventType.MouseUp || current.button != heldButton)
+                return;
+
+            int button = heldButton;
+            bool wasDragging = isDragging;
+            heldButton = -1;
+            isDragging = false;
+            current.Use();
+            if (button == 0 && wasDragging)
+                SelectArea(model, stacks);
+            else if (button == 0)
+                SelectAt(model, stacks, mouse);
+            else if (button == 1 && !wasDragging && map.Contains(mouse))
+                CommandAt(model, stacks, mouse);
+        }
+
+        private void SelectArea(StrategyModel model, List<Stack> stacks)
+        {
+            var area = DragArea();
+            if (!Event.current.shift)
+                selected.Clear();
+            foreach (var stack in stacks.Where(x => x.Units[0].Team == model.Team && area.Overlaps(x.Area)))
+                selected.UnionWith(stack.Units.Select(x => x.Id));
+            selectedCity = -1;
+        }
+
+        private int CityAt(StrategyState state, Vector2 mouse)
+        {
+            return state.Cities.FindIndex(x =>
+            {
+                var place = ToScreen(x.Position);
+                return Mathf.Abs(place.x - mouse.x) < 14f && Mathf.Abs(place.y - mouse.y) < 14f
+                    || Mathf.Abs(place.x - mouse.x) < 45f && mouse.y > place.y && mouse.y < place.y + 28f;
+            });
+        }
+
+        private void SelectAt(StrategyModel model, List<Stack> stacks, Vector2 mouse)
+        {
+            confirmSurrender = false;
+            var stack = stacks.LastOrDefault(x => x.Units[0].Team == model.Team && x.Area.Contains(mouse));
+            if (stack != null)
+            {
+                var ids = stack.Units.Select(x => x.Id).ToList();
+                if (!Event.current.shift)
+                    selected.Clear();
+                else if (ids.All(selected.Contains))
+                {
+                    selected.ExceptWith(ids);
+                    return;
+                }
+                selected.UnionWith(ids);
+                selectedCity = -1;
+                return;
+            }
+            selected.Clear();
+            selectedCity = CityAt(model.State, mouse);
+        }
+
+        private void CommandAt(StrategyModel model, List<Stack> stacks, Vector2 mouse)
+        {
+            if (!model.CanCommand || selected.Count == 0)
+                return;
+            var state = model.State;
+            var point = ToBoard(mouse);
+            int target = -1;
+            var enemy = stacks.LastOrDefault(x => x.Units[0].Team != model.Team && x.Area.Contains(mouse));
+            if (enemy != null)
+                target = enemy.Units[0].Id;
+            else
+            {
+                // Troops that click on their ships want to go on board.
+                var ships = stacks.LastOrDefault(x => x.Units[0].Team == model.Team && x.Area.Contains(mouse));
+                var ship = ships?.Units.Where(x => state.DesignOf(x).IsNaval && !selected.Contains(x.Id)).OrderBy(x => state.CargoOf(x).Count()).FirstOrDefault();
+                if (ship != null)
+                    target = ship.Id;
+                int city = CityAt(state, mouse);
+                if (city != -1)
+                    point = state.Cities[city].Position;
+            }
+            if (point.Y >= 0f && point.Y < 1f)
+                model.Move(selected.ToList(), point, target);
+        }
+
+        #endregion
+
+        #region Top
+
+        private void DrawTop(StrategyModel model)
+        {
+            var state = model.State;
+            MenuGui.Label(new Rect(24f, 14f, 500f, 56f), "EARTH STRATEGY", 42, MenuGui.TEXT);
+            if (state == null || !state.IsStarted)
+                return;
+
+            int time = (int)state.Time;
+            MenuGui.Label(new Rect(420f, 14f, 160f, 56f), $"{time / 60}:{time % 60:00}", 30, MenuGui.DIM);
+            float x = 560f;
+            string[] names = { "PAUSE", "1x", "2x", "4x" };
+            for (int i = 0; i < StrategyState.SPEEDS.Length; i++)
+            {
+                float width = i == 0 ? 110f : 62f;
+                bool isCurrent = state.Speed == StrategyState.SPEEDS[i];
+                if (MenuGui.Button(new Rect(x, 20f, width, 44f), names[i], 20, model.CanCommand, isCurrent ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null) && !isCurrent)
+                    model.SetSpeed(StrategyState.SPEEDS[i]);
+                x += width + 6f;
+            }
+            if (state.Speed == 0f)
+                MenuGui.Label(new Rect(x + 16f, 14f, 400f, 56f), "PAUSED", 26, MenuGui.YELLOW);
+        }
+
+        #endregion
+
+        #region Sidebar
+
+        private static void Text(float x, ref float y, float width, string text, int size, Color color)
+        {
+            float height = MenuGui.TextHeight(text, size, width) + 4f;
+            MenuGui.Label(new Rect(x, y, width, height), text, size, color, TextAnchor.UpperLeft, wrap: true);
+            y += height + 8f;
+        }
+
+        /// <summary>
+        /// From the bottom to the top.
+        /// </summary>
+        private static bool BottomButton(float x, ref float y, float width, string text, bool enabled = true, Color? color = null)
+        {
+            y -= 50f;
+            bool clicked = MenuGui.Button(new Rect(x, y, width, 44f), text, 20, enabled, color);
+            return clicked;
+        }
+
+        private void DrawSidebar(StrategyModel model, Rect area)
+        {
+            var state = model.State;
+            float x = area.x + 24f;
+            float width = area.width - 48f;
+            float y = 18f;
+
+            for (int team = 0; team < 2; team++)
+            {
+                MenuGui.Fill(new Rect(x, y, width, 54f), new Color(1f, 1f, 1f, team == model.Team ? 0.12f : 0.05f));
+                MenuGui.Fill(new Rect(x, y, 6f, 54f), TeamColor(team));
+                MenuGui.Label(new Rect(x + 18f, y + 3f, width - 24f, 26f), model.Players[team] + (team == model.Team ? " (you)" : ""), 20, MenuGui.TEXT);
+                string info = state.IsStarted ? $"{Count(state.Cities.Count(c => c.Owner == team), "city", "cities")}, {Count(state.Units.Count(u => u.Team == team), "division", "divisions")}"
+                    : state.HasPicked[team] ? "has chosen a city" : "is choosing a city";
+                MenuGui.Label(new Rect(x + 18f, y + 28f, width - 24f, 24f), info, 17, MenuGui.DIM);
+                y += 60f;
+            }
+
+            float bottom = area.yMax - 18f;
+            DrawBottom(model, x, ref bottom, width);
+
+            if (state.IsStarted && model.Team != -1)
+            {
+                float income = state.GetIncome(model.Team);
+                MenuGui.Label(new Rect(x, y, width, 40f), $"${(int)state.Money[model.Team]}", 30, MenuGui.YELLOW);
+                MenuGui.Label(new Rect(x + 150f, y, width - 150f, 40f), $"{(income < 0f ? "-" : "+")}${Mathf.Abs(Mathf.RoundToInt(income))} each minute", 18, MenuGui.DIM);
+                y += 46f;
+            }
+            if (model.Error != string.Empty)
+                Text(x, ref y, width, model.Error, 19, MenuGui.YELLOW);
+
+            if (!state.IsStarted)
+                DrawPick(model, x, ref y, width);
+            else if (selected.Count > 0)
+                DrawUnits(model, x, ref y, width, bottom);
+            else if (state.GetCity(selectedCity) != null)
+                DrawSelectedCity(model, x, ref y, width, bottom);
+            else
+                DrawHelp(model, x, ref y, width, bottom);
+        }
+
+        private void DrawBottom(StrategyModel model, float x, ref float y, float width)
+        {
+            float half = (width - 6f) / 2f;
+            float row = y;
+            if (model.IsHost)
+            {
+                if (BottomButton(x + half + 6f, ref row, half, confirmLeave ? "SURE? IT IS SAVED" : "STOP THIS GAME"))
+                {
+                    bool isSure = confirmLeave;
+                    confirmLeave = !confirmLeave;
+                    if (isSure)
+                        model.Leave();
+                }
+            }
+            if (BottomButton(x, ref y, model.IsHost ? half : width, "TO THE LOBBY"))
+                model.Hide();
+
+            row = y;
+            bool canSurrender = model.Team != -1 && model.State.IsStarted && model.State.Winner == -1;
+            if (BottomButton(x + half + 6f, ref row, half, confirmSurrender ? "REALLY GIVE UP?" : "SURRENDER", canSurrender, confirmSurrender ? new Color(0.6f, 0.15f, 0.1f) : (Color?)null))
+            {
+                bool isSure = confirmSurrender;
+                confirmSurrender = !confirmSurrender;
+                if (isSure)
+                    model.Surrender();
+            }
+            if (BottomButton(x, ref y, half, "MY DIVISIONS"))
+                Designer.Open(model);
+            y -= 10f;
+        }
+
+        private void DrawPick(StrategyModel model, float x, ref float y, float width)
+        {
+            var state = model.State;
+            if (model.Team == -1)
+            {
+                Text(x, ref y, width, "Both sides are choosing where to start.", 20, MenuGui.DIM);
+                return;
+            }
+            Text(x, ref y, width, "Choose your first city", 28, MenuGui.TEXT);
+            Text(x, ref y, width, "Click a city on the map. The other side only sees it once both have chosen. You start with two infantry divisions, and with boats if the city is at the sea.", 19, MenuGui.DIM);
+            var city = state.GetCity(selectedCity);
+            if (city != null)
+            {
+                Text(x, ref y, width, $"{city.Name}: +${city.Income} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 20, MenuGui.TEXT);
+                if (MenuGui.Button(new Rect(x, y, width, 54f), $"START IN {city.Name.ToUpperInvariant()}", 22, model.OwnPick != selectedCity, START_BUTTON))
+                    model.Pick(selectedCity);
+                y += 66f;
+            }
+            if (state.HasPicked[model.Team])
+                Text(x, ref y, width, "You have chosen. Waiting for the other side. You can still change it.", 19, MenuGui.GREEN);
+            if (state.Log.Count > 0)
+                Text(x, ref y, width, state.Log[state.Log.Count - 1], 19, MenuGui.YELLOW);
+        }
+
+        private void DrawHelp(StrategyModel model, float x, ref float y, float width, float bottom)
+        {
+            string help = model.Team == -1 ? "You are watching. Switch to the red side in the lobby to command it, if nobody else does."
+                : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
+                + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nYou lose when your last city falls.";
+            Text(x, ref y, width, help, 18, MenuGui.DIM);
+            var log = model.State.Log;
+            // As many of the latest events as there is space for.
+            for (int i = log.Count - 1; i >= 0 && bottom - 24f > y; i--)
+            {
+                bottom -= 24f;
+                MenuGui.Label(new Rect(x, bottom, width, 24f), log[i], 17, i == log.Count - 1 ? MenuGui.TEXT : MenuGui.DIM);
+            }
+        }
+
+        private void DrawUnits(StrategyModel model, float x, ref float y, float width, float bottom)
+        {
+            var state = model.State;
+            var units = selected.Select(state.GetUnit).OrderBy(u => u.Id).ToList();
+            Text(x, ref y, width, units.Count == 1 ? state.DesignOf(units[0]).Name : $"{units.Count} divisions", 26, MenuGui.TEXT);
+
+            int price = units.Sum(state.GetRepairPrice);
+            float half = (width - 6f) / 2f;
+            if (MenuGui.Button(new Rect(x, y, half, 46f), "STOP", 20, model.CanCommand && units.Any(u => u.IsMoving)))
+                model.Stop(units.Select(u => u.Id).ToList());
+            if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), price > 0 ? $"REPAIR (${price})" : "REPAIR", 20,
+                model.CanCommand && units.Any(u => state.CheckRepair(u) == null), START_BUTTON))
+                model.Repair(units.Select(u => u.Id).ToList());
+            y += 56f;
+            if (price > 0 && units.All(u => u.Repair <= 0f) && units.All(u => state.CheckRepair(u) != null))
+                Text(x, ref y, width, state.CheckRepair(units.First(u => state.GetRepairPrice(u) > 0)), 17, MenuGui.DIM);
+
+            foreach (var unit in units)
+            {
+                if (y + 62f > bottom)
+                    break;
+                var row = new Rect(x, y, width, 58f);
+                MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.06f));
+                MenuGui.Fill(new Rect(x + 8f, y + 14f, 44f, 28f), COUNTERS[unit.Team]);
+                MenuGui.Texture(new Rect(x + 12f, y + 17f, 36f, 22f), symbols.Get(state.DesignOf(unit)), Color.white);
+                MenuGui.Label(new Rect(x + 62f, y + 4f, width - 70f, 26f), Describe(state, unit), 17, MenuGui.TEXT);
+                MenuGui.Label(new Rect(x + 62f, y + 30f, width - 70f, 24f), GetStatus(state, unit), 16, MenuGui.DIM);
+                if (units.Count > 1 && MenuGui.Clickable(row))
+                {
+                    SelectUnits(new[] { unit.Id });
+                    return;
+                }
+                y += 62f;
+            }
+        }
+
+        private static string GetStatus(StrategyState state, StrategyUnit unit)
+        {
+            int cargo = state.CargoOf(unit).Count();
+            string carries = cargo > 0 ? $", carries {Count(cargo, "division", "divisions")}" : string.Empty;
+            return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
+                : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
+                : unit.Boarding != -1 ? "Going on board"
+                : unit.Target != -1 ? "Attacking"
+                : unit.IsMoving ? "Moving" : "Waiting") + carries;
+        }
+
+        private void DrawSelectedCity(StrategyModel model, float x, ref float y, float width, float bottom)
+        {
+            var state = model.State;
+            var city = state.Cities[selectedCity];
+            Text(x, ref y, width, city.Name, 28, MenuGui.TEXT);
+            string owner = city.Owner == -1 ? "Nobody holds it" : city.Owner == model.Team ? "Yours" : $"Held by {model.Players[city.Owner]}";
+            Text(x, ref y, width, $"{owner}, +${city.Income} each minute, {(city.IsCoastal ? "at the sea" : "no harbor")}", 18, MenuGui.DIM);
+            if (city.Owner != model.Team || model.Team == -1)
+                return;
+
+            if (city.Unrest > 0f)
+                Text(x, ref y, width, $"It was just taken, and can build in {Mathf.CeilToInt(city.Unrest)} seconds.", 18, MenuGui.YELLOW);
+            if (city.Builds.Count > 0)
+            {
+                var build = city.Builds[0];
+                var design = state.Designs[build.Design];
+                float total = StrategyState.GetBuildTime(design);
+                MenuGui.Fill(new Rect(x, y, width, 40f), new Color(1f, 1f, 1f, 0.06f));
+                MenuGui.Fill(new Rect(x, y, width * Mathf.Clamp01(1f - build.Left / total), 40f), new Color(0.2f, 0.45f, 1f, 0.45f));
+                string more = city.Builds.Count > 1 ? $" (+{city.Builds.Count - 1} more)" : string.Empty;
+                MenuGui.Label(new Rect(x + 12f, y, width - 130f, 40f), $"{design.Name}, {Mathf.CeilToInt(build.Left)} s{more}", 18, MenuGui.TEXT);
+                if (MenuGui.Button(new Rect(x + width - 110f, y, 110f, 40f), "CANCEL", 17, model.CanCommand))
+                {
+                    model.CancelBuild(selectedCity);
+                    return;
+                }
+                y += 50f;
+            }
+
+            MenuGui.Label(new Rect(x, y, width, 30f), "BUILD A DIVISION", 20, MenuGui.TEXT);
+            y += 34f;
+            var designs = model.Designs.Concat(model.OwnDesigns).ToList();
+            var list = new Rect(x, y, width, Mathf.Max(60f, bottom - y));
+            designScroll = MenuGui.BeginScroll(list, designScroll, designs.Count * 60f);
+            float rowY = 0f;
+            foreach (var design in designs)
+            {
+                string error = state.CheckBuild(model.Team, selectedCity, design) ?? design.Check(model.Arsenal);
+                if (DrawDesign(new Rect(0f, rowY, width - 24f, 56f), design, symbols, error == null && model.CanCommand))
+                    model.Build(selectedCity, design);
+                rowY += 60f;
+            }
+            MenuGui.EndScroll();
+        }
+
+        /// <returns>was it clicked?</returns>
+        public static bool DrawDesign(Rect row, DivisionDesign design, UnitSymbols symbols, bool enabled, bool isSelected = false)
+        {
+            bool previous = GUI.enabled;
+            GUI.enabled = previous && enabled;
+            var color = enabled ? MenuGui.TEXT : new Color(1f, 1f, 1f, 0.35f);
+            MenuGui.Fill(row, isSelected ? new Color(0.2f, 0.45f, 1f, 0.5f) : new Color(1f, 1f, 1f, 0.06f));
+            MenuGui.Texture(new Rect(row.x + 10f, row.y + 16f, 40f, 24f), symbols.Get(design), color);
+            MenuGui.Label(new Rect(row.x + 60f, row.y + 4f, row.width - 150f, 28f), design.Name, 20, color);
+            string info = $"{design.SoldierCount} soldiers" + (design.VehicleCount > 0 ? $", {design.VehicleCount} {(design.IsNaval ? "ships" : "vehicles")}" : string.Empty);
+            MenuGui.Label(new Rect(row.x + 60f, row.y + 30f, row.width - 150f, 24f), info, 16, MenuGui.DIM);
+            MenuGui.Label(new Rect(row.xMax - 90f, row.y, 80f, row.height), $"${design.Price}", 20, enabled ? MenuGui.YELLOW : color, TextAnchor.MiddleRight);
+            bool clicked = MenuGui.Clickable(row);
+            GUI.enabled = previous;
+            return clicked;
+        }
+
+        private void DrawSetup(StrategyModel model, Rect area)
+        {
+            float x = area.x + 24f;
+            float width = area.width - 48f;
+            float y = 24f;
+            Text(x, ref y, width, "Command divisions on the whole Earth in real time. Take cities, earn money with them, and build divisions of your own design.", 21, MenuGui.TEXT);
+            Text(x, ref y, width, "Where enemies meet, everything nearby joins a battle with up to 180 soldiers. You fight it yourselves, and the soldiers and vehicles you lose are gone until you pay for repairs. The map stands still during a battle.", 19, MenuGui.DIM);
+            Text(x, ref y, width, "Near a city, the battle is in that city. If no friend is on the red side, the computer plays it.", 19, MenuGui.DIM);
+            model.UseWorkshopMaps = MenuGui.Toggle(new Rect(x, y, width, 50f), "USE WORKSHOP MAPS TOO", model.UseWorkshopMaps);
+            y += 60f;
+            Text(x, ref y, width, "Only for places that have no map of their own yet.", 17, MenuGui.DIM);
+
+            float bottom = area.yMax - 18f;
+            if (BottomButton(x, ref bottom, width, "BACK TO THE LOBBY"))
+                model.Hide();
+            if (BottomButton(x, ref bottom, width, "MY DIVISIONS"))
+                Designer.Open(model);
+            if (model.HasSave && BottomButton(x, ref bottom, width, "CONTINUE THE SAVED GAME"))
+            {
+                model.ContinueGame();
+                return;
+            }
+            if (BottomButton(x, ref bottom, width, model.HasSave ? "START A NEW GAME" : "START", true, START_BUTTON))
+                model.StartGame();
+        }
+
+        #endregion
+
+        #region Dialogs
+
+        private static void DrawBattle(StrategyModel model)
+        {
+            var state = model.State;
+            var battle = state.Battle;
+            string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers\n"
+                + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(x => state.DesignOf(x).Name).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
+            string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}\n\n"
+                + (model.IsHost ? "Everyone in the lobby joins the fight. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
+                    : "The host can start the fight or let chance decide it. You will join it automatically.");
+            string title = $"BATTLE: {battle.Place.ToUpperInvariant()}";
+
+            if (!model.IsHost)
+            {
+                if (MenuGui.Dialog(title, text, "TO THE LOBBY") == 0)
+                    model.Hide();
+                return;
+            }
+            switch (MenuGui.Dialog(title, text, "OTHER MAP", "AUTO-RESOLVE", "FIGHT"))
+            {
+                case 0: model.ChangeMap(); break;
+                case 1: model.AutoResolve(); break;
+                case 2: model.Fight(); break;
+            }
+        }
+
+        private static void DrawWinner(StrategyModel model)
+        {
+            int winner = model.State.Winner;
+            string text = (model.State.IsSurrender ? $"{model.Players[1 - winner]} surrendered" : $"{model.Players[1 - winner]} has no cities left")
+                + $" after {Mathf.Max(1, (int)(model.State.Time / 60f))} minutes.";
+            var buttons = model.IsHost ? new[] { "TO THE LOBBY", "PLAY AGAIN" } : new[] { "TO THE LOBBY" };
+            int clicked = MenuGui.Dialog($"{TEAMS[winner]} WINS", text, buttons);
+            if (clicked == 1)
+                model.OpenSetup();
+            else if (clicked == 0 && model.IsHost)
+                model.Leave();
+            else if (clicked == 0)
+                model.Hide();
+        }
+
+        #endregion
+    }
+}

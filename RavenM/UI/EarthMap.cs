@@ -96,16 +96,22 @@ namespace RavenM.UI
         /// <summary>
         /// Only the land that has changed its owner is painted again.
         /// </summary>
-        public Texture2D GetTexture(IList<ConquestPoint> points)
+        public Texture2D GetTexture(IList<ConquestPoint> points) => GetTexture(points, x => x.City, x => x.Owner);
+
+        /// <param name="getCity">The id of the city</param>
+        /// <param name="getOwner">The team that holds it, or -1</param>
+        public Texture2D GetTexture<T>(IList<T> points, Func<T, string> getCity, Func<T, int> getOwner)
         {
             bool hasChanged = false;
-            for (int i = 0; i < points.Count; i++)
+            foreach (var point in points)
             {
-                int city = Array.FindIndex(EarthBoard.Cities, x => x.Id == points[i].City);
-                if (city == -1 || shownOwners[city] == points[i].Owner)
+                string id = getCity(point);
+                int owner = getOwner(point);
+                int city = Array.FindIndex(EarthBoard.Cities, x => x.Id == id);
+                if (city == -1 || shownOwners[city] == owner)
                     continue;
-                shownOwners[city] = points[i].Owner;
-                Paint(lands[city], points[i].Owner);
+                shownOwners[city] = owner;
+                Paint(lands[city], owner);
                 hasChanged = true;
             }
             if (hasChanged)
