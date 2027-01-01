@@ -370,7 +370,8 @@ namespace RavenM.Cities
                 float away = side * (road.Width / 2f + style.Sidewalk + depth / 2f);
                 float x = middle.X + CityMath.Cos(yaw) * away, z = middle.Z - CityMath.Sin(yaw) * away;
 
-                if (x * x + z * z < reach * reach && TryHouse(style, x, z, width, depth, yaw + (side > 0 ? 90f : -90f)))
+                if (x * x + z * z < reach * reach && (TryHouse(style, x, z, width, depth, yaw + (side > 0 ? 90f : -90f))
+                    || TryHouse(style, x, z, width = style.MinWidth, depth, yaw + (side > 0 ? 90f : -90f))))
                     along += width + (Random.Chance(style.Alleys) ? Random.Range(4f, 7f) : 0.3f);
                 else
                     along += 3f;

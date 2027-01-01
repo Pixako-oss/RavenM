@@ -33,7 +33,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Landmark(float x, float z, float yaw, float width, float depth, Action build, int ground = -1)
         {
-            float height = Plaza(x, z, width + 2f, depth + 2f, yaw, ground);
+            float height = Plaza(x, z, width + 2f, depth + 2f, yaw, ground, StreetLevel(x, z, width, depth, yaw));
             At(x, height, z, yaw, build);
             Mark(x, z, width, depth, yaw, RESERVED | BUILT);
         }

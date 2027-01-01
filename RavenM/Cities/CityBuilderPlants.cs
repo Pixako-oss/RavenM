@@ -164,7 +164,7 @@ namespace RavenM.Cities
                     });
                 }
                 Random = usual;
-            });
+            }, size * 0.9f);
             Mark(x, z, size * 2f, size * 2f, 0f, PROP);
         }
 

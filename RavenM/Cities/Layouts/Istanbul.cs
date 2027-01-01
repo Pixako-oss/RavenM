@@ -27,7 +27,7 @@ namespace RavenM.Cities.Layouts
             {
                 float sea = 1f - CityMath.Smooth(-292f, -288f, z);
                 float shore = Math.Min(Math.Min(strait.Distance(x, z) - WIDE, horn.Distance(x, z) - HALF), z + 288f);
-                float hills = 9f * (1f - CityMath.Smooth(20f, 120f, Round(x, z, 56f, 190f))) + 6f * (1f - CityMath.Smooth(20f, 130f, Round(x, z, -80f, -60f))) + 9f * CityMath.Smooth(270f, 370f, x);
+                float hills = 6.5f * (1f - CityMath.Smooth(20f, 130f, Round(x, z, 56f, 190f))) + 4.5f * (1f - CityMath.Smooth(20f, 130f, Round(x, z, -80f, -60f))) + 9f * CityMath.Smooth(270f, 370f, x);
                 float land = 5f + hills * CityMath.Smooth(16f, 70f, shore);
                 float bank = Math.Min(Math.Min(CityBuilder.Bank(strait, x, z, WIDE), CityBuilder.Bank(horn, x, z, HALF)), 1f - sea);
                 // The islet with the Maiden's Tower

@@ -44,7 +44,7 @@ namespace RavenM.Cities
 
         public void Bench(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int wood = Planks(0x6E7F4E), iron = Paint(0x26302C);
                 Solid(0f, 0f, 0f, 2f, 0.5f, 0.55f);
@@ -89,7 +89,7 @@ namespace RavenM.Cities
 
         public void Bicycles(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int metal = Paint(0x55595B), tire = Paint(0x232425);
                 Solid(0f, 0f, 0f, 3f, 0.9f, 1.4f);

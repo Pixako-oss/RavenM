@@ -15,7 +15,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Car(float x, float z, float yaw, int color)
         {
-            OnGround(x, z, yaw, () => CarBody(color, Random.Range(0, 3), false));
+            AlongGround(x, z, yaw, () => CarBody(color, Random.Range(0, 3), false));
             Mark(x, z, 2.4f, 5f, yaw, PROP);
         }
 
@@ -24,7 +24,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Wreck(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 CarBody(Random.Pick(0x6B4633, 0x54463C, 0x7A5138, 0x3F3B39, 0x5E5A52), Random.Range(0, 3), true);
                 Only(CityDetail.Near, () =>
@@ -127,7 +127,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Hedgehogs(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 for (int i = -1; i <= 1; i++)
                 {
@@ -151,7 +151,7 @@ namespace RavenM.Cities
         public void Wire(float x, float z, float yaw)
         {
             const float LENGTH = 5f;
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int metal = Paint(0x8A8B87), wood = Paint(0x5E4A36);
                 foreach (float side in new[] { -LENGTH / 2f, 0f, LENGTH / 2f })
@@ -187,7 +187,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Hesco(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int cloth = Paint(0xB3A078), dirt = Paint(0x8E7A57), wire = Paint(0x8A8468);
                 for (int i = 0; i < 4; i++)
@@ -213,7 +213,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Teeth(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int concrete = Concrete(0xB1AEA5);
                 for (int i = 0; i < 5; i++)
@@ -232,7 +232,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Drums(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int[] paints = { Paint(0x5A6244), Paint(0x7A3F2F), Paint(0x4A5A66) };
                 float[] spots = { -0.9f, 0f, -0.25f, 0.1f, -0.6f, -0.6f };
@@ -255,7 +255,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Nest(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 const int BAGS = 9;
                 for (int row = 0; row < 3; row++)
@@ -285,7 +285,7 @@ namespace RavenM.Cities
 
         public void Sandbags(float x, float z, float yaw, float length = 4f)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 const float BAG = 0.8f;
                 for (int row = 0; row < 3; row++)
@@ -304,7 +304,7 @@ namespace RavenM.Cities
         /// </summary>
         public void Camp(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int cloth = Paint(0x66704A), dark = Paint(0x525B3C), pole = Paint(0x4A3B2E);
                 Gable(0f, 1.9f, 0f, 6f, 4.6f, 1.3f, cloth, dark, 0f, false);

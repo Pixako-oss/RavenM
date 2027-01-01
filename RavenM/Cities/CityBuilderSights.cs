@@ -444,7 +444,7 @@ namespace RavenM.Cities
         /// </summary>
         public void FoodCart(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int steel = Paint(0xB4B8BA), cloth = Paint(Random.Pick(0xC23B30, 0x2F6B9A, 0xE0A92E, 0x3F7D4C)), white = Paint(0xEFEBE0);
                 Box(0f, 0.35f, 0f, 2.1f, 0.85f, 1f, steel);

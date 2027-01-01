@@ -70,7 +70,7 @@ namespace RavenM.Cities
 
         public void Bus(float x, float z, float yaw, int color, bool tall = false)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int body = Paint(color), glass = Paint(0x2B3942);
                 float height = tall ? 4f : 2.7f;
@@ -86,7 +86,7 @@ namespace RavenM.Cities
 
         public void Barrier(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int gray = Paint(0xB4B2A9);
                 Box(0f, -0.2f, 0f, 3f, 0.45f, 0.8f, gray);
@@ -97,7 +97,7 @@ namespace RavenM.Cities
 
         public void Crates(float x, float z, float yaw)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 int wood = Planks(0x94713F);
                 Box(0f, -0.1f, 0f, 1.5f, 1.5f, 1.5f, wood);
@@ -120,7 +120,7 @@ namespace RavenM.Cities
 
         public void Stall(float x, float z, float yaw, int cloth)
         {
-            OnGround(x, z, yaw, () =>
+            AlongGround(x, z, yaw, () =>
             {
                 Box(0f, -0.1f, 0f, 3f, 1.15f, 1.1f, Planks());
                 foreach (float side in new[] { -1.5f, 1.5f })
@@ -450,7 +450,7 @@ namespace RavenM.Cities
             void Put(float x, float z, float yaw)
             {
                 // Vehicles still need to get through.
-                if (IsFree(x, z, 5f, 4f, yaw, ROAD | BUILT | PROP, 1.2f))
+                if (IsFree(x, z, 5f, 4f, yaw, ROAD | BUILT | PROP, 1.2f) && IsSmooth(x, z, 3.5f))
                     Small(x, z, () => Random.Pick(things)(x, z, yaw));
             }
         }
