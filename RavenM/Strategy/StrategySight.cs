@@ -34,7 +34,7 @@ namespace RavenM.Strategy
         /// </summary>
         public bool CanSee(int team, BoardPoint point)
         {
-            return !HasFog || Cities.Any(x => x.Owner == team && x.Position.DistanceTo(point) < GetSight(x))
+            return !HasFog || SeesFromLand(team, Grid.CellAt(point)) || Cities.Any(x => x.Owner == team && x.Position.DistanceTo(point) < GetSight(x))
                 || Units.Any(x => x.Team == team && x.Position.DistanceTo(point) < GetSight(x));
         }
 

@@ -57,6 +57,19 @@ namespace RavenM.Strategy
     }
 
     /// <summary>
+    /// Parts of the sea that some ships can't pass.
+    /// </summary>
+    public class SeaBlock
+    {
+        public bool[] IsClosed;
+
+        /// <summary>
+        /// Like the seas of the grid, but without those parts.
+        /// </summary>
+        public int[] Parts;
+    }
+
+    /// <summary>
     /// Where the land and the sea of the Earth board are, and how to get from one place to another.
     /// The data is made by `tools/earth-map/build_earth_grid.py`.
     /// </summary>
@@ -85,6 +98,7 @@ namespace RavenM.Strategy
         // Land next to the sea, and for each of them one such cell of the sea.
         private readonly List<int> coast = new List<int>();
         private readonly List<int> coastSea = new List<int>();
+        private readonly Dictionary<int, int> oceanNextTo = new Dictionary<int, int>();
 
         // Used again for each search, so that nothing has to be cleared.
         private readonly float[] cost;
@@ -114,6 +128,8 @@ namespace RavenM.Strategy
                         continue;
                     coast.Add(i);
                     coastSea.Add(next);
+                    if (seaParts[next] == Ocean)
+                        oceanNextTo[i] = next;
                 }
             }
         }
@@ -176,6 +192,41 @@ namespace RavenM.Strategy
             }
         }
 
+        /// <returns>a cell of the ocean next to one on land, or -1</returns>
+        public int GetOceanNextTo(int cell) => oceanNextTo.TryGetValue(cell, out int sea) ? sea : -1;
+
+        /// <summary>
+        /// Is there any way for a ship?
+        /// </summary>
+        public bool IsConnected(BoardPoint from, BoardPoint to, SeaBlock block)
+        {
+            var parts = block?.Parts ?? seaParts;
+            int part = parts[CellAt(from)];
+            return part != 0 && part == parts[CellAt(to)];
+        }
+
+        /// <summary>
+        /// Close the sea around some places.
+        /// </summary>
+        public SeaBlock CreateBlock(IEnumerable<BoardPoint> places, float radius)
+        {
+            var isClosed = new bool[cells.Length];
+            int reach = (int)Math.Ceiling(radius * Rows);
+            foreach (var place in places)
+            {
+                for (int y = -reach; y <= reach; y++)
+                {
+                    for (int x = -reach; x <= reach; x++)
+                    {
+                        int cell = Step(CellAt(place), x, y);
+                        if (cell != -1 && IsOpen(cell, true) && place.DistanceTo(CenterOf(cell)) <= radius)
+                            isClosed[cell] = true;
+                    }
+                }
+            }
+            return new SeaBlock { IsClosed = isClosed, Parts = FindParts(SEA, isClosed) };
+        }
+
         private bool IsOpen(int cell, bool isNaval) => (cells[cell] & (isNaval ? SEA : LAND)) != 0;
 
         private IEnumerable<int> Neighbors(int cell, bool diagonal)
@@ -192,14 +243,14 @@ namespace RavenM.Strategy
             }
         }
 
-        private int[] FindParts(byte kind)
+        private int[] FindParts(byte kind, bool[] isClosed = null)
         {
             var parts = new int[cells.Length];
             var queue = new Queue<int>();
             int count = 0;
             for (int i = 0; i < cells.Length; i++)
             {
-                if (parts[i] != 0 || (cells[i] & kind) == 0)
+                if (parts[i] != 0 || (cells[i] & kind) == 0 || isClosed != null && isClosed[i])
                     continue;
                 parts[i] = ++count;
                 queue.Enqueue(i);
@@ -207,7 +258,7 @@ namespace RavenM.Strategy
                 {
                     foreach (int next in Neighbors(queue.Dequeue(), false))
                     {
-                        if (parts[next] != 0 || (cells[next] & kind) == 0)
+                        if (parts[next] != 0 || (cells[next] & kind) == 0 || isClosed != null && isClosed[next])
                             continue;
                         parts[next] = count;
                         queue.Enqueue(next);
@@ -288,13 +339,19 @@ namespace RavenM.Strategy
         /// <summary>
         /// The shortest way over land or sea.
         /// </summary>
+        /// <param name="block">What the ships can't pass, or null. Those that are already there can leave.</param>
         /// <returns>The places to go through, without the start, or null if there is no way</returns>
-        public List<BoardPoint> FindPath(BoardPoint from, BoardPoint to, bool isNaval)
+        public List<BoardPoint> FindPath(BoardPoint from, BoardPoint to, bool isNaval, SeaBlock block = null)
         {
             int start = CellAt(from), goal = CellAt(to);
             var parts = isNaval ? seaParts : landParts;
             if (parts[start] == 0 || parts[start] != parts[goal])
                 return null;
+            if (block != null && block.IsClosed[start])
+                block = null;
+            if (block != null && block.Parts[start] != block.Parts[goal])
+                return null;
+            var isClosed = block?.IsClosed;
             if (start == goal)
                 return new List<BoardPoint> { to };
 
@@ -325,7 +382,7 @@ namespace RavenM.Strategy
                             continue;
                         int x = (column + dx + Columns) % Columns;
                         int next = y * Columns + x;
-                        if (!IsOpen(next, isNaval))
+                        if (!IsOpen(next, isNaval) || isClosed != null && isClosed[next])
                             continue;
                         if (dx != 0 && dy != 0 && (!IsOpen(row * Columns + x, isNaval) || !IsOpen(y * Columns + column, isNaval)))
                             continue;
@@ -345,7 +402,7 @@ namespace RavenM.Strategy
                 steps.Add(CenterOf(cell));
             steps.Reverse();
             steps[steps.Count - 1] = to;
-            return Straighten(from, steps, isNaval);
+            return Straighten(from, steps, isNaval, isClosed);
         }
 
         private float Estimate(int from, int to)
@@ -358,7 +415,7 @@ namespace RavenM.Strategy
         /// <summary>
         /// Leave out everything that can be reached on a straight line.
         /// </summary>
-        private List<BoardPoint> Straighten(BoardPoint from, List<BoardPoint> steps, bool isNaval)
+        private List<BoardPoint> Straighten(BoardPoint from, List<BoardPoint> steps, bool isNaval, bool[] isClosed)
         {
             var result = new List<BoardPoint>();
             int index = 0;
@@ -368,7 +425,7 @@ namespace RavenM.Strategy
                 // Seeing a place means seeing most of those before it, so look further in larger steps.
                 for (int jump = 32; jump > 0; jump /= 2)
                 {
-                    while (last + jump < steps.Count && IsClear(from, steps[last + jump], isNaval))
+                    while (last + jump < steps.Count && IsClear(from, steps[last + jump], isNaval, isClosed))
                         last += jump;
                 }
                 from = steps[last];
@@ -378,13 +435,14 @@ namespace RavenM.Strategy
             return result;
         }
 
-        private bool IsClear(BoardPoint from, BoardPoint to, bool isNaval)
+        private bool IsClear(BoardPoint from, BoardPoint to, bool isNaval, bool[] isClosed)
         {
             float x = BoardPoint.DeltaX(from.X, to.X), y = to.Y - from.Y;
             int count = (int)Math.Ceiling(from.DistanceTo(to) * Rows * 3f);
             for (int i = 1; i <= count; i++)
             {
-                if (!IsOpen(CellAt(new BoardPoint(from.X + x * i / count, from.Y + y * i / count)), isNaval))
+                int cell = CellAt(new BoardPoint(from.X + x * i / count, from.Y + y * i / count));
+                if (!IsOpen(cell, isNaval) || isClosed != null && isClosed[cell])
                     return false;
             }
             return true;

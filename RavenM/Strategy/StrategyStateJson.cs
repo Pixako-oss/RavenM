@@ -86,7 +86,10 @@ namespace RavenM.Strategy
                 if (city.Unrest > 0f)
                     item["unrest"] = ToHundredths(city.Unrest);
                 if (city.Builds.Count > 0)
+                {
                     item["builds"] = ToJson(city.Builds.SelectMany(x => new[] { x.Design, ToHundredths(x.Left) }));
+                    item["prices"] = ToJson(city.Builds.Select(x => x.Price));
+                }
                 cities.Add(item);
             }
             json["cities"] = cities;
@@ -107,6 +110,8 @@ namespace RavenM.Strategy
                 item["id"] = unit.Id;
                 item["team"] = unit.Team;
                 item["design"] = unit.Design;
+                if (unit.Name != string.Empty)
+                    item["name"] = new JSONString(unit.Name);
                 item["men"] = ToJson(unit.Soldiers);
                 item["cars"] = ToJson(unit.Vehicles);
                 item["at"] = ToJson(unit.Position);
@@ -126,6 +131,16 @@ namespace RavenM.Strategy
                     item["goal"] = ToJson(unit.Goal.Value);
                 if (unit.Landing != null)
                     item["landing"] = ToJson(unit.Landing.Value);
+                if (unit.IsWaiting)
+                    item["waiting"] = true;
+                if (unit.IsManual)
+                    item["manual"] = true;
+                if (unit.IsConquering)
+                    item["conquer"] = true;
+                if (unit.IsGuard)
+                    item["guard"] = unit.Guarded;
+                if (unit.Supply < 1f)
+                    item["supply"] = (int)Math.Round(unit.Supply * 1000f);
                 if (unit.IsGrounded)
                     item["grounded"] = true;
                 if (unit.Retreat > 0f)
@@ -191,8 +206,9 @@ namespace RavenM.Strategy
                 city.Capture = item["capture"].AsInt / 100f;
                 city.Unrest = item["unrest"].AsInt / 100f;
                 var builds = ToInts(item["builds"]);
+                var prices = ToInts(item["prices"]);
                 for (int i = 0; i + 1 < builds.Length; i += 2)
-                    city.Builds.Add(new StrategyBuild { Design = builds[i], Left = builds[i + 1] / 100f });
+                    city.Builds.Add(new StrategyBuild { Design = builds[i], Left = builds[i + 1] / 100f, Price = i / 2 < prices.Length ? prices[i / 2] : 0 });
             }
             foreach (var item in json["designs"].Children)
                 state.Designs[item["id"].AsInt] = DivisionDesign.FromJson(item);
@@ -206,6 +222,7 @@ namespace RavenM.Strategy
                     Id = item["id"].AsInt,
                     Team = item["team"].AsInt,
                     Design = item["design"].AsInt,
+                    Name = item["name"].Value ?? string.Empty,
                     Soldiers = ToInts(item["men"]),
                     Vehicles = ToInts(item["cars"]),
                     Position = ToPoints(item["at"])[0],
@@ -217,6 +234,12 @@ namespace RavenM.Strategy
                     Boarding = Id("boarding"),
                     Goal = Point("goal"),
                     Landing = Point("landing"),
+                    IsWaiting = item["waiting"].AsBool && item.HasKey("goal"),
+                    IsManual = item["manual"].AsBool,
+                    IsConquering = item["conquer"].AsBool,
+                    IsGuard = item.HasKey("guard"),
+                    Guarded = Id("guard"),
+                    Supply = item.HasKey("supply") ? item["supply"].AsInt / 1000f : 1f,
                     IsGrounded = item["grounded"].AsBool,
                     Retreat = item["retreat"].AsInt / 100f,
                     Repair = item["repair"].AsInt / 100f,

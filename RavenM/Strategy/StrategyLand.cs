@@ -71,7 +71,7 @@ namespace RavenM.Strategy
 
         private bool IsOnGround(StrategyUnit unit) => IsLand(unit) && !unit.IsAboard && unit.Retreat <= 0f;
 
-        private void UpdateLand(float time)
+        private void UpdateLand(float time, bool isHost)
         {
             int second = (int)Time;
             if (second == (int)(Time - time))
@@ -82,6 +82,9 @@ namespace RavenM.Strategy
                 SpreadLand(second);
             if (second % ISLAND_INTERVAL == 0)
                 TakeIslands();
+            UpdateSupply(second, isHost);
+            if (isHost)
+                UpdateStraits();
         }
 
         private void ClaimLand()

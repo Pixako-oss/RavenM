@@ -10,6 +10,11 @@ namespace RavenM.Strategy
     {
         public int Design;
         public float Left;
+
+        /// <summary>
+        /// The money that it gives back if it is canceled.
+        /// </summary>
+        public int Price;
     }
 
     public class StrategyCity
@@ -58,6 +63,11 @@ namespace RavenM.Strategy
         public int Design;
 
         /// <summary>
+        /// Given by a player, or empty to use the one of the design.
+        /// </summary>
+        public string Name = string.Empty;
+
+        /// <summary>
         /// How many are left of each group of the design.
         /// </summary>
         public int[] Soldiers = new int[0];
@@ -100,6 +110,32 @@ namespace RavenM.Strategy
         /// Where a naval division takes everyone on board once they are there.
         /// </summary>
         public BoardPoint? Landing;
+
+        /// <summary>
+        /// Stays where it is until a convoy is free to take it to its goal.
+        /// </summary>
+        public bool IsWaiting;
+
+        /// <summary>
+        /// A convoy that only does what the player says.
+        /// </summary>
+        public bool IsManual;
+
+        /// <summary>
+        /// Takes land that nobody defends, until it gets another order.
+        /// </summary>
+        public bool IsConquering;
+
+        /// <summary>
+        /// Stays with a convoy of its team, and takes the next one if that is gone.
+        /// </summary>
+        public bool IsGuard;
+        public int Guarded = -1;
+
+        /// <summary>
+        /// From 0 to 1. Goes down while it is cut off from the cities and convoys of its team.
+        /// </summary>
+        public float Supply = 1f;
 
         /// <summary>
         /// Planes that don't join battles.
@@ -209,6 +245,8 @@ namespace RavenM.Strategy
 
         private const float REPAIR_RADIUS = 0.011f;
         private const float REPAIR_SPEED = 20f; // money for each second
+        // How much longer it takes on land with supplies, far away from any city.
+        private const float FIELD_REPAIR_TIME = 4f;
         private const float BUILD_SPEED = 20f;
         private const int MAX_BUILDS = 5;
         public const int MAX_UNITS = 50;
@@ -320,6 +358,7 @@ namespace RavenM.Strategy
 
         public StrategyUnit GetUnit(int id) => id == -1 ? null : Units.Find(x => x.Id == id);
         public DivisionDesign DesignOf(StrategyUnit unit) => Designs[unit.Design];
+        public string NameOf(StrategyUnit unit) => unit.Name != string.Empty ? unit.Name : DesignOf(unit).Name;
         public StrategyCity GetCity(int index) => index >= 0 && index < Cities.Count ? Cities[index] : null;
 
         /// <summary>
@@ -363,7 +402,7 @@ namespace RavenM.Strategy
             float speed = design.IsAir ? PLANE_SPEED : SHIP_SPEED;
             if (IsLand(unit))
                 speed = FOOT_SPEED + (DRIVE_SPEED - FOOT_SPEED) * Math.Min(1f, unit.VehicleCount * 6f / Math.Max(1, unit.SoldierCount));
-            return unit.Retreat > 0f ? speed * RETREAT_SPEED : speed;
+            return unit.Retreat > 0f ? speed * RETREAT_SPEED : IsOnEnemyLand(unit) ? speed * ENEMY_LAND_SPEED : speed;
         }
 
         /// <summary>
@@ -410,9 +449,18 @@ namespace RavenM.Strategy
                 return $"{city.Name} is busy.";
             if (Units.Count(x => x.Team == team) + Cities.Where(x => x.Owner == team).Sum(x => x.Builds.Count) >= MAX_UNITS)
                 return $"You can't have more than {MAX_UNITS} divisions.";
-            if (Money[team] < design.Price)
+            if (Money[team] < GetBuildPrice(team, design))
                 return "You don't have enough money.";
             return null;
+        }
+
+        /// <summary>
+        /// Is it close enough to a city of its team for quick repairs?
+        /// </summary>
+        public bool IsAtCity(StrategyUnit unit)
+        {
+            bool isNaval = DesignOf(unit).IsNaval || unit.IsAboard && DesignOf(unit).IsAir;
+            return Cities.Any(x => x.Owner == unit.Team && (!isNaval || x.IsCoastal) && (isNaval ? x.Harbor : x.Position).DistanceTo(unit.Position) < REPAIR_RADIUS);
         }
 
         /// <returns>why it is not possible, or null if it is</returns>
@@ -426,10 +474,13 @@ namespace RavenM.Strategy
             bool isOnCarrier = unit.IsAboard && DesignOf(unit).IsAir;
             if (unit.IsAboard && !isOnCarrier || unit.IsMoving || unit.Retreat > 0f)
                 return "It has to stop first.";
-            bool isNaval = DesignOf(unit).IsNaval || isOnCarrier;
-            if (!Cities.Any(x => x.Owner == unit.Team && (!isNaval || x.IsCoastal)
-                && (isNaval ? x.Harbor : x.Position).DistanceTo(unit.Position) < REPAIR_RADIUS))
-                return isNaval ? "It has to be close to one of your cities at the sea." : "It has to be close to one of your cities.";
+            if (!IsAtCity(unit))
+            {
+                if (!IsLand(unit))
+                    return DesignOf(unit).IsNaval || isOnCarrier ? "It has to be close to one of your cities at the sea." : "It has to be close to one of your cities.";
+                if (unit.Supply < 1f || IsCutOff(unit))
+                    return "It needs supplies first.";
+            }
             if (Money[unit.Team] < price)
                 return "You don't have enough money.";
             return null;
@@ -490,6 +541,10 @@ namespace RavenM.Strategy
                 case "line": error = MoveToLine(team, order); break;
                 case "front": error = ForUnits(team, order, HoldFront); break;
                 case "air": error = ForUnits(team, order, x => SetGrounded(x, !order["value"].AsBool)); break;
+                case "name": error = ForUnits(team, order, x => Rename(x, order["name"].Value)); break;
+                case "conquer": error = ForUnits(team, order, Conquer); break;
+                case "guard": error = ForUnits(team, order, x => Guard(x, null)); break;
+                case "auto": error = ForUnits(team, order, x => SetAutomatic(x, order["value"].AsBool)); break;
                 case "stop": error = ForUnits(team, order, Stop); break;
                 case "repair": error = ForUnits(team, order, StartRepair); break;
                 default: return "This order is unknown.";
@@ -559,7 +614,8 @@ namespace RavenM.Strategy
 
             IsStarted = true;
             var infantry = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => !x.IsNaval && !x.IsAir));
-            var ships = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => x.IsNaval));
+            var ships = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => x.IsNaval && !x.IsConvoy));
+            var convoy = AddDesign(DivisionDesign.CreateDefaults(new Arsenal()).First(x => x.IsConvoy));
             for (int i = 0; i < 2; i++)
             {
                 var start = Cities[Picks[i]];
@@ -567,7 +623,10 @@ namespace RavenM.Strategy
                 AddUnit(i, infantry, start);
                 AddUnit(i, infantry, start);
                 if (start.IsCoastal)
+                {
                     AddUnit(i, ships, start);
+                    AddUnit(i, convoy, start);
+                }
                 AddLog($"{TeamName(i)} starts in {start.Name}");
             }
             StartLand();
@@ -619,8 +678,9 @@ namespace RavenM.Strategy
             if (error != null)
                 return error;
 
-            Money[team] -= design.Price;
-            Cities[index].Builds.Add(new StrategyBuild { Design = AddDesign(design), Left = GetBuildTime(design) });
+            int price = GetBuildPrice(team, design);
+            Money[team] -= price;
+            Cities[index].Builds.Add(new StrategyBuild { Design = AddDesign(design), Left = GetBuildTime(design), Price = price });
             return null;
         }
 
@@ -633,7 +693,7 @@ namespace RavenM.Strategy
                 return "There is nothing to cancel.";
             var build = city.Builds[city.Builds.Count - 1];
             city.Builds.RemoveAt(city.Builds.Count - 1);
-            Money[team] += Designs[build.Design].Price;
+            Money[team] += build.Price;
             return null;
         }
 
@@ -644,7 +704,7 @@ namespace RavenM.Strategy
                 return error;
             unit.RepairPrice = GetRepairPrice(unit);
             Money[unit.Team] -= unit.RepairPrice;
-            unit.Repair = Math.Max(3f, unit.RepairPrice / REPAIR_SPEED);
+            unit.Repair = Math.Max(3f, unit.RepairPrice / REPAIR_SPEED) * (IsAtCity(unit) ? 1f : FIELD_REPAIR_TIME);
             return null;
         }
 
@@ -664,6 +724,15 @@ namespace RavenM.Strategy
             if (DesignOf(unit).IsAir)
                 return "Planes can't stop in the air.";
             ClearOrders(unit);
+            unit.IsManual = IsConvoy(unit);
+            return null;
+        }
+
+        private static string Rename(StrategyUnit unit, string name)
+        {
+            // On one line, as it is shown next to other things.
+            name = string.Join(" ", name.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            unit.Name = name.Length > DivisionDesign.MAX_NAME ? name.Substring(0, DivisionDesign.MAX_NAME).Trim() : name;
             return null;
         }
 
@@ -684,6 +753,10 @@ namespace RavenM.Strategy
             unit.Landing = null;
             unit.Group = -1;
             unit.HoldsFront = false;
+            unit.IsWaiting = false;
+            unit.IsConquering = false;
+            unit.IsGuard = false;
+            unit.Guarded = -1;
         }
 
         private string Move(StrategyUnit unit, JSONNode order)
@@ -705,6 +778,8 @@ namespace RavenM.Strategy
                     // Other ships may just be next to the city where they should go.
                     return DesignOf(target).IsNaval && GetPlaneRoom(target) > 0 ? FlyToShip(unit, target) : FlyTo(unit, goal);
                 }
+                if (target.Team == unit.Team && isNaval && !IsConvoy(unit) && IsConvoy(target))
+                    return Guard(unit, target);
                 // Planes can't be attacked on the ground, but their city can be taken.
                 if (target.Team == unit.Team || DesignOf(target).IsAir)
                     return !isNaval && DesignOf(target).IsNaval ? Board(unit, target, null) : MoveTo(unit, target.Position);
@@ -717,11 +792,16 @@ namespace RavenM.Strategy
                     unit.Target = target.Id;
                 return error;
             }
-            return MoveTo(unit, goal);
+            // A convoy that carries someone is free again once they are on land.
+            bool isManual = IsConvoy(unit) && (unit.IsManual || !CargoOf(unit).Any());
+            string problem = MoveTo(unit, goal);
+            if (problem == null)
+                unit.IsManual = isManual;
+            return problem;
         }
 
         /// <summary>
-        /// Go anywhere. Land units take a ship if they have to, and ships with units on board land them.
+        /// Go anywhere. Land units take a convoy if they have to, and ships with units on board land them.
         /// </summary>
         public string MoveTo(StrategyUnit unit, BoardPoint goal)
         {
@@ -756,9 +836,9 @@ namespace RavenM.Strategy
                 int sea = Grid.GetPart(unit.Position, true);
                 if (!Grid.TryFindNearest(goal, true, sea, 0.06f, out goal))
                     return "Ships can't get there.";
-                var way = Grid.FindPath(unit.Position, goal, true);
+                var way = FindWay(unit, unit.Position, goal);
                 if (way == null)
-                    return "Ships can't get there.";
+                    return NoWay(unit.Team);
                 ClearOrders(unit);
                 unit.Path = way;
                 return null;
@@ -766,7 +846,7 @@ namespace RavenM.Strategy
 
             if (!Grid.TryFindNearest(goal, false, 0, 0.03f, out goal))
                 return "Only ships can go there.";
-            var path = Grid.FindPath(unit.Position, goal, false);
+            var path = FindWay(unit, unit.Position, goal);
             if (path != null)
             {
                 ClearOrders(unit);
@@ -774,19 +854,7 @@ namespace RavenM.Strategy
                 return null;
             }
 
-            // Take the closest ship that can do it.
-            var ships = Units.Where(x => x.Team == unit.Team && DesignOf(x).IsNaval && x.Retreat <= 0f && x.Repair <= 0f && HasRoom(x, unit)
-                && (!x.IsMoving || x.Landing != null && !CargoOf(x).Any())).OrderBy(x => x.Position.DistanceTo(unit.Position)).ToList();
-            if (ships.Count == 0)
-                return "That is across the sea, and no naval division is free to carry it.";
-            string error = null;
-            foreach (var ship in ships)
-            {
-                error = Board(unit, ship, goal);
-                if (error == null)
-                    return null;
-            }
-            return error;
+            return TakeConvoy(unit, goal);
         }
 
         private bool HasRoom(StrategyUnit ship, StrategyUnit unit)
@@ -799,8 +867,10 @@ namespace RavenM.Strategy
         {
             if (unit.IsAboard)
                 return "It is already on a ship.";
+            if (!IsConvoy(ship))
+                return "Only convoys can carry troops.";
             if (!HasRoom(ship, unit))
-                return $"A naval division can carry {MAX_CARGO} others.";
+                return $"A convoy can carry {MAX_CARGO} others.";
 
             int land = Grid.GetPart(unit.Position, false), sea = Grid.GetPart(ship.Position, true);
             // Everyone who boards the same ship meets in the same place.
@@ -815,10 +885,11 @@ namespace RavenM.Strategy
                     return "The ships can't get there.";
                 landing = drop;
             }
-            var path = Grid.FindPath(unit.Position, coast, false);
-            var way = Grid.FindPath(ship.Position, pickup, true);
-            if (path == null || way == null)
-                return "The ships can't get there.";
+            var path = FindWay(unit, unit.Position, coast);
+            var way = FindWay(ship, ship.Position, pickup);
+            // It must not pick up troops that it can't bring there.
+            if (path == null || way == null || landing != null && !Grid.IsConnected(pickup, landing.Value, GetBlock(ship.Team)))
+                return NoWay(ship.Team);
 
             ClearOrders(unit);
             unit.Path = path;
@@ -877,9 +948,9 @@ namespace RavenM.Strategy
             int sea = Grid.GetPart(ship.Position, true);
             if (!Grid.TryFindCoast(goal, Grid.GetPart(goal, false), sea, out _, out var drop))
                 return "The ships can't get there.";
-            var way = Grid.FindPath(ship.Position, drop, true);
+            var way = FindWay(ship, ship.Position, drop);
             if (way == null)
-                return "The ships can't get there.";
+                return NoWay(ship.Team);
             foreach (var unit in Units.Where(x => x.Boarding == ship.Id && IsLand(x)))
                 ClearOrders(unit);
             CancelRepair(ship);
@@ -934,7 +1005,8 @@ namespace RavenM.Strategy
             {
                 var unit = Units[i];
                 unit.Retreat = Math.Max(0f, unit.Retreat - time);
-                if (unit.Repair > 0f)
+                // Nothing gets to those that are cut off.
+                if (unit.Repair > 0f && unit.Supply >= 1f)
                 {
                     unit.Repair = Math.Max(0f, unit.Repair - time);
                     if (unit.Repair <= 0f)
@@ -949,14 +1021,17 @@ namespace RavenM.Strategy
             }
             foreach (var unit in Units.Where(x => x.IsAboard))
                 unit.Position = GetUnit(unit.Carrier).Position;
-            UpdateLand(time);
+            UpdateLand(time, isHost);
 
             if (!isHost)
                 return;
             UpdateTransport();
+            UpdateConvoys(time);
+            UpdateGuards(time);
             UpdatePlanes();
             UpdateTargets(time);
             UpdateFronts(time);
+            UpdateConquest(time);
             UpdateCapture(time);
             if (Winner == -1)
                 FindBattle();
@@ -1001,8 +1076,9 @@ namespace RavenM.Strategy
                         unit.Carrier = ship.Id;
                         unit.Position = ship.Position;
                     }
-                    // Otherwise the ship has got another order.
+                    // Otherwise the ship has got another order, and the next one has to come.
                     unit.Boarding = -1;
+                    unit.IsWaiting = !unit.IsAboard && unit.Goal != null;
                     Changed();
                 }
             }
@@ -1014,7 +1090,7 @@ namespace RavenM.Strategy
                 var cargo = CargoOf(ship).ToList();
                 if (cargo.Count > 0 && ship.Position.DistanceTo(ship.Landing.Value) > 0.001f)
                 {
-                    ship.Path = Grid.FindPath(ship.Position, ship.Landing.Value, true) ?? new List<BoardPoint>();
+                    ship.Path = FindWay(ship, ship.Position, ship.Landing.Value) ?? new List<BoardPoint>();
                     if (!ship.IsMoving)
                         ship.Landing = null;
                     Changed();
@@ -1125,7 +1201,7 @@ namespace RavenM.Strategy
                 if (Grid.TryFindNearest(target.Position, isNaval, Grid.GetPart(unit.Position, isNaval), 0.03f, out var goal)
                     && goal.DistanceTo(end) > 0.001f)
                 {
-                    unit.Path = Grid.FindPath(unit.Position, goal, isNaval) ?? new List<BoardPoint>();
+                    unit.Path = FindWay(unit, unit.Position, goal) ?? new List<BoardPoint>();
                     unit.Target = id;
                     Changed();
                 }
@@ -1262,7 +1338,7 @@ namespace RavenM.Strategy
         {
             bool Has(string kind) => DesignOf(unit).Vehicles.Where((x, i) => x.Kind == kind && unit.Vehicles[i] > 0).Any();
             string id = Cities[city].Id;
-            return (!Has("destroyer") || DESTROYER_CITIES.Contains(id)) && (!Has("aircraft_carrier") || CARRIER_CITIES.Contains(id));
+            return (!Has("destroyer") && !Has("convoy_ship") || DESTROYER_CITIES.Contains(id)) && (!Has("aircraft_carrier") || CARRIER_CITIES.Contains(id));
         }
 
         private static string GetBiomeKey(BoardPoint position)
@@ -1281,7 +1357,9 @@ namespace RavenM.Strategy
         /// </summary>
         private void ChooseUnits(StrategyBattle battle, StrategyUnit blue, StrategyUnit red, Func<StrategyUnit, bool> isAllowed)
         {
-            var near = Units.Where(x => x != blue && x != red && CanFight(x) && isAllowed(x) && x.Position.DistanceTo(battle.Position) < BATTLE_RADIUS)
+            var near = Units.Where(x => x != blue && x != red && CanFight(x) && isAllowed(x)
+                // Convoys stay out of it if they can.
+                && (!IsConvoy(x) || DesignOf(blue).IsNaval && DesignOf(red).IsNaval) && x.Position.DistanceTo(battle.Position) < BATTLE_RADIUS)
                 .OrderBy(x => x.Position.DistanceTo(battle.Position)).ThenBy(x => x.Id).ToList();
             near.Insert(0, blue);
             near.Insert(1, red);
@@ -1293,17 +1371,18 @@ namespace RavenM.Strategy
             {
                 foreach (var unit in near)
                 {
+                    int count = GetReadySoldiers(unit).Sum();
                     if (battle.Units[unit.Team].Contains(unit.Id)
-                        || soldiers[0] + soldiers[1] + unit.SoldierCount > MAX_BATTLE_SOLDIERS
-                        || round == 0 && soldiers[unit.Team] + unit.SoldierCount > MAX_BATTLE_SOLDIERS / 2)
+                        || soldiers[0] + soldiers[1] + count > MAX_BATTLE_SOLDIERS
+                        || round == 0 && soldiers[unit.Team] + count > MAX_BATTLE_SOLDIERS / 2)
                         continue;
                     battle.Units[unit.Team].Add(unit.Id);
-                    soldiers[unit.Team] += unit.SoldierCount;
+                    soldiers[unit.Team] += count;
                 }
             }
         }
 
-        public int CountBattleSoldiers(int team) => Battle.Units[team].Sum(x => GetUnit(x).SoldierCount);
+        public int CountBattleSoldiers(int team) => Battle.Units[team].Sum(x => GetReadySoldiers(GetUnit(x)).Sum());
 
         /// <summary>
         /// Those that have a pilot.
@@ -1351,7 +1430,7 @@ namespace RavenM.Strategy
             foreach (var other in Units.Where(x => x.Boarding == unit.Id))
                 ClearOrders(other);
             Units.Remove(unit);
-            AddLog($"{TeamName(unit.Team)} lost {DesignOf(unit).Name}");
+            AddLog($"{TeamName(unit.Team)} lost {NameOf(unit)}");
         }
 
         /// <summary>
@@ -1359,13 +1438,16 @@ namespace RavenM.Strategy
         /// </summary>
         private void SendAway(StrategyUnit unit)
         {
+            bool isGuard = unit.IsGuard;
             ClearOrders(unit);
+            // It goes back to its work after that.
+            unit.IsGuard = isGuard;
             unit.Retreat = RETREAT_TIME;
             bool isNaval = DesignOf(unit).IsNaval;
             foreach (var city in Cities.Where(x => x.Owner == unit.Team && (!isNaval || x.IsCoastal) && x.Position.DistanceTo(unit.Position) > CITY_BATTLE_RADIUS)
                 .OrderBy(x => x.Position.DistanceTo(unit.Position)))
             {
-                var path = Grid.FindPath(unit.Position, isNaval ? city.Harbor : city.Position, isNaval);
+                var path = FindWay(unit, unit.Position, isNaval ? city.Harbor : city.Position);
                 if (path == null)
                     continue;
                 unit.Path = path;

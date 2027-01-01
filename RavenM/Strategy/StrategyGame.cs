@@ -203,6 +203,7 @@ namespace RavenM.Strategy
         }
 
         public static JSONNode HoldFront(IEnumerable<int> units) => Order("front", units);
+        public static JSONNode Conquer(IEnumerable<int> units) => Order("conquer", units);
         public static JSONNode Stop(IEnumerable<int> units) => Order("stop", units);
         public static JSONNode Repair(IEnumerable<int> units) => Order("repair", units);
         /// <param name="isAllowed">May these planes join battles on their own?</param>
@@ -210,6 +211,23 @@ namespace RavenM.Strategy
         {
             var order = Order("air", units);
             order["value"] = isAllowed;
+            return order;
+        }
+
+        /// <param name="name">Empty to use the name of its design again</param>
+        public static JSONNode Rename(int unit, string name)
+        {
+            var order = Order("name", new[] { unit });
+            order["name"] = new JSONString(name);
+            return order;
+        }
+
+        public static JSONNode GuardConvoys(IEnumerable<int> units) => Order("guard", units);
+
+        public static JSONNode SetAutomatic(IEnumerable<int> units, bool isAutomatic)
+        {
+            var order = Order("auto", units);
+            order["value"] = isAutomatic;
             return order;
         }
 
