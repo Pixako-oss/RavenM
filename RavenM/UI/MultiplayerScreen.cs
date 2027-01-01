@@ -430,6 +430,7 @@ namespace RavenM.UI
                 : ConquestScreen.IsAvailable ? "A game of Conquest is running."
                 : StrategyScreen.IsAvailable ? "A game of Strategy is running."
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BOARD ? "The host is on the campaign board."
+                : CampaignBattle.WaitReason != string.Empty ? CampaignBattle.WaitReason
                 : campaign == CampaignBattle.LOBBYDATA_STATE_BATTLE ? "A campaign battle is running."
                 : isStarted ? "The match is running."
                 : !allLoaded ? "Waiting for everyone to load."

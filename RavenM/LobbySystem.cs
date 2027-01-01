@@ -400,6 +400,7 @@ namespace RavenM
 
             BoardGame.Leave();
             CampaignBoardSync.OnLeaveLobby();
+            CampaignBattle.OnLeaveLobby();
             ChatManager.instance.ResetChat();
         }
     }
@@ -426,6 +427,7 @@ namespace RavenM
             if (LobbySystem.instance.IsLobbyOwner)
             {
                 CampaignBattle.ClearPendingStart();
+                CampaignBattle.StopSharing();
                 LobbySystem.instance.SetLobbyDataDedup("started", "false");
                 LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE,
                     BoardGame.OnReturnToMenu() ? CampaignBattle.LOBBYDATA_STATE_BOARD : CampaignBattle.LOBBYDATA_STATE_NONE);
@@ -433,7 +435,8 @@ namespace RavenM
             else if (GameManager.gameOver || IngameNetManager.instance.hostClosedMatch)
             {
                 // The host may take a bit longer to leave. Don't join the match we just finished again.
-                LobbySystem.instance.finishedMatchId = LobbySystem.instance.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
+                LobbySystem.instance.finishedMatchId = CampaignBattle.JoinedMatchId != string.Empty ? CampaignBattle.JoinedMatchId
+                    : LobbySystem.instance.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID);
             }
 
             SteamMatchmaking.SetLobbyMemberData(LobbySystem.instance.ActualLobbyID, "ready", "no");
@@ -838,7 +841,8 @@ namespace RavenM
             if (LobbySetCache.TryGetValue(key, out Tuple<String, float> oldValue) && oldValue.Item1 == value && Time.time < oldValue.Item2)
                 return;
 
-            SteamMatchmaking.SetLobbyData(ActualLobbyID, key, value);
+            if (!SteamMatchmaking.SetLobbyData(ActualLobbyID, key, value))
+                Plugin.logger.LogError($"Steam refused the lobby data \"{key}\" with {value?.Length ?? 0} characters.");
             LobbySetCache[key] = new Tuple<String, float>(value, Time.time + SET_DEADLINE);
         }
 

@@ -306,27 +306,7 @@ namespace RavenM.Strategy
             }), random);
         }
 
-        private const string MEMBERDATA_SPECTATE = "strategySpectate";
-        private static bool wantsToSpectate;
-
-        /// <summary>
-        /// Does this player only watch the next battle? Everyone chooses for themselves.
-        /// </summary>
-        public static bool IsSpectator
-        {
-            get => wantsToSpectate && (LobbySystem.instance.IsLobbyOwner ? Current != null
-                : CampaignBoardSync.Received != null && StrategyState.IsStrategy(CampaignBoardSync.Received.Board));
-            set
-            {
-                wantsToSpectate = value;
-                // With the side, as the one in the lobby data is replaced during the battle.
-                int team = LobbySystem.instance.IsLobbyOwner ? HOST_TEAM : CampaignBoardSync.OwnTeam;
-                LobbySystem.instance.SetLobbyMemberDataDedup(MEMBERDATA_SPECTATE, !value ? string.Empty
-                    : team == HOST_TEAM ? LobbySystem.HASH_LOBBYDATAM_TEAM_E : team == ENEMY_TEAM ? LobbySystem.HASH_LOBBYDATAM_TEAM_R : LobbySystem.HASH_LOBBYDATAM_TEAM_I);
-            }
-        }
-
-        /// <param name="isSpectator">Does the host only watch?</param>
+        /// <param name="isSpectator">Does the host only watch? Everyone else always fights.</param>
         public void StartBattle(bool isSpectator)
         {
             if (State.Battle == null)
@@ -346,8 +326,6 @@ namespace RavenM.Strategy
             var lobby = LobbySystem.instance;
             foreach (var member in lobby.GetLobbyMembers().Where(x => x != lobby.OwnerID))
             {
-                if (!string.IsNullOrEmpty(lobby.GetLobbyMemberData(member, MEMBERDATA_SPECTATE)))
-                    continue;
                 string side = lobby.GetLobbyMemberData(member, "team");
                 if (side == LobbySystem.HASH_LOBBYDATAM_TEAM_E)
                     players[0]++;
@@ -365,7 +343,6 @@ namespace RavenM.Strategy
             configuration.SetFloat(ConfigurationData.ID_RESPAWN_TIME, 5f);
             configuration.SetDropdown(ConfigurationData.ID_GAME_LENGTH, 0);
 
-            IsSpectator = isSpectator;
             battlefield = new StrategyBattlefield(State, soldiers);
             BattleParameters = new GameModeParameters
             {
@@ -464,8 +441,6 @@ namespace RavenM.Strategy
             if (!message.StartsWith(RETREAT_MESSAGE, StringComparison.Ordinal))
                 return false;
             string side = LobbySystem.instance.GetLobbyMemberData(sender, "team");
-            if (side == LobbySystem.HASH_LOBBYDATAM_TEAM_I)
-                side = LobbySystem.instance.GetLobbyMemberData(sender, MEMBERDATA_SPECTATE);
             if (LobbySystem.instance.IsLobbyOwner && side == LobbySystem.HASH_LOBBYDATAM_TEAM_E)
                 Battlefield?.Retreat(HOST_TEAM);
             else if (LobbySystem.instance.IsLobbyOwner && side == LobbySystem.HASH_LOBBYDATAM_TEAM_R)
