@@ -120,43 +120,4 @@ namespace RavenM
             return true;
         }
     }
-
-    /// <summary>
-    /// The same battle as lobby messages, for players who don't get it from the lobby data.
-    /// </summary>
-    public class CampaignBattleMessages
-    {
-        public const string REQUEST = "campaignBattleRequest:";
-        public const string DATA_PREFIX = "campaignBattleData:";
-
-        private string header;
-        private readonly Dictionary<int, string> chunks = new Dictionary<int, string>();
-
-        /// <summary>
-        /// A chunk and its header fit into one message, which Steam limits to 4 KB.
-        /// </summary>
-        public static List<string> Create(string header, List<string> chunks)
-        {
-            var messages = new List<string>();
-            for (int i = 0; i < chunks.Count; i++)
-                messages.Add($"{DATA_PREFIX}{i}|{header}|{chunks[i]}");
-            return messages;
-        }
-
-        /// <returns>the battle once all of its messages are there, or null</returns>
-        public CampaignBattlePacket Add(string message)
-        {
-            string[] parts = message.Substring(DATA_PREFIX.Length).Split('|');
-            if (parts.Length != 3 || !int.TryParse(parts[0], out int index))
-                return null;
-
-            if (parts[1] != header)
-            {
-                chunks.Clear();
-                header = parts[1];
-            }
-            chunks[index] = parts[2];
-            return CampaignBattlePacket.TryDecode(header, i => chunks.TryGetValue(i, out string chunk) ? chunk : null, out var packet) ? packet : null;
-        }
-    }
 }

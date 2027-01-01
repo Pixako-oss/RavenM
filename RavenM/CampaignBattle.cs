@@ -38,6 +38,8 @@ namespace RavenM
         public const string LOBBYDATA_STATE_BATTLE = "battle";
         public const string LOBBYDATA_BATTLE_HEADER = "campaignBattle";
         public const string LOBBYDATA_BATTLE_CHUNK = "campaignBattle_";
+        private const string MESSAGE_REQUEST = "campaignBattleRequest:";
+        private const string MESSAGE_DATA = "campaignBattleData:";
 
         /// <summary>
         /// Does this client fight against the host? Chosen by the player in the lobby menu.
@@ -220,7 +222,7 @@ namespace RavenM
             for (int i = 0; i < chunks.Count; i++)
                 lobby.SetLobbyDataDedup(LOBBYDATA_BATTLE_CHUNK + i, chunks[i]);
             lobby.SetLobbyDataDedup(LOBBYDATA_BATTLE_HEADER, header);
-            sharedMessages = CampaignBattleMessages.Create(header, chunks);
+            sharedMessages = LobbyBlobMessages.Create(MESSAGE_DATA, header, chunks);
             lobby.SetLobbyDataDedup(LOBBYDATA_STATE, LOBBYDATA_STATE_BATTLE);
             lobby.SetLobbyMemberDataDedup("team", TeamToLobbyData(parameters.playerTeam));
             lobby.currentGameMode = lobby.GetGameMode(packet.GameMode);
@@ -350,7 +352,7 @@ namespace RavenM
 
         // The battle that the host has sent to us in messages, or null.
         private static CampaignBattlePacket sentPacket;
-        private static CampaignBattleMessages receivedMessages = new CampaignBattleMessages();
+        private static LobbyBlobMessages receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
 
         private static bool isWaiting;
         private static float nextRequest;
@@ -408,7 +410,7 @@ namespace RavenM
             Plugin.logger.LogWarning($"Not in the campaign battle yet: {reason} Match \"{lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_MATCHID)}\", "
                 + $"started \"{lobby.GetLobbyData(LobbySystem.HASH_LOBBYDATA_STARTED)}\", settings \"{header}\" with {lobby.GetLobbyData(LOBBYDATA_BATTLE_CHUNK + 0).Length} characters");
             if (canRequest)
-                ChatManager.instance.SendLobbyChat(CampaignBattleMessages.REQUEST);
+                ChatManager.instance.SendLobbyChat(MESSAGE_REQUEST);
         }
 
         private static void StopWaiting()
@@ -425,7 +427,7 @@ namespace RavenM
         {
             StopWaiting();
             StopSharing();
-            receivedMessages = new CampaignBattleMessages();
+            receivedMessages = new LobbyBlobMessages(MESSAGE_DATA);
             decodedHeader = null;
             decodedPacket = null;
             JoinedMatchId = string.Empty;
@@ -436,13 +438,13 @@ namespace RavenM
         public static bool OnLobbyMessage(CSteamID sender, string message)
         {
             var lobby = LobbySystem.instance;
-            if (message == CampaignBattleMessages.REQUEST)
+            if (message == MESSAGE_REQUEST)
             {
                 if (lobby.IsLobbyOwner)
                     SendBattle(sender);
                 return true;
             }
-            if (!message.StartsWith(CampaignBattleMessages.DATA_PREFIX, StringComparison.Ordinal))
+            if (!message.StartsWith(MESSAGE_DATA, StringComparison.Ordinal))
                 return false;
 
             // Everyone gets it, but only those who are waiting need it.
@@ -450,8 +452,8 @@ namespace RavenM
                 return true;
             try
             {
-                var packet = receivedMessages.Add(message);
-                if (packet != null)
+                receivedMessages.Add(message);
+                if (CampaignBattlePacket.TryDecode(receivedMessages.Header, receivedMessages.GetChunk, out var packet))
                 {
                     Plugin.logger.LogInfo($"The host has sent campaign battle {packet.MatchId} in messages.");
                     sentPacket = packet;
