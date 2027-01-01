@@ -239,6 +239,9 @@ namespace RavenM
 
                 IngameNetManager.TagPrefab(prefab);
             }
+
+            // They are made from the prefabs above.
+            Vehicles.Vehicles.Create(__instance);
         }
     }
 
