@@ -254,7 +254,7 @@ namespace RavenM.Cities.Layouts
             int yellow = b.Plaster(0xE3BE72);
             b.Landmark(-26f, -14f, 0f, 50f, 14f, () =>
             {
-                b.Box(0f, -1f, 0f, 48f, 13f, 12f, yellow);
+                b.Hall(0f, -1f, 0f, 48f, 13f, 12f, yellow);
                 b.Taper(0f, 12f, 0f, 48.6f, 12.6f, 3f, 40f, 4f, green);
                 foreach (float face in new[] { 0f, 180f })
                 {
@@ -295,7 +295,7 @@ namespace RavenM.Cities.Layouts
             int[] colors = { 0x2F6FB0, 0xF0EFE8, 0x2F8A5A, 0xE9C23C, 0xC23B30, 0x2F8A5A, 0xE07A2E, 0x2F5E9A, 0xC23B30, 0xE9C23C, 0x3F7D4C, 0xF0EFE8, 0x2F6FB0, 0xE9C23C, 0xC23B30, 0xF0EFE8 };
             b.Landmark(x, z, 0f, 32f, 32f, () =>
             {
-                b.Box(0f, -2f, 0f, 27f, 6f, 27f, brick, white);
+                b.Hall(0f, -2f, 0f, 27f, 6f, 27f, brick, white);
                 for (int side = 0; side < 4; side++)
                 {
                     b.At(0f, 0f, 0f, side * 90f, () =>
@@ -354,12 +354,12 @@ namespace RavenM.Cities.Layouts
             int wall = b.Stone(0xDDD3BE), pane = b.Paint(0x3D4A54), glass = b.Paint(0x9DB6C4);
             b.Landmark(x, z, 90f, 84f, 20f, () =>
             {
-                b.Box(0f, -1f, 0f, 82f, 14f, 18f, wall);
+                b.Hall(0f, -1f, 0f, 82f, 14f, 18f, wall);
                 for (float along = -34f; along <= 34f; along += 17f)
                     b.Gable(along, 13f, 0f, 16f, 11f, 3.4f, glass, wall, 0f, false);
                 foreach (float part in new[] { -36f, 0f, 36f })
                 {
-                    b.Box(part, -1f, 0f, part == 0f ? 13f : 9f, 17f, 19f, wall);
+                    b.Hall(part, -1f, 0f, part == 0f ? 13f : 9f, 17f, 19f, wall);
                     foreach (float side in new[] { -1f, 1f })
                     {
                         b.Box(part + side * (part == 0f ? 4.6f : 3f), 16f, -7.4f, 3f, 2f, 3f, wall);
@@ -391,7 +391,7 @@ namespace RavenM.Cities.Layouts
             int brick = b.Brick(0x9C3F30, 0xB98A7A), roof = b.Paint(0xE4E9EE), pane = b.Paint(0x35302F), gold = b.Paint(0xE0B23C);
             b.Landmark(x, z, 0f, 40f, 18f, () =>
             {
-                b.Box(0f, -1f, 0f, 38f, 13f, 15f, brick);
+                b.Hall(0f, -1f, 0f, 38f, 13f, 15f, brick);
                 b.Gable(0f, 12f, 0f, 38f, 14f, 5f, roof, brick);
                 foreach (float side in new[] { -1f, 1f })
                 {
@@ -427,9 +427,9 @@ namespace RavenM.Cities.Layouts
             int wall = b.Plaster(0x8FB59B), green = b.Paint(0x3F6F5C), pane = b.Paint(0x35414A);
             b.Landmark(x, z, 300f, 50f, 17f, () =>
             {
-                b.Box(0f, -1f, 0f, 48f, 9f, 14f, wall);
+                b.Hall(0f, -1f, 0f, 48f, 9f, 14f, wall);
                 b.Taper(0f, 8f, 0f, 48.6f, 14.6f, 3f, 40f, 5f, green);
-                b.Box(0f, -1f, -1f, 13f, 13f, 15f, wall);
+                b.Hall(0f, -1f, -1f, 13f, 13f, 15f, wall);
                 b.Taper(0f, 12f, -1f, 13.6f, 15.6f, 6f, 6f, 5f, green);
                 b.Box(17f, -1f, -4f, 6f, 24f, 6f, wall);
                 b.Box(17f, 22f, -4f, 6.8f, 1f, 6.8f, white);

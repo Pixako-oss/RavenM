@@ -311,7 +311,7 @@ namespace RavenM.Cities
                             float px = side * (road.Width / 2f + 0.6f), pz = -2.4f - k * 1.5f;
                             var place = new V3(spot.X + px * CityMath.Cos(yaw) + pz * CityMath.Sin(yaw), 0f, spot.Z - px * CityMath.Sin(yaw) + pz * CityMath.Cos(yaw));
                             if (IsFree(place.X, place.Z, 0.4f, 0.4f, 0f))
-                                OnGround(place.X, place.Z, yaw, () => Only(CityDetail.Near, () => Round(0f, 0f, 0f, 6, post, false, 0.07f, 0f, 0.06f, 0.95f, 0.1f, 0.97f, 0.1f, 1.08f, 0f, 1.16f)));
+                                OnGround(place.X, place.Z, yaw, () => { Solid(0f, 0f, 0f, 0.18f, 1.1f, 0.18f); Only(CityDetail.Near, () => Round(0f, 0f, 0f, 6, post, false, 0.07f, 0f, 0.06f, 0.95f, 0.1f, 0.97f, 0.1f, 1.08f, 0f, 1.16f)); });
                         }
                     }
                 }

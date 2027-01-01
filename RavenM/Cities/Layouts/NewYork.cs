@@ -42,13 +42,13 @@ namespace RavenM.Cities.Layouts
             var tower = new CityStyle
             {
                 Walls = new[] { b.Windows(0xB5A68C), b.Windows(0x86796C), b.Windows(0xC4B59C), b.Windows(0x9C6B52) }, Shops = brownstone.Shops, Signs = brownstone.Signs,
-                Roofs = brownstone.Roofs, Trim = trim, Inside = b.Plaster(0xC9C2B2), MinFloors = 9, MaxFloors = 20, OpenFloors = 3,
+                Roofs = brownstone.Roofs, Trim = trim, Inside = b.Plaster(0xC9C2B2), MinFloors = 9, MaxFloors = 20,
                 MinWidth = 16f, MaxWidth = 22f, MinDepth = 14f, MaxDepth = 17f, Sidewalk = 4.5f, Tanks = 0.5f,
             };
             var glass = new CityStyle
             {
                 Walls = new[] { b.Glass(0x54717F), b.Glass(0x41545E, 0x5A6468), b.Glass(0x7C98A6) }, Roofs = brownstone.Roofs, Trim = b.Paint(0x9BA2A6), Inside = b.Plaster(0xD5D5D0),
-                MinFloors = 10, MaxFloors = 22, Window = CityWindow.Lines, Open = 0.7f, Sidewalk = 4.5f,
+                MinFloors = 10, MaxFloors = 22, Window = CityWindow.Lines, Sidewalk = 4.5f,
             };
             brownstone.Others = new[] { tower, tower, glass };
             brownstone.Mix = 0.42f;

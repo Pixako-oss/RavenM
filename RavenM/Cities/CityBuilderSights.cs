@@ -115,7 +115,7 @@ namespace RavenM.Cities
         {
             Landmark(x, z, yaw, width, depth + 4f, () =>
             {
-                Box(0f, -1.5f, 1.5f, width - 1f, height + 1.5f, depth - 5f, wall, trim);
+                Hall(0f, -1.5f, 1.5f, width - 1f, height + 1.5f, depth - 5f, wall, trim);
                 Box(0f, height, 1.5f, width, 0.9f, depth - 4f, trim);
                 float porch = width * 0.42f;
                 int pane = Paint(0x3E4A50);
@@ -179,7 +179,7 @@ namespace RavenM.Cities
             Landmark(x, z, yaw, size * 1.5f, size * 1.9f, () =>
             {
                 float s = size / 2f, high = size * 0.36f;
-                Box(0f, -1.5f, size * 0.3f, size, high + 1.5f, size, wall);
+                Hall(0f, -1.5f, size * 0.3f, size, high + 1.5f, size, wall);
                 Box(0f, high, size * 0.3f, size * 0.72f, size * 0.13f, size * 0.72f, wall);
                 Round(0f, high + size * 0.13f, size * 0.3f, 16, wall, false, size * 0.31f, 0f, size * 0.31f, size * 0.08f);
                 Dome(0f, high + size * 0.21f, size * 0.3f, size * 0.31f, size * 0.27f, roof, 18);
@@ -319,11 +319,11 @@ namespace RavenM.Cities
             Landmark(x, z, yaw, size * 1.8f, size, () =>
             {
                 int gold = Paint(0xD9A93A);
-                Box(0f, -1.5f, 0f, size * 0.62f, height * 0.62f + 1.5f, size * 0.62f, wall, trim);
+                Hall(0f, -1.5f, 0f, size * 0.62f, height * 0.62f + 1.5f, size * 0.62f, wall, trim);
                 foreach (float side in new[] { -1f, 1f })
                 {
-                    Box(side * size * 0.55f, -1.5f, 0f, size * 0.55f, height * 0.36f + 1.5f, size * 0.5f, wall, trim);
-                    Box(side * size * 0.8f, -1.5f, 0f, size * 0.2f, height * 0.42f + 1.5f, size * 0.56f, wall, trim);
+                    Hall(side * size * 0.55f, -1.5f, 0f, size * 0.55f, height * 0.36f + 1.5f, size * 0.5f, wall, trim);
+                    Hall(side * size * 0.8f, -1.5f, 0f, size * 0.2f, height * 0.42f + 1.5f, size * 0.56f, wall, trim);
                     foreach (float end in new[] { -1f, 1f })
                     {
                         Taper(side * size * 0.8f, height * 0.42f, end * size * 0.2f, size * 0.12f, size * 0.12f, height * 0.09f, 0.1f, 0.1f, trim, -1, 0f, false);
@@ -331,8 +331,8 @@ namespace RavenM.Cities
                         Taper(side * size * 0.25f, height * 0.67f, end * size * 0.25f, size * 0.1f, size * 0.1f, height * 0.05f, 0.1f, 0.1f, trim, -1, 0f, false);
                     }
                 }
-                Box(0f, height * 0.62f, 0f, size * 0.42f, height * 0.14f, size * 0.42f, wall, trim);
-                Box(0f, height * 0.76f, 0f, size * 0.28f, height * 0.08f, size * 0.28f, wall, trim);
+                Hall(0f, height * 0.62f, 0f, size * 0.42f, height * 0.14f, size * 0.42f, wall, trim);
+                Hall(0f, height * 0.76f, 0f, size * 0.28f, height * 0.08f, size * 0.28f, wall, trim);
                 Taper(0f, height * 0.84f, 0f, size * 0.24f, size * 0.24f, height * 0.16f, 0.5f, 0.5f, trim, -1, 0f, false);
                 for (int i = 0; i < 5; i++)
                     Beam(new V3(0f, height + 1f, 0f), new V3(CityMath.Sin(i * 72f) * 2f, height + 1f + CityMath.Cos(i * 72f) * 2f, 0f), 0.6f, 0.4f, gold, false);
@@ -451,7 +451,8 @@ namespace RavenM.Cities
                 Box(0f, 1.2f, 0.1f, 1.9f, 0.4f, 0.6f, Paint(0x9DB6BE), -1, 0f, false);
                 foreach (float side in new[] { -0.8f, 0.8f })
                     Wheel(side, 0.33f, 0f, 0.33f, side > 0f ? 1f : -1f, Paint(0x232425), steel);
-                Box(0f, 1.2f, 0f, 0.06f, 1.3f, 0.06f, steel, -1, 0f, false);
+                Box(0f, 1.2f, 0f, 0.06f, 1.3f, 0.06f, steel);
+                Solid(0f, 1.2f, 0.1f, 1.9f, 0.4f, 0.6f);
                 for (int i = 0; i < 8; i++)
                 {
                     V3 On(float angle) => World(CityMath.Sin(angle) * 1.5f, 2.3f, CityMath.Cos(angle) * 1.5f);

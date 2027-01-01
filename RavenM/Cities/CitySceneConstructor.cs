@@ -276,13 +276,13 @@ namespace RavenM.Cities
         private IEnumerator Houses()
         {
             var materials = new Material[map.Materials.Count];
+            Material MaterialOf(int index) => materials[index] != null ? materials[index] : materials[index] = CreateMaterial(index);
+            var rooms = look.gameObject.AddComponent<CitySceneRooms>();
+            rooms.Setup(MaterialOf);
             var changing = new Dictionary<int, List<Renderer>[]>();
             for (int i = 0; i < map.Meshes.Count; i++)
             {
                 var source = map.Meshes[i];
-                if (materials[source.Material] == null)
-                    materials[source.Material] = CreateMaterial(source.Material);
-
                 var uv = new List<Vector2>(source.Vertices.Count);
                 for (int j = 0; j < source.UV.Count; j += 2)
                     uv.Add(new Vector2(source.UV[j], source.UV[j + 1]));
@@ -293,18 +293,18 @@ namespace RavenM.Cities
                 var part = Create("Houses", look);
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = part.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = materials[source.Material];
+                renderer.sharedMaterial = MaterialOf(source.Material);
                 // The game never reads these again, so they don't have to stay in the memory.
                 mesh.UploadMeshData(true);
                 if (source.Detail != CityDetail.Always)
                 {
                     if (!changing.TryGetValue(source.Part, out var parts))
                     {
-                        parts = Enumerable.Range(0, 4).Select(x => new List<Renderer>()).ToArray();
+                        parts = Enumerable.Range(0, 5).Select(x => new List<Renderer>()).ToArray();
                         changing[source.Part] = parts;
                     }
                     parts[(int)source.Detail].Add(renderer);
-                    if (source.Detail == CityDetail.Close)
+                    if (source.Detail == CityDetail.Close || source.Detail == CityDetail.Hollow)
                         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
                 if (i % 24 == 23)
@@ -319,8 +319,18 @@ namespace RavenM.Cities
                         parts[(int)CityDetail.Near].Add(glass.Value);
                 }
             }
-            foreach (var parts in changing.Values)
-                AddDetails(parts);
+            foreach (var parts in changing)
+            {
+                map.Inside.TryGetValue(parts.Key, out var inside);
+                AddDetails(parts.Value, rooms, inside);
+            }
+            // The rooms need some that nothing else has, and the pictures aren't kept.
+            for (int i = 0; i < map.Materials.Count; i++)
+                MaterialOf(i);
+
+            // The map stays for the rooms, but most of it doesn't have to.
+            foreach (var source in map.Meshes)
+                source.Clear();
 
             foreach (var solid in map.Solids)
                 Create("Solid", root).AddComponent<MeshCollider>().sharedMesh = CreateMesh(solid);
@@ -346,12 +356,14 @@ namespace RavenM.Cities
             }
         }
 
+        public const float CLOSE = 75f;
+
         /// <summary>
         /// Shows small things only from close up, and houses with rooms only where someone could see into them.
         /// </summary>
-        private void AddDetails(List<Renderer>[] parts)
+        private void AddDetails(List<Renderer>[] parts, CitySceneRooms rooms, Func<List<CityMesh>> inside)
         {
-            const float CLOSE = 75f, NEAR = 170f;
+            const float NEAR = 170f;
             var all = parts.SelectMany(x => x).ToList();
             var bounds = BoundsOf(all[0]);
             foreach (var renderer in all)
@@ -364,18 +376,21 @@ namespace RavenM.Cities
 
             var group = holder.AddComponent<LODGroup>();
             var near = parts[(int)CityDetail.Near];
+            var hollow = parts[(int)CityDetail.Hollow];
             // How much of the screen's height a sphere of this size takes up from there, with a normal view of 60 degrees
             float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
             float At(float distance) => Mathf.Min(0.95f, size / (2f * (distance + size / 2f) * Mathf.Tan(30f * Mathf.Deg2Rad)));
             group.SetLODs(new[]
             {
-                new LOD(At(CLOSE), near.Concat(parts[(int)CityDetail.Close]).ToArray()),
-                new LOD(At(NEAR), near.ToArray()),
+                new LOD(At(CLOSE), near.Concat(parts[(int)CityDetail.Close]).Concat(hollow).ToArray()),
+                new LOD(At(NEAR), near.Concat(hollow).ToArray()),
                 new LOD(0.0005f, parts[(int)CityDetail.Far].ToArray()),
             });
             group.localReferencePoint = Vector3.zero;
             group.size = size;
             group.fadeMode = LODFadeMode.None;
+            if (inside != null)
+                rooms.Add(inside, group, bounds, hollow);
 
             // Renderers don't know their bounds while they are switched off.
             Bounds BoundsOf(Renderer renderer) => renderer.GetComponent<MeshFilter>().sharedMesh.bounds;

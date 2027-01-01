@@ -46,13 +46,13 @@ namespace RavenM.Cities.Layouts
             };
             var tower = new CityStyle
             {
-                Walls = new[] { b.Glass(0x5F8494), b.Glass(0x8FAEB6), b.Windows(0xD6C6A6), b.Glass(0x4A5E68) }, Shops = null, Signs = signs, Roofs = roofs, Trim = b.Paint(0xC9C6BC), Inside = b.Plaster(0xE3E0D8), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, Open = 0.75f, MinWidth = 16f, MaxWidth = 22f, Sidewalk = 5f, Behind = 0.6f,
+                Walls = new[] { b.Glass(0x5F8494), b.Glass(0x8FAEB6), b.Windows(0xD6C6A6), b.Glass(0x4A5E68) }, Shops = null, Signs = signs, Roofs = roofs, Trim = b.Paint(0xC9C6BC), Inside = b.Plaster(0xE3E0D8), Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, MinWidth = 16f, MaxWidth = 22f, Sidewalk = 5f, Behind = 0.6f,
             };
             low.Others = new[] { spanish };
             low.Mix = 0.35f;
             var downtown = new CityStyle
             {
-                Walls = tower.Walls, Signs = signs, Roofs = roofs, Trim = tower.Trim, Inside = tower.Inside, Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, Open = 0.75f, MinWidth = 16f, MaxWidth = 22f, Sidewalk = 5f, Behind = 0.6f, Others = new[] { low }, Mix = 0.15f,
+                Walls = tower.Walls, Signs = signs, Roofs = roofs, Trim = tower.Trim, Inside = tower.Inside, Window = CityWindow.Lines, MinFloors = 9, MaxFloors = 22, MinWidth = 16f, MaxWidth = 22f, Sidewalk = 5f, Behind = 0.6f, Others = new[] { low }, Mix = 0.15f,
             };
             b.Horizon(dry, low);
             b.NoDistantHouses = (x, z) => z > 250f;
@@ -170,7 +170,7 @@ namespace RavenM.Cities.Layouts
                 float at = z;
                 b.OnGround(-262f, at, 0f, () =>
                 {
-                    b.Cylinder(0f, 0f, 0f, 0.05f, 2.2f, white, 5, false);
+                    b.Cylinder(0f, 0f, 0f, 0.05f, 2.2f, white, 5);
                     b.Round(0f, 2f, 0f, 8, b.Paint(b.Random.Pick(0xC23B30, 0xE0A92E, 0x2F8FB0, 0xF1EEE6)), false, 1.5f, 0f, 0f, 0.6f);
                     b.Box(1.2f, 0f, 0.6f, 0.8f, 0.1f, 2f, b.Paint(b.Random.Pick(0x3F7D4C, 0xC98C6A, 0x2F6B9A)), -1, 0f, false);
                 });
@@ -263,8 +263,8 @@ namespace RavenM.Cities.Layouts
             int copper = b.Paint(0x6B6355), pane = b.Paint(0x3A444C);
             b.Landmark(x, z, 0f, 50f, 22f, () =>
             {
-                b.Box(0f, -3f, 0f, 48f, 10f, 11f, white);
-                b.Box(0f, -3f, -3f, 15f, 12f, 14f, white);
+                b.Hall(0f, -3f, 0f, 48f, 10f, 11f, white);
+                b.Hall(0f, -3f, -3f, 15f, 12f, 14f, white);
                 b.Round(0f, 9f, 1f, 18, white, true, 6.6f, 0f, 6.6f, 3f);
                 b.Dome(0f, 12f, 1f, 6.4f, 6.4f, copper, 18);
                 foreach (float side in new[] { -1f, 1f })
@@ -290,7 +290,7 @@ namespace RavenM.Cities.Layouts
             int red = b.Paint(0xB8322A), green = b.Paint(0x4F8A74), stone = b.Stone(0xCDBB98), gold = b.Paint(0xD9A93A), dark = b.Paint(0x3A2420);
             b.Landmark(x, z, 0f, 34f, 24f, () =>
             {
-                b.Box(0f, -1f, 3f, 32f, 13f, 16f, stone);
+                b.Hall(0f, -1f, 3f, 32f, 13f, 16f, stone);
                 foreach (float side in new[] { -1f, 1f })
                 {
                     b.Taper(side * 13f, -1f, -6f, 6.4f, 6f, 11f, 4.4f, 4.4f, stone);
@@ -312,14 +312,14 @@ namespace RavenM.Cities.Layouts
             int wall = b.Windows(0xDCD2BC);
             b.Landmark(x, z, 0f, 32f, 30f, () =>
             {
-                b.Box(0f, -1f, 0f, 31f, 16f, 28f, wall, white);
-                b.Taper(0f, 15f, 0f, 15f, 15f, 62f, 13f, 13f, wall, white);
+                b.Hall(0f, -1f, 0f, 31f, 16f, 28f, wall, white);
+                b.Hall(0f, 15f, 0f, 14f, 62f, 14f, wall, white);
                 for (int side = 0; side < 4; side++)
                 {
                     b.At(0f, 0f, 0f, side * 90f, () =>
                     {
                         for (int i = -3; i <= 3; i++)
-                            b.Slab(i * 2f, 15f, -7.2f, 0.6f, 60f, 0.4f, white, true, false);
+                            b.Slab(i * 2f, 15f, -7f, 0.6f, 60f, 0.4f, white, true, false);
                         b.Columns(0f, 77f, -5f, 9f, 6, 0.35f, 6f, white);
                     });
                 }
@@ -338,7 +338,7 @@ namespace RavenM.Cities.Layouts
             int pane = b.Paint(0x4C626C);
             b.Landmark(x, z, 0f, 26f, 26f, () =>
             {
-                b.Box(0f, -1f, 0f, 24f, 5f, 24f, white);
+                b.Hall(0f, -1f, 0f, 24f, 5f, 24f, white);
                 b.Cylinder(0f, 4f, 0f, 8.6f, 42f, pane, 24);
                 for (int i = 0; i < 13; i++)
                     b.Round(0f, 4.4f + i * 3.3f, 0f, 24, white, false, 8.8f, 0f, 10.4f, 0.4f, 10.4f, 1f, 8.8f, 1.4f);
@@ -352,7 +352,7 @@ namespace RavenM.Cities.Layouts
             int dough = b.Paint(0xC98A4A), icing = b.Paint(0xE88FB0);
             b.Landmark(x, z, 0f, 13f, 11f, () =>
             {
-                b.Box(0f, -1f, 0f, 12f, 5f, 10f, b.Plaster(0xF1EDE2), b.Paint(0xE88FB0));
+                b.Hall(0f, -1f, 0f, 12f, 5f, 10f, b.Plaster(0xF1EDE2), b.Paint(0xE88FB0));
                 b.Slab(0f, 0f, -5f, 1.8f, 2.8f, 0.1f, b.Paint(0x3A444C));
                 foreach (float side in new[] { -3.6f, 3.6f })
                     b.Slab(side, 1f, -5f, 3f, 1.8f, 0.1f, b.Paint(0x4C626C));

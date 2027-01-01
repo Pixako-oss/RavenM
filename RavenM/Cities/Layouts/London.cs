@@ -48,7 +48,7 @@ namespace RavenM.Cities.Layouts
             };
             var office = new CityStyle
             {
-                Walls = new[] { b.Glass(0x5E7C86), b.Glass(0x465A62), b.Windows(0xC9BFA8) }, Roofs = roofs, Trim = b.Paint(0xB7BBBA), Inside = b.Plaster(0xD8D6CE), MinFloors = 6, MaxFloors = 13, Window = CityWindow.Lines, Open = 0.7f,
+                Walls = new[] { b.Glass(0x5E7C86), b.Glass(0x465A62), b.Windows(0xC9BFA8) }, Roofs = roofs, Trim = b.Paint(0xB7BBBA), Inside = b.Plaster(0xD8D6CE), MinFloors = 6, MaxFloors = 13, Window = CityWindow.Lines,
             };
             terrace.Others = new[] { stucco, stucco, office };
             terrace.Mix = 0.45f;
@@ -142,7 +142,9 @@ namespace RavenM.Cities.Layouts
             b.Landmark(176f, -98f, 0f, 24f, 24f, () =>
             {
                 int glass = b.Glass(0x8CB0BE);
-                b.Taper(0f, -1f, 0f, 24f, 24f, 118f, 5f, 5f, glass);
+                for (int i = 0; i < 8; i++)
+                    b.Hall(0f, i == 0 ? -1f : i * 14f, 0f, 24f - i * 1.9f, i == 0 ? 15f : 14f, 24f - i * 1.9f, glass);
+                b.Taper(0f, 112f, 0f, 9f, 9f, 6f, 6f, 6f, glass);
                 foreach (float side in new[] { -1f, 1f })
                 {
                     b.Taper(side * 1.4f, 117f, 0f, 2.4f, 5f, 16f, 0.2f, 1f, glass, -1, 0f, false, side * -0.6f);
@@ -168,7 +170,7 @@ namespace RavenM.Cities.Layouts
             b.Landmark(97f, -21f, 180f, 46f, 17f, () =>
             {
                 int brick = b.Brick(0x8E6248), dark = b.Paint(0x2F3538);
-                b.Box(0f, -1f, 0f, 46f, 14f, 15f, brick, slate);
+                b.Hall(0f, -1f, 0f, 46f, 14f, 15f, brick, slate);
                 b.Box(0f, 13f, 2f, 42f, 3f, 9f, b.Glass(0xAFC3C8));
                 b.Taper(0f, -1f, -7f, 6f, 6f, 42f, 5f, 5f, brick);
                 for (float along = -20f; along <= 20f; along += 4f)
@@ -223,11 +225,11 @@ namespace RavenM.Cities.Layouts
             b.Landmark(x, z, 270f, 62f, 20f, () =>
             {
                 int trim = b.Paint(0xE4DDCB), pane = b.Paint(0x3A4850), black = b.Paint(0x222426), gold = b.Paint(0xD9A93A);
-                b.Box(0f, -1f, 1f, 58f, 15f, 14f, stone, b.Paint(0x6D7378));
+                b.Hall(0f, -1f, 1f, 58f, 15f, 14f, stone, b.Paint(0x6D7378));
                 foreach (float part in new[] { -26f, 0f, 26f })
                 {
                     float w = part == 0f ? 14f : 9f;
-                    b.Box(part, -1f, 0.4f, w, 16.4f, 15.4f, stone, b.Paint(0x6D7378));
+                    b.Hall(part, -1f, 0.4f, w, 16.4f, 15.4f, stone, b.Paint(0x6D7378));
                     b.Columns(part, 5f, -7.8f, w - 1.6f, part == 0f ? 6 : 4, 0.42f, 8f, trim);
                     b.Box(part, 13f, -7.6f, w + 0.5f, 0.9f, 1.4f, trim, -1, 0f, false);
                     b.Gable(part, 15.4f, -4f, 8f, w, 2.4f, trim, trim, 90f, false);
@@ -275,9 +277,9 @@ namespace RavenM.Cities.Layouts
             void Spire(float px, float y, float pz, float size, float height) => b.Taper(px, y, pz, size, size, height, 0.05f, 0.05f, trim, -1, 0f, false);
             b.Landmark(x, z, 0f, 11f, 11f, () =>
             {
-                b.Box(0f, -1f, 0f, 9f, 6f, 9f, wall);
-                b.Box(0f, 5f, 0f, 7.6f, 36f, 7.6f, wall);
-                b.Box(0f, 41f, 0f, 8.8f, 9f, 8.8f, trim);
+                b.Hall(0f, -1f, 0f, 9f, 6f, 9f, wall);
+                b.Hall(0f, 5f, 0f, 7.6f, 36f, 7.6f, wall);
+                b.Hall(0f, 41f, 0f, 8.8f, 9f, 8.8f, trim);
                 b.Box(0f, 50f, 0f, 7.8f, 3.4f, 7.8f, wall);
                 b.Taper(0f, 53.4f, 0f, 8.8f, 8.8f, 7f, 5f, 5f, slate);
                 b.Box(0f, 60.4f, 0f, 4.4f, 3f, 4.4f, gold, -1, 0f, false);
@@ -308,7 +310,7 @@ namespace RavenM.Cities.Layouts
             });
             b.Landmark(x, z - 43f, 90f, 70f, 17f, () =>
             {
-                b.Box(0f, -1f, 0f, 70f, 15f, 14f, wall);
+                b.Hall(0f, -1f, 0f, 70f, 15f, 14f, wall);
                 b.Gable(0f, 14f, 0f, 69f, 12f, 5f, slate, wall);
                 foreach (float face in new[] { 0f, 180f })
                 {
@@ -333,7 +335,7 @@ namespace RavenM.Cities.Layouts
                 // The tower in the middle, and the great square one at the end
                 b.Box(-6f, 14f, 0f, 6f, 8f, 6f, wall);
                 b.Taper(-6f, 22f, 0f, 6.6f, 6.6f, 17f, 0.2f, 0.2f, slate, -1, 0f, false);
-                b.Box(-30f, -1f, 0f, 12f, 47f, 12f, wall);
+                b.Hall(-30f, -1f, 0f, 12f, 47f, 12f, wall);
                 for (int side = 0; side < 4; side++)
                 {
                     b.At(-30f, 0f, 0f, side * 90f, () =>
@@ -392,7 +394,7 @@ namespace RavenM.Cities.Layouts
             }
             b.OnGround(x, z, 0f, () =>
             {
-                b.Box(0f, -1f, 0f, 19f, 20f, 17f, pale, slate);
+                b.Hall(0f, -1f, 0f, 19f, 20f, 17f, pale, slate);
                 foreach (float side in new[] { -1f, 1f })
                 {
                     foreach (float end in new[] { -1f, 1f })

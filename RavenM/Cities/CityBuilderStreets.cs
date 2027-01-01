@@ -45,10 +45,6 @@ namespace RavenM.Cities
         public float MinDepth = 11f, MaxDepth = 15f;
         /// <summary>How often there is a way between two houses</summary>
         public float Alleys = 0.35f;
-        /// <summary>How often a house can be entered. Those far away from the middle are always closed.</summary>
-        public float Open = 1f;
-        /// <summary>The floors that can be reached. With a flat roof, that one too if it's the next.</summary>
-        public int OpenFloors = 3;
         public CityWindow Window = CityWindow.Sills;
         /// <summary>Colors of the shutters or the balconies</summary>
         public int[] Accents;

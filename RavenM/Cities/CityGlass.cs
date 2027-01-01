@@ -248,10 +248,19 @@ namespace RavenM.Cities
         {
             if (instance == null)
                 return;
-            for (int i = 0; i < instance.panes.Length; i++)
+            // Panes are in all cells that they reach into, so the next ones don't have to be looked at.
+            for (int x = Mathf.FloorToInt((point.x - range) / CELL); x <= Mathf.FloorToInt((point.x + range) / CELL); x++)
             {
-                if (!instance.panes[i].IsBroken && (instance.panes[i].Center - point).sqrMagnitude < range * range)
-                    instance.Break(i, (instance.panes[i].Center - point).normalized * 5f, true);
+                for (int z = Mathf.FloorToInt((point.z - range) / CELL); z <= Mathf.FloorToInt((point.z + range) / CELL); z++)
+                {
+                    if (!instance.cells.TryGetValue(Key(x, z), out var near))
+                        continue;
+                    foreach (int index in near)
+                    {
+                        if (!instance.panes[index].IsBroken && (instance.panes[index].Center - point).sqrMagnitude < range * range)
+                            instance.Break(index, (instance.panes[index].Center - point).normalized * 5f, true);
+                    }
+                }
             }
         }
 

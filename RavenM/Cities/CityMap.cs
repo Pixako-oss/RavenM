@@ -55,6 +55,8 @@ namespace RavenM.Cities
         Far,
         /// <summary>Furniture and other small things, on top of `Near`</summary>
         Close,
+        /// <summary>Houses without rooms: what can be seen through the windows from further away</summary>
+        Hollow,
     }
 
     /// <summary>
@@ -72,6 +74,14 @@ namespace RavenM.Cities
         /// <summary>Two values for each vertex</summary>
         public List<float> UV = new List<float>();
         public List<int> Triangles = new List<int>();
+
+        public void Clear()
+        {
+            Vertices = new List<V3>();
+            Normals = new List<V3>();
+            UV = new List<float>();
+            Triangles = new List<int>();
+        }
     }
 
     /// <summary>
@@ -208,6 +218,11 @@ namespace RavenM.Cities
 
         /// <summary>The middle of each floor inside of a house</summary>
         public List<V3> Rooms = new List<V3>();
+        /// <summary>
+        /// The rooms of the houses in each part. There are too many to keep all of them, so they are built when someone comes close.
+        /// Must not run more than once at the same time.
+        /// </summary>
+        public Dictionary<int, Func<List<CityMesh>>> Inside = new Dictionary<int, Func<List<CityMesh>>>();
         public List<CityPane> Panes = new List<CityPane>();
         public List<CityPoint> Points = new List<CityPoint>();
         public List<CityVehicle> Vehicles = new List<CityVehicle>();
