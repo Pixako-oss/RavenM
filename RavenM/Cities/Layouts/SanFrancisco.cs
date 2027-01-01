@@ -20,7 +20,15 @@ namespace RavenM.Cities.Layouts
         {
             float hills = Hill(x, z, 158f, 128f, 56f, 17f) + Hill(x, z, 4f, 104f, 96f, 14f) + Hill(x, z, 54f, 12f, 92f, 9f) + Hill(x, z, -116f, 40f, 120f, 11f) + Hill(x, z, -72f, -92f, 70f, 5f) + Hill(x, z, 178f, -322f, 90f, 12f);
             // The plateau at the bridge, and the other side of the strait
-            return hills + Peaks(x, z) + 14f * (1f - CityMath.Smooth(48f, 96f, Away(x, (z - 168f) * 0.9f + 168f, GATE_X, 176f))) + 14f * CityMath.Smooth(348f, 356f, z) * CityMath.Smooth(-150f, -200f, x) + 6f * CityMath.Smooth(352f, 372f, z) * CityMath.Smooth(-170f, -210f, x) * CityMath.Smooth(12f, 50f, Math.Abs(x - GATE_X));
+            return hills + Peaks(x, z) + 14f * (1f - CityMath.Smooth(48f, 96f, Away(x, (z - 168f) * 0.9f + 168f, GATE_X, 176f))) + Marin(x, z);
+        }
+
+        // The hills in the north. The road from the bridge goes between them to a tunnel.
+        private static float Marin(float x, float z)
+        {
+            float away = Math.Abs(x - GATE_X);
+            float high = 14.2f + CityMath.Smooth(13f, 62f, away) * CityMath.Smooth(326f, 372f, z) * (12f + 34f * CityMath.Fractal(x / 46f, z / 46f, 23, 3)) + 30f * CityMath.Smooth(357f, 376f, z) * (1f - CityMath.Smooth(20f, 70f, away));
+            return high * CityMath.Smooth(316f, 334f, z) * CityMath.Smooth(-130f, -196f, x);
         }
 
         // Positive on land
@@ -28,7 +36,7 @@ namespace RavenM.Cities.Layouts
         {
             float west = Math.Min(EAST - x, NORTH - z);
             float corner = x > EAST - 44f && z > NORTH - 44f ? 44f - Away(x, z, EAST - 44f, NORTH - 44f) : west;
-            float marin = Math.Min(z - 346f, -176f - x + 10f * CityMath.Sin(z * 9f));
+            float marin = Math.Min(z - 324f - 22f * (CityMath.Fractal(x / 34f, 3f, 27, 3) - 0.5f) * CityMath.Smooth(8f, 30f, Math.Abs(x - GATE_X)), -150f + 90f * CityMath.Smooth(338f, 384f, z) - x + 10f * CityMath.Sin(z * 9f));
             float rock = 1f - (float)Math.Sqrt((x - ROCK_X) * (x - ROCK_X) / (52f * 52f) + (z - ROCK_Z) * (z - ROCK_Z) / (26f * 26f));
             float island = Math.Min(x - 352f, 44f - Math.Abs(z + 75f));
             return Math.Max(Math.Max(Math.Min(west, corner), marin), Math.Max(rock * 26f, island));
@@ -57,9 +65,9 @@ namespace RavenM.Cities.Layouts
             bool AtPalace(float x, float z) => x > -208f && x < -122f && z > 112f && z < 176f;
             b.Cover(bed, (x, z, h) => h < 1f);
             b.Cover(grass, (x, z, h) => h > 1f && (InPark(x, z) || InAlamo(x, z) || AtPalace(x, z) || Away(x, z, 158f, 128f) < 46f && x < 200f || x < -214f && z > 84f && z < 190f));
-            b.Cover(dry, (x, z, h) => h > 3f && (Peaks(x, z) > 9f || z > 340f && x < -150f || x > 352f));
-            b.Cover(rock, (x, z, h) => h > 0.6f && (Peaks(x, z) > 24f && CityMath.Fractal(x / 20f, z / 20f, 9, 3) > 0.58f || Away(x, z, ROCK_X, ROCK_Z) < 60f && h < 13.4f || z > 340f && h < 12f));
-            b.Wild = (x, z) => Peaks(x, z) > 9f || z > 340f;
+            b.Cover(dry, (x, z, h) => h > 3f && (Peaks(x, z) > 9f || z > 300f && x < -40f || x > 352f));
+            b.Cover(rock, (x, z, h) => h > 0.6f && (Peaks(x, z) > 24f && CityMath.Fractal(x / 20f, z / 20f, 9, 3) > 0.58f || Away(x, z, ROCK_X, ROCK_Z) < 60f && h < 13.4f || z > 300f && x < -40f && Shore(x, z) < 5f + 7f * CityMath.Fractal(x / 12f, z / 12f, 6, 2) || x < -206f && z > 150f && z < 240f && Shore(x, z) < 5f));
+            b.Wild = (x, z) => Peaks(x, z) > 9f || z > 300f && x < -40f;
             b.NoHouses = (x, z) => Shore(x, z) < 20f || InPark(x, z) || InAlamo(x, z) || AtPalace(x, z) || Peaks(x, z) > 9f || x < -210f && z > 76f || Away(x, z, 158f, 128f) < 31f || x > 12f && x < 56f && Math.Abs(z - 100f) < 15f || Away(x, z, 150f, -262f) < 58f || x > 205f && z > -90f && z < -60f;
 
             string[] signs = { "SOURDOUGH", "COFFEE", "DIM SUM", "BOOKS", "TACOS", "HOTEL", "CRAB", "RECORDS", "JAZZ", "BAKERY", "BAR", "CHOCOLATE" };
@@ -139,8 +147,10 @@ namespace RavenM.Cities.Layouts
             b.Road(7f, null, asphalt, -1, spiral);
             b.RoundPlaza(158f, 128f, 15f, paving);
             // The great red bridge
-            b.Bridge(GATE_X, 190f, GATE_X, 352f, 15f, 1.6f, orange, orange);
+            Way(14f, null, GATE_X, 336f, GATE_X, 362f);
+            b.Bridge(GATE_X, 190f, GATE_X, 334f, 15f, 1.6f, orange, orange);
             GoldenGate(b, orange);
+            Tunnel(b);
             b.Bridge(234f, -75f, 358f, -75f, 14f, 6f, b.Concrete(0xBFBCB2), b.Paint(0xB9C0C2));
             b.Cables(252f, -75f, 352f, -75f, 14f, 18f, 30f, 0.3f, b.Paint(0xB9C0C2), b.Paint(0x8E979C));
             b.Quay(stone, 5f, -214f, NORTH + 1f, EAST - 46f, NORTH + 1f);
@@ -248,7 +258,7 @@ namespace RavenM.Cities.Layouts
         {
             int dark = b.Paint(0xA83C26), pier = b.Concrete(0xC4BBAA);
             float deck = b.Height(GATE_X, 190f) + 1.6f;
-            const float LOW = 222f, HIGH = 320f, TOP = 50f, SIDE = 9.4f;
+            const float LOW = 218f, HIGH = 299f, TOP = 50f, SIDE = 9.4f;
             b.At(GATE_X, 0f, 0f, 0f, () =>
             {
                 foreach (float end in new[] { LOW, HIGH })
@@ -272,28 +282,66 @@ namespace RavenM.Cities.Layouts
                             b.Box(i * 2f, deck + level - 3f, end, 0.7f, 2.6f, 2.7f, dark, -1, 0f, false);
                     }
                     // Crosses below the street
-                    b.Beam(new V3(-SIDE, 4f, end), new V3(SIDE, deck - 3f, end), 1f, 1f, orange);
-                    b.Beam(new V3(SIDE, 4f, end), new V3(-SIDE, deck - 3f, end), 1f, 1f, orange);
+                    b.Beam(new V3(-SIDE, 4f, end), new V3(SIDE, deck - 5.4f, end), 1f, 1f, orange);
+                    b.Beam(new V3(SIDE, 4f, end), new V3(-SIDE, deck - 5.4f, end), 1f, 1f, orange);
+                }
+                // Both ends rest on blocks of concrete that hold the cables
+                int concrete = b.Concrete(0xCFC6B4), joint = b.Paint(0xA89E8C);
+                foreach (float end in new[] { 197f, 327f })
+                {
+                    float side = end < 250f ? 1f : -1f;
+                    b.Box(0f, -6f, end, 16.4f, deck + 4.1f, 13f, concrete);
+                    foreach (float along in new[] { -1f, 1f })
+                    {
+                        b.Box(along * 10.6f, -6f, end - side * 2f, 5f, deck + 9.4f, 17f, concrete);
+                        b.Box(along * 10.6f, deck + 3.4f, end - side * 2f, 5.6f, 0.6f, 17.6f, concrete);
+                        b.Box(along * 10.6f, -6f, end + side * 5.4f, 5.8f, deck + 14f, 4f, concrete);
+                        b.Box(along * 10.6f, deck + 8f, end + side * 5.4f, 4.6f, 1.2f, 3f, concrete);
+                        for (int i = 0; i < 3; i++)
+                            b.Box(along * 10.6f, deck - 3f, end + side * 7.42f, 0.5f, 10f, 0.1f, joint, -1, 0f, false);
+                    }
                 }
                 float Hang(float z)
                 {
                     if (z < LOW)
                         return CityMath.Lerp(1f, TOP, (z - 192f) / (LOW - 192f));
                     if (z > HIGH)
-                        return CityMath.Lerp(TOP, 1f, (z - HIGH) / (350f - HIGH));
+                        return CityMath.Lerp(TOP, 1f, (z - HIGH) / (332f - HIGH));
                     float s = (z - LOW) / (HIGH - LOW) * 2f - 1f;
                     return 3f + (TOP - 3f) * s * s;
                 }
                 foreach (float side in new[] { -SIDE, SIDE })
                 {
-                    for (float z = 192f; z < 349f; z += 158f / 46f)
+                    for (float z = 192f; z < 331f; z += 140f / 42f)
                     {
-                        float next = Math.Min(350f, z + 158f / 46f);
+                        float next = Math.Min(332f, z + 140f / 42f);
                         b.Beam(new V3(side, deck + Hang(z), z), new V3(side, deck + Hang(next), next), 0.55f, 0.55f, orange, false);
                         if (Hang(next) > 2f)
                             b.Box(side, deck - 0.5f, next, 0.12f, Hang(next) + 0.5f, 0.12f, orange, -1, 0f, false);
                     }
                 }
+            });
+        }
+
+        /// <summary>
+        /// The tunnel behind the bridge, with a rainbow around it
+        /// </summary>
+        private static void Tunnel(CityBuilder b)
+        {
+            int concrete = b.Concrete(0xC9C0AE), black = b.Paint(0x1C1D20);
+            int[] colors = { b.Paint(0xC9383A), b.Paint(0xE9862E), b.Paint(0xE9C23A), b.Paint(0x4F9A4A), b.Paint(0x3F6FB5) };
+            b.At(GATE_X, b.Height(GATE_X, 358f), 361f, 0f, () =>
+            {
+                b.Box(0f, -2f, 4f, 15.4f, 15f, 7f, black);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    b.Box(side * 13.2f, -2f, 2f, 11f, 18f, 5f, concrete);
+                    b.Beam(new V3(side * 17f, 6f, 0f), new V3(side * 22f, 3f, -15f), 1.4f, 14f, concrete);
+                }
+                b.Box(0f, 9.4f, 2f, 17f, 7.6f, 5f, concrete);
+                for (int i = 0; i < 5; i++)
+                    b.Arch(0f, 2f, -0.6f - i * 0.05f, 11.6f - i * 0.8f, 11.6f - i * 0.8f, 0.8f, 0.5f, colors[i], 0f, 20, false);
+                b.Arch(0f, 1.6f, -0.5f, 6.6f, 7.2f, 1.2f, 0.9f, concrete, 0f, 18, false);
             });
         }
 

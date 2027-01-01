@@ -265,7 +265,7 @@ namespace RavenM.Cities.Layouts
         /// <summary>
         /// A temple with columns all around. The ruined one has lost its roof and some columns.
         /// </summary>
-        private static void Temple(CityBuilder b, float x, float z, float yaw, int wide, int deep, float gap, float height, int marble, int roof, int ruined)
+        internal static void Temple(CityBuilder b, float x, float z, float yaw, int wide, int deep, float gap, float height, int marble, int roof, int ruined)
         {
             float width = (wide - 1) * gap, depth = (deep - 1) * gap, radius = gap * 0.27f, edge = radius * 2.6f;
             bool isRuin = ruined > 0;

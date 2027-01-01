@@ -109,6 +109,7 @@ namespace RavenM.Cities.Layouts
             b.Plaza(MOSQUE_X, MOSQUE_Z + 2f, 38f, 42f, 0f, sandstone, 7.9f, 9f);
             b.RoundPlaza(GATE, AXIS, 26f, paving);
 
+            Way(13f, null, 319f, 70f, 384f, 70f);
             b.Quays(yamuna, HALF, red, 0.2f, 0.8f, 60);
             b.BridgeOver(yamuna, 288f, 70f, HALF, 11f, 2.6f, asphalt, steel);
             b.BoatRamp(yamuna, 288f, 20f, HALF, -1f, red);
