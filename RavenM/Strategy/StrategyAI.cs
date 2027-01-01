@@ -149,6 +149,8 @@ namespace RavenM.Strategy
                 if (GoTo(state, unit, city.Position))
                     return;
             }
+            if (!unit.HoldsFront && state.HoldFront(unit) == null)
+                state.Changed();
         }
 
         /// <summary>

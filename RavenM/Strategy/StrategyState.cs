@@ -82,6 +82,11 @@ namespace RavenM.Strategy
         public int Group = -1;
 
         /// <summary>
+        /// Does it stay on the front, wherever that is? Then it doesn't take land of the enemy.
+        /// </summary>
+        public bool HoldsFront;
+
+        /// <summary>
         /// The own naval division that it wants to board, or -1
         /// </summary>
         public int Boarding = -1;
@@ -477,6 +482,8 @@ namespace RavenM.Strategy
                 case "build": error = Build(team, order["city"].AsInt, DivisionDesign.FromJson(order["design"]), arsenal); break;
                 case "cancel": error = CancelBuild(team, order["city"].AsInt); break;
                 case "move": error = MoveGroup(team, order); break;
+                case "line": error = MoveToLine(team, order); break;
+                case "front": error = ForUnits(team, order, HoldFront); break;
                 case "air": error = ForUnits(team, order, x => SetGrounded(x, !order["value"].AsBool)); break;
                 case "stop": error = ForUnits(team, order, Stop); break;
                 case "repair": error = ForUnits(team, order, StartRepair); break;
@@ -515,10 +522,15 @@ namespace RavenM.Strategy
                     group.Add(unit);
                 return problem;
             });
+            SetGroup(group);
+            return error;
+        }
+
+        private void SetGroup(List<StrategyUnit> group)
+        {
             int id = group.Count > 1 ? Units.Max(x => x.Group) + 1 : -1;
             foreach (var unit in group)
                 unit.Group = id;
-            return error;
         }
 
         private string Pick(int team, int city)
@@ -553,6 +565,7 @@ namespace RavenM.Strategy
                     AddUnit(i, ships, start);
                 AddLog($"{TeamName(i)} starts in {start.Name}");
             }
+            StartLand();
             return null;
         }
 
@@ -665,6 +678,7 @@ namespace RavenM.Strategy
             unit.Goal = null;
             unit.Landing = null;
             unit.Group = -1;
+            unit.HoldsFront = false;
         }
 
         private string Move(StrategyUnit unit, JSONNode order)
@@ -930,12 +944,14 @@ namespace RavenM.Strategy
             }
             foreach (var unit in Units.Where(x => x.IsAboard))
                 unit.Position = GetUnit(unit.Carrier).Position;
+            UpdateLand(time);
 
             if (!isHost)
                 return;
             UpdateTransport();
             UpdatePlanes();
             UpdateTargets(time);
+            UpdateFronts(time);
             UpdateCapture(time);
             if (Winner == -1)
                 FindBattle();

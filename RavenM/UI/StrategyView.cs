@@ -47,7 +47,8 @@ namespace RavenM.UI
         public Action<float> SetSpeed;
         public Action<int, DivisionDesign> Build;
         public Action<List<int>, BoardPoint, int> Move;
-        public Action<List<int>> Stop, Repair;
+        public Action<List<int>, List<BoardPoint>> MoveToLine;
+        public Action<List<int>> Stop, Repair, HoldFront;
         public Action<List<int>, bool> SetAirSupport;
 
         /// <summary>
@@ -102,7 +103,7 @@ namespace RavenM.UI
 
         public readonly DesignerView Designer = new DesignerView();
         private readonly UnitSymbols symbols = new UnitSymbols();
-        private EarthMap earth;
+        private ControlMap earth;
         private BoardShade shade;
 
         private readonly HashSet<int> selected = new HashSet<int>();
@@ -123,6 +124,10 @@ namespace RavenM.UI
         private Vector2 heldCenter;
         private bool isDragging;
 
+        // The line along which the selected divisions are going to spread out, while it is drawn.
+        private bool isDrawingLine;
+        private readonly List<BoardPoint> line = new List<BoardPoint>();
+
         private static Color TeamColor(int team) => team == 0 ? MenuGui.BLUE : team == 1 ? MenuGui.RED : MenuGui.DIM;
 
         public void Reset()
@@ -131,6 +136,8 @@ namespace RavenM.UI
             selectedCity = -1;
             confirmLeave = confirmSurrender = false;
             heldButton = -1;
+            isDrawingLine = false;
+            line.Clear();
             Designer.Close();
         }
 
@@ -255,7 +262,9 @@ namespace RavenM.UI
                         DrawStack(model, stack);
                     if (state.Battle != null)
                         DrawBattlePlace(state.Battle);
-                    if (isDragging && heldButton == 0)
+                    if (line.Count > 0)
+                        DrawLine(model);
+                    else if (isDragging && heldButton == 0)
                         Outline(DragArea(), 2f, Color.white);
                     DrawHint(model, stacks);
                 }
@@ -269,12 +278,12 @@ namespace RavenM.UI
                 HandleMouse(model, stacks);
         }
 
-        private static readonly StrategyCity[] NO_CITIES = new StrategyCity[0];
-
         private void DrawEarth(StrategyModel model)
         {
             var state = model.State;
-            var texture = (earth ??= new EarthMap()).GetTexture(state?.Cities ?? (IList<StrategyCity>)NO_CITIES, x => x.Id, x => x.Owner);
+            // It also knows what this side can see.
+            var shadow = state != null && state.IsStarted ? (shade ??= new BoardShade()).GetTexture(state, model.FogTeam) : null;
+            var texture = (earth ??= new ControlMap()).GetTexture(state, model.FogTeam, x => shade.IsSeen(x));
             float left = Mathf.Max(0f, ToBoardX(map.x)), right = Mathf.Min(EarthBoard.WIDTH, ToBoardX(map.xMax));
             float top = Mathf.Max(0f, ToBoardY(map.y)), bottom = Mathf.Min(1f, ToBoardY(map.yMax));
             var area = Rect.MinMaxRect(map.center.x + (left - center.x) * scale, map.center.y + (top - center.y) * scale,
@@ -282,8 +291,8 @@ namespace RavenM.UI
             // Textures start at the bottom.
             var part = new Rect(left / EarthBoard.WIDTH, 1f - bottom, (right - left) / EarthBoard.WIDTH, bottom - top);
             GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), texture, part);
-            if (state != null && state.IsStarted)
-                GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), (shade ??= new BoardShade()).GetTexture(state, model.FogTeam), part);
+            if (shadow != null)
+                GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), shadow, part);
         }
 
         private float ToBoardX(float x) => (x - map.center.x) / scale + center.x;
@@ -340,6 +349,33 @@ namespace RavenM.UI
                     Outline(new Rect(end.x - 6f, end.y - 6f, 12f, 12f), 2f, color);
                 }
             }
+        }
+
+        private void DrawLine(StrategyModel model)
+        {
+            for (int i = 1; i < line.Count; i++)
+                Dots(line[i - 1], line[i], 4f, MenuGui.YELLOW);
+            int count = selected.Count(x => !model.State.DesignOf(model.State.GetUnit(x)).IsAir);
+            foreach (var place in StrategyState.SpreadOut(line, count).Select(ToScreen))
+                Outline(new Rect(place.x - 9f, place.y - 9f, 18f, 18f), 3f, Color.white);
+        }
+
+        /// <summary>
+        /// The mouse has moved on. Curves don't need more points than this.
+        /// </summary>
+        private void ExtendLine(Vector2 mouse)
+        {
+            mouse = new Vector2(Mathf.Clamp(mouse.x, map.x, map.xMax), Mathf.Clamp(mouse.y, map.y, map.yMax));
+            var point = ToBoard(mouse);
+            point = new BoardPoint(Mathf.Clamp(point.X, 0f, EarthBoard.WIDTH - 0.001f), Mathf.Clamp(point.Y, 0f, 0.999f));
+            if (line.Count > 0 && Vector2.Distance(ToScreen(line[line.Count - 1]), mouse) < 12f)
+                return;
+            line.Add(point);
+            if (line.Count <= StrategyState.MAX_LINE_POINTS)
+                return;
+            // Leave out every other one, but keep both ends.
+            for (int i = line.Count - 2; i > 0; i -= 2)
+                line.RemoveAt(i);
         }
 
         private void Dots(BoardPoint from, BoardPoint to, float size, Color color)
@@ -495,8 +531,10 @@ namespace RavenM.UI
             {
                 heldButton = -1;
                 isDragging = false;
+                line.Clear();
                 return;
             }
+            isDrawingLine &= model.CanCommand && selected.Count > 0;
 
             if (model.CanUseKeys && current.type == EventType.KeyDown && current.keyCode == KeyCode.Space && model.CanCommand)
             {
@@ -510,6 +548,9 @@ namespace RavenM.UI
                 heldFrom = mouse;
                 heldCenter = center;
                 isDragging = false;
+                line.Clear();
+                if (isDrawingLine && heldButton == 0)
+                    ExtendLine(mouse);
                 current.Use();
                 return;
             }
@@ -519,7 +560,9 @@ namespace RavenM.UI
             if (current.type == EventType.MouseDrag)
             {
                 isDragging |= Vector2.Distance(mouse, heldFrom) > DRAG_DISTANCE;
-                // The left button draws a frame, and the others move the map.
+                if (line.Count > 0)
+                    ExtendLine(mouse);
+                // The left button draws a frame or a line, and the others move the map.
                 if (isDragging && heldButton != 0)
                     center = heldCenter - (mouse - heldFrom) / scale;
                 current.Use();
@@ -533,7 +576,18 @@ namespace RavenM.UI
             heldButton = -1;
             isDragging = false;
             current.Use();
-            if (button == 0 && wasDragging)
+            if (line.Count > 0)
+            {
+                if (wasDragging)
+                {
+                    model.MoveToLine(selected.ToList(), line.ToList());
+                    isDrawingLine = false;
+                }
+                line.Clear();
+            }
+            else if (isDrawingLine && button == 1 && !wasDragging)
+                isDrawingLine = false;
+            else if (button == 0 && wasDragging)
                 SelectArea(model, stacks);
             else if (button == 0)
                 SelectAt(model, stacks, mouse);
@@ -759,7 +813,7 @@ namespace RavenM.UI
             string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
                 : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
                 + (model.FogTeam != -1 ? "You only see enemies close to your cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
-                + "Hold a city for a few seconds to take it. To cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
+                + "Divisions take the land that they move through. Cities give you money. Hold one for a few seconds to take it.\n\nTo cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);
             var log = model.State.Log;
             // As many of the latest events as there is space for.
@@ -789,7 +843,22 @@ namespace RavenM.UI
             if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), price > 0 ? $"REPAIR (${price})" : "REPAIR", 20,
                 model.CanCommand && units.Any(u => state.CheckRepair(u) == null), START_BUTTON))
                 model.Repair(units.Select(u => u.Id).ToList());
-            y += 56f;
+            y += 52f;
+            if (units.Any(u => !state.DesignOf(u).IsAir))
+            {
+                if (MenuGui.Button(new Rect(x, y, half, 46f), isDrawingLine ? "CANCEL THE LINE" : "DRAW A LINE", 18, model.CanCommand,
+                    isDrawingLine ? new Color(0.2f, 0.45f, 1f, 0.6f) : (Color?)null))
+                    isDrawingLine = !isDrawingLine;
+                if (MenuGui.Button(new Rect(x + half + 6f, y, half, 46f), "HOLD THE FRONT", 18, model.CanCommand && units.Any(u => state.IsLand(u) && !u.HoldsFront)))
+                {
+                    isDrawingLine = false;
+                    model.HoldFront(units.Where(u => state.IsLand(u)).Select(u => u.Id).ToList());
+                }
+                y += 52f;
+            }
+            y += 4f;
+            if (isDrawingLine)
+                Text(x, ref y, width, "Hold the left button and draw a line on the map. The divisions spread out along it.", 17, MenuGui.YELLOW);
             if (price > 0 && units.All(u => u.Repair <= 0f) && units.All(u => state.CheckRepair(u) != null))
                 Text(x, ref y, width, state.CheckRepair(units.First(u => state.GetRepairPrice(u) > 0)), 17, MenuGui.DIM);
 
@@ -830,6 +899,7 @@ namespace RavenM.UI
                 : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
                 : unit.Boarding != -1 ? "Going on board"
                 : unit.Target != -1 ? state.IsInGroup(unit) ? "Attacking in a group" : "Attacking"
+                : unit.HoldsFront ? unit.IsMoving ? "Moving to its place on the front" : "Holding the front"
                 : unit.IsMoving ? state.IsInGroup(unit) ? "Moving in a group" : "Moving" : "Waiting") + carries;
         }
 
