@@ -106,6 +106,8 @@ namespace RavenM.UI
             model.Build = (city, design) => Send(StrategyGame.Build(city, design));
             model.CancelBuild = city => Send(StrategyGame.CancelBuild(city));
             model.Move = (units, point, target) => Send(StrategyGame.Move(units, point, target));
+            model.MoveToLine = (units, line) => Send(StrategyGame.MoveToLine(units, line));
+            model.HoldFront = units => Send(StrategyGame.HoldFront(units));
             model.Stop = units => Send(StrategyGame.Stop(units));
             model.Repair = units => Send(StrategyGame.Repair(units));
             model.SetAirSupport = (units, isAllowed) => Send(StrategyGame.SetAirSupport(units, isAllowed));

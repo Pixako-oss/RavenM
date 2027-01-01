@@ -128,7 +128,9 @@ namespace RavenM.Strategy
 
         #region Cells
 
-        private int CellAt(BoardPoint point)
+        public int Count => cells.Length;
+
+        public int CellAt(BoardPoint point)
         {
             point = point.Wrapped();
             int column = Math.Min(Columns - 1, (int)(point.X / EarthBoard.WIDTH * Columns));
@@ -136,9 +138,35 @@ namespace RavenM.Strategy
             return row * Columns + column;
         }
 
-        private BoardPoint CenterOf(int cell)
+        public BoardPoint CenterOf(int cell)
         {
             return new BoardPoint((cell % Columns + 0.5f) / Columns * EarthBoard.WIDTH, (cell / Columns + 0.5f) / Rows);
+        }
+
+        /// <summary>
+        /// Which land a cell belongs to, or 0 if it is only sea.
+        /// </summary>
+        public int LandPartOf(int cell) => landParts[cell];
+
+        /// <returns>-1 if this is off the map</returns>
+        public int Step(int cell, int x, int y)
+        {
+            int row = cell / Columns + y;
+            return row < 0 || row >= Rows ? -1 : row * Columns + (cell % Columns + x + Columns) % Columns;
+        }
+
+        public IEnumerable<int> LandWithin(BoardPoint point, float distance)
+        {
+            int middle = CellAt(point), reach = (int)Math.Ceiling(distance * Rows);
+            for (int y = -reach; y <= reach; y++)
+            {
+                for (int x = -reach; x <= reach; x++)
+                {
+                    int cell = Step(middle, x, y);
+                    if (cell != -1 && landParts[cell] != 0 && point.DistanceTo(CenterOf(cell)) <= distance)
+                        yield return cell;
+                }
+            }
         }
 
         private bool IsOpen(int cell, bool isNaval) => (cells[cell] & (isNaval ? SEA : LAND)) != 0;

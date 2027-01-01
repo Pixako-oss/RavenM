@@ -13,7 +13,7 @@ namespace RavenM.UI
     public class EarthMap
     {
         private const int TINT = 165; // of 256
-        private static readonly Color32[] TEAMS = { new Color32(42, 88, 200, 255), new Color32(196, 48, 40, 255) };
+        public static readonly Color32[] TEAMS = { new Color32(42, 88, 200, 255), new Color32(196, 48, 40, 255) };
 
         /// <summary>
         /// One row of pixels that belong to the same city.
@@ -49,7 +49,7 @@ namespace RavenM.UI
             Upload();
         }
 
-        private static byte[] ReadResource(string name)
+        public static byte[] ReadResource(string name)
         {
             using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("RavenM.assets." + name);
             using var memory = new MemoryStream();
@@ -61,9 +61,16 @@ namespace RavenM.UI
         {
             for (int i = 0; i < lands.Length; i++)
                 lands[i] = new List<Run>();
+            if (original.Length != EarthBoard.COLUMNS * EarthBoard.ROWS)
+                throw new InvalidDataException("The files of the Earth map don't fit together.");
+            ReadRegions(data, (city, start, length) => lands[city].Add(new Run { Start = start, Length = length }));
+        }
 
+        /// <param name="add">Gets the city, the first pixel, and the number of pixels for each piece of a row</param>
+        public static void ReadRegions(byte[] data, Action<int, int, int> add)
+        {
             int columns = data[0] | data[1] << 8, rows = data[2] | data[3] << 8;
-            if (columns != EarthBoard.COLUMNS || rows != EarthBoard.ROWS || original.Length != columns * rows)
+            if (columns != EarthBoard.COLUMNS || rows != EarthBoard.ROWS)
                 throw new InvalidDataException("The files of the Earth map don't fit together.");
 
             int index = 4, position = 0;
@@ -87,7 +94,7 @@ namespace RavenM.UI
                     int count = Math.Min(columns - column, end - position);
                     // Unity starts at the bottom.
                     if (city != ConquestLandscape.SEA)
-                        lands[city].Add(new Run { Start = (rows - 1 - row) * columns + column, Length = count });
+                        add(city, (rows - 1 - row) * columns + column, count);
                     position += count;
                 }
             }
@@ -144,7 +151,7 @@ namespace RavenM.UI
             }
         }
 
-        private static byte Mix(int from, int to)
+        public static byte Mix(int from, int to)
         {
             return (byte)Math.Min(255, (from * (256 - TINT) + to * TINT) >> 8);
         }

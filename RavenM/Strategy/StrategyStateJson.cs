@@ -63,6 +63,8 @@ namespace RavenM.Strategy
             json["log"] = ToJson(Log);
             json["workshop"] = UseWorkshopMaps;
             json["fog"] = HasFog;
+            if (IsStarted)
+                json["land"] = LandToText();
             json["recent"] = ToJson(RecentMaps);
             json["nextUnit"] = nextUnit;
             json["nextDesign"] = nextDesign;
@@ -113,6 +115,8 @@ namespace RavenM.Strategy
                     item["carrier"] = unit.Carrier;
                 if (unit.Group != -1)
                     item["group"] = unit.Group;
+                if (unit.HoldsFront)
+                    item["front"] = true;
                 if (unit.Boarding != -1)
                     item["boarding"] = unit.Boarding;
                 if (unit.Goal != null)
@@ -206,6 +210,7 @@ namespace RavenM.Strategy
                     Target = Id("target"),
                     Carrier = Id("carrier"),
                     Group = Id("group"),
+                    HoldsFront = item["front"].AsBool,
                     Boarding = Id("boarding"),
                     Goal = Point("goal"),
                     Landing = Point("landing"),
@@ -242,6 +247,10 @@ namespace RavenM.Strategy
                 && (state.Battle == null || state.Battle.Units.All(x => x.Count > 0 && x.All(id => state.GetUnit(id) != null)));
             if (!isValid)
                 throw new FormatException("This strategy board is damaged.");
+            if (json.HasKey("land"))
+                state.LandFromText(json["land"].Value);
+            else if (state.IsStarted)
+                state.StartLand();
             return state;
         }
     }

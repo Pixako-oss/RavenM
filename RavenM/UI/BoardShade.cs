@@ -88,6 +88,16 @@ namespace RavenM.UI
             return texture;
         }
 
+        /// <summary>
+        /// Did the team see this cell of the grid when the shade was made?
+        /// </summary>
+        public bool IsSeen(int cell)
+        {
+            var grid = EarthGrid.Instance;
+            int x = cell % grid.Columns * COLUMNS / grid.Columns, y = (grid.Rows - 1 - cell / grid.Columns) * ROWS / grid.Rows;
+            return sight[y * COLUMNS + x] > 0.5f;
+        }
+
         private void Reveal(BoardPoint point, float radius)
         {
             float reach = radius + EDGE;

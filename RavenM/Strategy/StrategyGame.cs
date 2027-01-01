@@ -186,6 +186,23 @@ namespace RavenM.Strategy
             return order;
         }
 
+        /// <summary>
+        /// Spread the units out along a line.
+        /// </summary>
+        public static JSONNode MoveToLine(IEnumerable<int> units, IEnumerable<BoardPoint> line)
+        {
+            var order = Order("line", units);
+            var places = new JSONArray();
+            foreach (var point in line)
+            {
+                places.Add(StrategyState.ToFixed(point.X));
+                places.Add(StrategyState.ToFixed(point.Y));
+            }
+            order["line"] = places;
+            return order;
+        }
+
+        public static JSONNode HoldFront(IEnumerable<int> units) => Order("front", units);
         public static JSONNode Stop(IEnumerable<int> units) => Order("stop", units);
         public static JSONNode Repair(IEnumerable<int> units) => Order("repair", units);
         /// <param name="isAllowed">May these planes join battles on their own?</param>
