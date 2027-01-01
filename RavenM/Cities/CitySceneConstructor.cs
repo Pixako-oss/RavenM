@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using HarmonyLib;
 using MapEditor;
@@ -24,7 +25,8 @@ namespace RavenM.Cities
 
         private readonly Func<CityMap> build;
         private CityMap map;
-        private List<byte[]> pictures;
+        private byte[][] pictures;
+        private CitySceneRooms.Prepared[] meshes;
 
         private MapEditorGameAssistant assistant;
         private Transform root;
@@ -86,33 +88,84 @@ namespace RavenM.Cities
 
         public IEnumerable<SceneConstructionProgress> ConstructSceneAsync()
         {
-            var work = Task.Run(() =>
+            using var steps = ConstructSteps().GetEnumerator();
+            while (true)
             {
-                map = build();
-                pictures = map.Materials.Select(x => CityTextures.Draw(map, x)).ToList();
+                try
+                {
+                    if (!steps.MoveNext())
+                        yield break;
+                }
+                catch (Exception exception)
+                {
+                    Plugin.logger.LogError($"Could not build the map: {exception}");
+                    UI.MapLoadingScreen.Fail();
+                    break;
+                }
+                yield return steps.Current;
+            }
+            // The rest of the game can't do anything with half a map. The loading screen has a way back to the menu.
+            while (true)
+                yield return new SceneConstructionProgress("The map could not be built", 0f);
+        }
+
+        // Done by several threads, so these only count up.
+        private int drawn, prepared;
+
+        private void Build()
+        {
+            map = build();
+
+            pictures = new byte[map.Materials.Count][];
+            Parallel.For(0, pictures.Length, i =>
+            {
+                pictures[i] = CityTextures.Draw(map, map.Materials[i]);
+                Interlocked.Increment(ref drawn);
             });
+
+            meshes = new CitySceneRooms.Prepared[map.Meshes.Count];
+            Parallel.For(0, meshes.Length, i =>
+            {
+                meshes[i] = CitySceneRooms.Prepare(map.Meshes[i]);
+                // The map stays for the rooms, but this part of it doesn't have to.
+                map.Meshes[i].Clear();
+                Interlocked.Increment(ref prepared);
+            });
+        }
+
+        private IEnumerable<SceneConstructionProgress> ConstructSteps()
+        {
+            var work = Task.Run((Action)Build);
+            float start = Time.realtimeSinceStartup;
             while (!work.IsCompleted)
-                yield return new SceneConstructionProgress("Building the city", 0f);
+            {
+                if (meshes != null)
+                    yield return new SceneConstructionProgress("Preparing the buildings", 0.15f + 0.05f * prepared / meshes.Length);
+                else if (pictures != null)
+                    yield return new SceneConstructionProgress("Drawing the surfaces", 0.1f + 0.05f * drawn / pictures.Length);
+                else // Nobody knows how far this is.
+                    yield return new SceneConstructionProgress("Planning the map", 0.1f * (1f - Mathf.Exp((start - Time.realtimeSinceStartup) / 3f)));
+            }
             if (work.IsFaulted)
                 throw work.Exception;
             // Has to be the same for everyone in the lobby.
             Plugin.logger.LogInfo($"Built {map.Name}: {map.Meshes.Count} meshes, {map.Boxes.Count} boxes, checksum {map.Checksum():X8}");
 
             foreach (string status in Steps(Ground(), "Leveling the ground"))
-                yield return new SceneConstructionProgress(status, 0.1f);
-            foreach (string status in Steps(Houses(), "Raising the houses"))
                 yield return new SceneConstructionProgress(status, 0.2f);
+            foreach (string status in Steps(Houses(), "Raising the buildings"))
+                yield return new SceneConstructionProgress(status, 0.2f + 0.17f * built);
 
-            yield return new SceneConstructionProgress("Placing flags", 0.35f);
+            yield return new SceneConstructionProgress("Placing flags", 0.38f);
             Points();
             Spawners();
             Cameras();
 
-            yield return new SceneConstructionProgress("Finding paths", 0.4f);
+            yield return new SceneConstructionProgress("Finding paths for bots", 0.4f);
             PathfindingBoxes();
             Physics.SyncTransforms();
             foreach (var progress in PathfindingManager.instance.FindAndScanAsync())
-                yield return new SceneConstructionProgress("Finding paths", 0.4f + 0.55f * progress.progress);
+                yield return new SceneConstructionProgress("Finding paths for bots", 0.4f + 0.55f * progress.progress);
             yield return new SceneConstructionProgress("Done", 1f);
         }
 
@@ -224,9 +277,6 @@ namespace RavenM.Cities
             bool isPalette = map.Materials[material].Texture == CityTexture.Palette;
             int size = CityTextures.SizeOf(map.Materials[material]);
             var bytes = pictures[material];
-            var pixels = new Color32[size * size];
-            for (int i = 0; i < pixels.Length; i++)
-                pixels[i] = new Color32(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
             // Smaller versions of the palette would mix its colors.
             texture = new Texture2D(size, size, TextureFormat.RGBA32, !isPalette)
             {
@@ -235,7 +285,7 @@ namespace RavenM.Cities
                 filterMode = isPalette ? FilterMode.Point : FilterMode.Trilinear,
                 anisoLevel = isPalette ? 0 : 4,
             };
-            texture.SetPixels32(pixels);
+            texture.SetPixelData(bytes, 0);
             texture.Apply(!isPalette, true);
             textures[material] = texture;
             return texture;
@@ -273,8 +323,22 @@ namespace RavenM.Cities
             return material;
         }
 
+        /// <summary>How much of `Houses` is done</summary>
+        private float built;
+
         private IEnumerator Houses()
         {
+            // Long enough to get a lot done, and short enough to keep the loading screen moving.
+            const float TURN = 0.04f;
+            float turnStart = Time.realtimeSinceStartup;
+            bool IsTurnOver()
+            {
+                if (Time.realtimeSinceStartup - turnStart < TURN)
+                    return false;
+                turnStart = Time.realtimeSinceStartup;
+                return true;
+            }
+
             var materials = new Material[map.Materials.Count];
             Material MaterialOf(int index) => materials[index] != null ? materials[index] : materials[index] = CreateMaterial(index);
             var rooms = look.gameObject.AddComponent<CitySceneRooms>();
@@ -283,12 +347,8 @@ namespace RavenM.Cities
             for (int i = 0; i < map.Meshes.Count; i++)
             {
                 var source = map.Meshes[i];
-                var uv = new List<Vector2>(source.Vertices.Count);
-                for (int j = 0; j < source.UV.Count; j += 2)
-                    uv.Add(new Vector2(source.UV[j], source.UV[j + 1]));
-                var mesh = CreateMesh(source);
-                mesh.SetNormals(source.Normals.Select(ToVector).ToList());
-                mesh.SetUVs(0, uv);
+                var mesh = meshes[i].Create();
+                meshes[i] = null;
 
                 var part = Create("Houses", look);
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -307,8 +367,11 @@ namespace RavenM.Cities
                     if (source.Detail == CityDetail.Close || source.Detail == CityDetail.Hollow)
                         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
-                if (i % 24 == 23)
+                if (IsTurnOver())
+                {
+                    built = 0.6f * i / map.Meshes.Count;
                     yield return null;
+                }
             }
 
             if (map.Panes.Count > 0)
@@ -327,10 +390,8 @@ namespace RavenM.Cities
             // The rooms need some that nothing else has, and the pictures aren't kept.
             for (int i = 0; i < map.Materials.Count; i++)
                 MaterialOf(i);
-
-            // The map stays for the rooms, but most of it doesn't have to.
-            foreach (var source in map.Meshes)
-                source.Clear();
+            built = 0.6f;
+            yield return null;
 
             foreach (var solid in map.Solids)
                 Create("Solid", root).AddComponent<MeshCollider>().sharedMesh = CreateMesh(solid);
@@ -351,8 +412,11 @@ namespace RavenM.Cities
                 var collider = holder.AddComponent<BoxCollider>();
                 collider.center = Quaternion.Inverse(holder.transform.localRotation) * ToVector(box.Center);
                 collider.size = ToVector(box.Size);
-                if (i % 500 == 499)
+                if (IsTurnOver())
+                {
+                    built = 0.6f + 0.4f * i / map.Boxes.Count;
                     yield return null;
+                }
             }
         }
 

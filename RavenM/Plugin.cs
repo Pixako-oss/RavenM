@@ -268,6 +268,7 @@ namespace RavenM
                 lobbyObject.AddComponent<UI.StrategyScreen>();
                 lobbyObject.AddComponent<Voice.VoiceChat>();
                 lobbyObject.AddComponent<UI.MultiplayerScreen>();
+                lobbyObject.AddComponent<UI.MapLoadingScreen>();
                 DontDestroyOnLoad(lobbyObject);
 
                 var chatObject = new GameObject();

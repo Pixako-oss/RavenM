@@ -31,12 +31,24 @@ namespace RavenM.Cities
         /// <summary>
         /// A mesh that only has to be handed over, as that can't be done on another thread.
         /// </summary>
-        private class Prepared
+        internal class Prepared
         {
             public int Material;
             public Vector3[] Vertices, Normals;
             public Vector2[] UV;
             public int[] Triangles;
+
+            public Mesh Create()
+            {
+                var mesh = new Mesh();
+                if (Vertices.Length > 65000)
+                    mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.vertices = Vertices;
+                mesh.normals = Normals;
+                mesh.uv = UV;
+                mesh.triangles = Triangles;
+                return mesh;
+            }
         }
 
         private readonly List<Part> parts = new List<Part>();
@@ -96,13 +108,7 @@ namespace RavenM.Cities
             var renderers = new List<Renderer>();
             foreach (var source in work.Result)
             {
-                var mesh = new Mesh();
-                if (source.Vertices.Length > 65000)
-                    mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                mesh.vertices = source.Vertices;
-                mesh.normals = source.Normals;
-                mesh.uv = source.UV;
-                mesh.triangles = source.Triangles;
+                var mesh = source.Create();
                 mesh.UploadMeshData(true);
 
                 var room = new GameObject("Rooms");
@@ -125,7 +131,7 @@ namespace RavenM.Cities
             isWorking = false;
         }
 
-        private static Prepared Prepare(CityMesh source)
+        internal static Prepared Prepare(CityMesh source)
         {
             var uv = new Vector2[source.Vertices.Count];
             for (int i = 0; i < uv.Length; i++)
