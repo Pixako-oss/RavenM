@@ -411,6 +411,8 @@ namespace RavenM.UI
             }
         }
 
+        private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+
         private static string Describe(StrategyState state, StrategyUnit unit)
         {
             var design = state.DesignOf(unit);
@@ -629,7 +631,7 @@ namespace RavenM.UI
                 MenuGui.Fill(new Rect(x, y, width, 54f), new Color(1f, 1f, 1f, team == model.Team ? 0.12f : 0.05f));
                 MenuGui.Fill(new Rect(x, y, 6f, 54f), TeamColor(team));
                 MenuGui.Label(new Rect(x + 18f, y + 3f, width - 24f, 26f), model.Players[team] + (team == model.Team ? " (you)" : ""), 20, MenuGui.TEXT);
-                string info = state.IsStarted ? $"{state.Cities.Count(c => c.Owner == team)} cities, {state.Units.Count(u => u.Team == team)} divisions"
+                string info = state.IsStarted ? $"{Count(state.Cities.Count(c => c.Owner == team), "city", "cities")}, {Count(state.Units.Count(u => u.Team == team), "division", "divisions")}"
                     : state.HasPicked[team] ? "has chosen a city" : "is choosing a city";
                 MenuGui.Label(new Rect(x + 18f, y + 28f, width - 24f, 24f), info, 17, MenuGui.DIM);
                 y += 60f;
@@ -767,7 +769,7 @@ namespace RavenM.UI
         private static string GetStatus(StrategyState state, StrategyUnit unit)
         {
             int cargo = state.CargoOf(unit).Count();
-            string carries = cargo > 0 ? $", carries {cargo} {(cargo == 1 ? "division" : "divisions")}" : string.Empty;
+            string carries = cargo > 0 ? $", carries {Count(cargo, "division", "divisions")}" : string.Empty;
             return (unit.Retreat > 0f ? $"Retreating, {Mathf.CeilToInt(unit.Retreat)} s"
                 : unit.Repair > 0f ? $"In repair, {Mathf.CeilToInt(unit.Repair)} s"
                 : unit.Boarding != -1 ? "Going on board"

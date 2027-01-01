@@ -207,8 +207,11 @@ namespace RavenM.UI
             }
             if (design.Soldiers.Count < DivisionDesign.MAX_GROUPS)
             {
-                if (MenuGui.Button(new Rect(x, y, 300f, 44f), "ADD OTHER SOLDIERS", 18, soldiers < DivisionDesign.MAX_SOLDIERS))
+                if (MenuGui.Button(new Rect(x, y, 300f, 44f), "ADD OTHER SOLDIERS", 18))
                 {
+                    // One of the others takes the new weapons if there is no space.
+                    if (soldiers >= DivisionDesign.MAX_SOLDIERS)
+                        design.Soldiers.OrderByDescending(s => s.Count).First().Count--;
                     design.Soldiers.Add(new SoldierGroup { Count = 1, Weapons = new[] { "@ASSAULT", "@HANDGUNS", "@GRENADES", string.Empty } });
                     group = design.Soldiers.Count - 1;
                     slot = 0;
