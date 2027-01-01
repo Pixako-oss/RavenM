@@ -43,7 +43,7 @@ namespace RavenM.UI
                     || GameManager.instance == null || !GameManager.IsInMainMenu() || GameManager.IsInLoadingScreen())
                     return false;
                 if (lobby.IsLobbyOwner)
-                    return ConquestGame.IsOnBoard;
+                    return ConquestGame.Current != null && ConquestGame.IsOnBoard;
                 return CampaignBoardSync.Received != null && ConquestState.IsConquest(CampaignBoardSync.Received.Board)
                     && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
             }

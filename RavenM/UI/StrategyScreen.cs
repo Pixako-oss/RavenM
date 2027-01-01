@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using RavenM.Conquest;
+using RavenM.Strategy;
+using SimpleJSON;
+using Steamworks;
+using UnityEngine;
+
+namespace RavenM.UI
+{
+    /// <summary>
+    /// Shows the real-time strategy mode in the main menu, for the host and for everyone else in the lobby, and keeps it running
+    /// on the host.
+    /// </summary>
+    public class StrategyScreen : MonoBehaviour
+    {
+        private const int MAX_WAITING_MOVES = 12;
+
+        public static StrategyScreen instance;
+
+        /// <summary>
+        /// Can be toggled in the lobby.
+        /// </summary>
+        public static bool isVisible = true;
+
+        private readonly StrategyModel model = new StrategyModel();
+        private readonly StrategyView view = new StrategyView();
+
+        // Host only, while a new game is being set up.
+        private bool isSetup;
+
+        private CampaignBoardSnapshot shownSnapshot;
+        private StrategyState receivedState;
+
+        // The host answers one order at a time.
+        private readonly Queue<JSONNode> waitingMoves = new Queue<JSONNode>();
+
+        private string error = string.Empty;
+        private float errorTime;
+        private string lastMoveError = string.Empty;
+        private bool wasStarted;
+        private bool hadBattle;
+        private bool confirmRetreat;
+
+        private static bool IsHost => LobbySystem.instance.IsLobbyOwner;
+
+        /// <summary>
+        /// Is a game running that this player can look at?
+        /// </summary>
+        public static bool IsAvailable
+        {
+            get
+            {
+                var lobby = LobbySystem.instance;
+                if (lobby == null || !lobby.InLobby || !lobby.LobbyDataReady
+                    || GameManager.instance == null || !GameManager.IsInMainMenu() || GameManager.IsInLoadingScreen())
+                    return false;
+                if (lobby.IsLobbyOwner)
+                    return StrategyGame.Current != null && BoardGame.IsOnBoard;
+                return CampaignBoardSync.Received != null && StrategyState.IsStrategy(CampaignBoardSync.Received.Board)
+                    && lobby.GetLobbyData(CampaignBattle.LOBBYDATA_STATE) == CampaignBattle.LOBBYDATA_STATE_BOARD;
+            }
+        }
+
+        public static bool IsShown => instance != null && isVisible && (instance.isSetup || IsAvailable && instance.GetState() != null);
+
+        private StrategyState GetState() => IsHost ? StrategyGame.Current?.State : receivedState;
+
+        private void Awake()
+        {
+            instance = this;
+
+            model.Hide = GoBack;
+            model.Leave = () =>
+            {
+                BoardGame.Leave();
+                view.Reset();
+            };
+            model.OpenSetup = () =>
+            {
+                BoardGame.Leave();
+                OpenSetup();
+            };
+            model.StartGame = () =>
+            {
+                StrategyGame.StartNew();
+                StrategyGame.Current.State.UseWorkshopMaps = model.UseWorkshopMaps;
+                CloseSetup();
+            };
+            model.ContinueGame = () =>
+            {
+                if (StrategyGame.Continue())
+                    CloseSetup();
+                else
+                    LobbySystem.instance.NotificationText = "The saved strategy game can't be loaded.";
+            };
+            model.Pick = city =>
+            {
+                model.OwnPick = city;
+                Send(StrategyGame.Pick(city));
+            };
+            model.SetSpeed = speed => Send(StrategyGame.SetSpeed(speed));
+            model.Build = (city, design) => Send(StrategyGame.Build(city, design));
+            model.CancelBuild = city => Send(StrategyGame.CancelBuild(city));
+            model.Move = (units, point, target) => Send(StrategyGame.Move(units, point, target));
+            model.Stop = units => Send(StrategyGame.Stop(units));
+            model.Repair = units => Send(StrategyGame.Repair(units));
+            model.Surrender = () => Send(StrategyGame.Surrender());
+            model.ChangeMap = () => StrategyGame.Current.ChooseMap();
+            model.AutoResolve = () => StrategyGame.Current.AutoResolve();
+            model.Fight = () => StrategyGame.Current.StartBattle();
+            model.SaveDesign = DesignStore.Save;
+            model.DeleteDesign = DesignStore.Delete;
+        }
+
+        /// <summary>
+        /// Offer a new game to the host.
+        /// </summary>
+        public void OpenSetup()
+        {
+            var lobby = LobbySystem.instance;
+            if (!lobby.InLobby || !lobby.LobbyDataReady || !lobby.IsLobbyOwner)
+                return;
+
+            isVisible = true;
+            error = string.Empty;
+            view.Reset();
+            UpdateArsenal();
+            model.HasSave = StrategyGame.HasSave;
+            isSetup = true;
+        }
+
+        private void CloseSetup()
+        {
+            isSetup = false;
+            error = string.Empty;
+            view.Reset();
+        }
+
+        /// <summary>
+        /// Back to the lobby, or from the designer to the map. A running game goes on.
+        /// </summary>
+        public void GoBack()
+        {
+            if (view.Designer.IsOpen)
+            {
+                view.Designer.Close();
+                return;
+            }
+            if (isSetup)
+                CloseSetup();
+            else
+                isVisible = false;
+            view.Reset();
+        }
+
+        private void ShowError(string text)
+        {
+            error = text ?? string.Empty;
+            errorTime = Time.unscaledTime;
+        }
+
+        private void Send(JSONNode move)
+        {
+            if (IsHost)
+                ShowError(StrategyGame.Current.TryMove(StrategyGame.Current.HostTeam, move));
+            else if (waitingMoves.Count < MAX_WAITING_MOVES)
+                waitingMoves.Enqueue(move);
+        }
+
+        private void UpdateArsenal()
+        {
+            var arsenal = GameArsenal.Get();
+            if (model.Arsenal == arsenal && model.Designs.Count > 0)
+                return;
+            model.Arsenal = arsenal;
+            model.Designs = DivisionDesign.CreateDefaults(arsenal);
+        }
+
+        private void Update()
+        {
+            try
+            {
+                UpdateBoard();
+            }
+            catch (Exception e)
+            {
+                // Once in each frame would fill the log.
+                Plugin.logger.LogError($"The strategy game failed: {e}");
+                if (IsHost && StrategyGame.Current != null)
+                {
+                    BoardGame.Leave();
+                    LobbySystem.instance.NotificationText = "The strategy game had to stop because of an error. You can continue it from the last save.";
+                }
+            }
+        }
+
+        private void UpdateBoard()
+        {
+            var lobby = LobbySystem.instance;
+            if (isSetup && (!lobby.InLobby || !lobby.IsLobbyOwner || !GameManager.IsInMainMenu()))
+                CloseSetup();
+
+            if (!IsAvailable)
+            {
+                // The next battle or game starts with the map.
+                isVisible = true;
+                waitingMoves.Clear();
+                if (!lobby.InLobby)
+                {
+                    receivedState = null;
+                    shownSnapshot = null;
+                    wasStarted = false;
+                    model.OwnPick = -1;
+                }
+                return;
+            }
+
+            if (IsHost)
+            {
+                // Everyone may be waiting for the last one to load.
+                if (!CampaignBattle.HasPendingStart)
+                    StrategyGame.Current.Tick();
+            }
+            else
+                UpdateClient();
+
+            var state = GetState();
+            if (state == null)
+                return;
+            if (!state.IsStarted && model.Team != -1 && !state.HasPicked[model.Team] && waitingMoves.Count == 0 && !CampaignBoardSync.IsWaitingForMove)
+                model.OwnPick = -1;
+            if (state.IsStarted && !wasStarted && model.Team != -1)
+            {
+                var start = state.Cities.Find(x => x.Owner == model.Team);
+                if (start != null)
+                    view.LookAt(start.Position, 2.5f);
+            }
+            wasStarted = state.IsStarted;
+            // Nobody should miss a battle.
+            bool hasBattle = state.Battle != null;
+            if (hasBattle && !hadBattle)
+            {
+                isVisible = true;
+                view.Designer.Close();
+            }
+            hadBattle = hasBattle;
+        }
+
+        private void UpdateClient()
+        {
+            if (shownSnapshot != CampaignBoardSync.Received)
+            {
+                shownSnapshot = CampaignBoardSync.Received;
+                try
+                {
+                    receivedState = StrategyState.FromJson(shownSnapshot.Board);
+                }
+                catch (Exception e)
+                {
+                    Plugin.logger.LogError($"Cannot show the strategy board: {e}");
+                    receivedState = null;
+                }
+            }
+            else
+                receivedState?.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f), false);
+
+            if (CampaignBoardSync.MoveError != lastMoveError)
+            {
+                lastMoveError = CampaignBoardSync.MoveError;
+                if (lastMoveError != string.Empty)
+                    ShowError(lastMoveError);
+            }
+            if (waitingMoves.Count > 0 && !CampaignBoardSync.IsWaitingForMove)
+            {
+                if (CampaignBoardSync.IsOurTurn)
+                    CampaignBoardSync.SendMove(waitingMoves.Dequeue());
+                else
+                    waitingMoves.Clear();
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (StrategyGame.CanRetreat && IngameMenuUi.IsOpen())
+                DrawRetreat();
+            else
+                confirmRetreat = false;
+            if (!IsShown)
+                return;
+
+            // Behind the chat and the lobby messages.
+            GUI.depth = 10;
+            // Buttons can't be clicked through a message.
+            GUI.enabled = !LobbySystem.instance.HasDialog;
+            UpdateModel();
+            view.Draw(model);
+            GUI.enabled = true;
+        }
+
+        private void DrawRetreat()
+        {
+            if (!MenuGui.Button(new Rect(MenuGui.Width - 484f, 40f, 444f, 60f), confirmRetreat ? "REALLY? THE OTHER SIDE WINS" : "RETREAT AND SAVE THE SURVIVORS", 22))
+                return;
+            if (confirmRetreat)
+                StrategyGame.Retreat();
+            confirmRetreat = !confirmRetreat;
+        }
+
+        private void UpdateModel()
+        {
+            UpdateArsenal();
+            model.State = isSetup ? null : GetState();
+            model.IsHost = IsHost;
+            model.OwnDesigns = DesignStore.Designs;
+            model.Error = Time.unscaledTime < errorTime + 6f ? error : string.Empty;
+            model.CanUseKeys = !ChatManager.instance.TypeIntention;
+
+            ulong commander = model.IsHost ? CampaignBoardSync.CurrentCommander : CampaignBoardSync.Received?.Commander ?? 0;
+            model.Team = isSetup ? -1 : model.IsHost ? 0 : commander == SteamUser.GetSteamID().m_SteamID ? 1 : -1;
+            model.Players[0] = SteamFriends.GetFriendPersonaName(LobbySystem.instance.OwnerID);
+            model.Players[1] = commander == 0 ? "The computer" : SteamFriends.GetFriendPersonaName(new CSteamID(commander));
+        }
+    }
+}

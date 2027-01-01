@@ -2,36 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using HarmonyLib;
-using Ravenfield.Campaign;
 using Ravenfield.Configuration;
 using SimpleJSON;
-using Steamworks;
 using UnityEngine;
 
 namespace RavenM.Conquest
 {
     /// <summary>
-    /// The option for battles without an end would keep everyone away from the board.
+    /// The classic Conquest on the host.
     /// </summary>
-    [HarmonyPatch(typeof(VictoryUi), nameof(VictoryUi.EndGame))]
-    public class EndBattlePatch
+    public class ConquestGame : BoardGame
     {
-        static void Prefix(ref bool allowContinueBattle)
-        {
-            if (LobbySystem.instance.InLobby && CampaignBattle.IsLobbyInCampaign)
-                allowContinueBattle = false;
-        }
-    }
-
-    /// <summary>
-    /// The classic Conquest on the host. The board is part of the main menu, and each battle is an Instant Action match.
-    /// It is shared with the lobby in the same way as the board of the game's own Conquest.
-    /// </summary>
-    public class ConquestGame : ICampaignBoard
-    {
-        private const int HOST_TEAM = 0;
-        private const int ENEMY_TEAM = 1;
         private const float AI_DELAY = 1.2f;
 
         // The game's Battle mode only lets this part of each team into the match, by its number of units.
@@ -42,7 +23,7 @@ namespace RavenM.Conquest
         /// <summary>
         /// The running game, or null. Only the host has it.
         /// </summary>
-        public static ConquestGame Current { get; private set; }
+        public static new ConquestGame Current => BoardGame.Current as ConquestGame;
 
         public static bool HasSave => File.Exists(SavePath);
 
@@ -51,22 +32,13 @@ namespace RavenM.Conquest
         private readonly ConquestAI ai;
         private float nextAIMove;
 
-        // Tells our battle apart from any other level.
-        private GameModeParameters battleParameters;
-
-        public int HostTeam => HOST_TEAM;
+        protected override bool HasBattle => State.Battle != null;
 
         private ConquestGame(ConquestState state)
         {
             State = state;
             ai = new ConquestAI(ENEMY_TEAM, random);
         }
-
-        /// <summary>
-        /// Is the board open in the main menu?
-        /// </summary>
-        public static bool IsOnBoard => Current != null && GameManager.instance != null
-            && GameManager.IsInMainMenu() && !GameManager.IsInLoadingScreen();
 
         #region Start and end
 
@@ -92,27 +64,6 @@ namespace RavenM.Conquest
             }
         }
 
-        private static void Open(ConquestGame game)
-        {
-            CampaignBoardSync.Close();
-            Current = game;
-            LobbySystem.instance.SetLobbyDataDedup("started", "false");
-            LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE, CampaignBattle.LOBBYDATA_STATE_BOARD);
-        }
-
-        /// <summary>
-        /// Go back to the lobby. The game can be continued later.
-        /// </summary>
-        public static void Leave()
-        {
-            if (Current == null)
-                return;
-
-            Current = null;
-            CampaignBoardSync.Close();
-            LobbySystem.instance.SetLobbyDataDedup(CampaignBattle.LOBBYDATA_STATE, CampaignBattle.LOBBYDATA_STATE_NONE);
-        }
-
         private void Save()
         {
             try
@@ -133,7 +84,7 @@ namespace RavenM.Conquest
 
         #region Board
 
-        public void Update()
+        public override void Update()
         {
             if (!State.IsWaitingForMove || State.Turn != ENEMY_TEAM || CampaignBoardSync.CurrentCommander != 0)
             {
@@ -148,13 +99,13 @@ namespace RavenM.Conquest
             OnMoved();
         }
 
-        public JSONNode Capture(out int turnTeam)
+        public override JSONNode Capture(out int turnTeam)
         {
             turnTeam = State.IsWaitingForMove ? State.Turn : -1;
             return State.ToJson();
         }
 
-        public string TryMove(JSONNode move) => TryMove(ENEMY_TEAM, move);
+        public override string TryMove(JSONNode move) => TryMove(ENEMY_TEAM, move);
 
         public string TryMove(int team, JSONNode move)
         {
@@ -208,41 +159,6 @@ namespace RavenM.Conquest
         #region Battle
 
         /// <summary>
-        /// Maps in the order of the game. Leaves out those with their own game mode, as they can't be used for a battle.
-        /// </summary>
-        private static Dictionary<string, MapEntryData> GetMaps(bool useWorkshop)
-        {
-            var maps = new Dictionary<string, MapEntryData>();
-            foreach (var entry in ModManager.AllBuiltInMaps())
-                Add(entry.sceneName, entry);
-
-            if (useWorkshop)
-            {
-                // Friends load the same mods.
-                foreach (var mod in ModManager.instance.GetActiveMods().Where(x => x.workshopItemId.m_PublishedFileId != 0))
-                {
-                    foreach (var map in mod.mapEntries)
-                    {
-                        map.Value.GetOrLoadMetadata();
-                        Add($"{mod.workshopItemId.m_PublishedFileId}/{map.Key}", map.Value);
-                    }
-                }
-            }
-
-            void Add(string id, MapEntryData entry)
-            {
-                // Those belong to their city.
-                if (entry.sceneName != null && entry.sceneName.StartsWith(ConquestCityMaps.SCENE_PREFIX))
-                    return;
-                if (entry.metaData.visibleInInstantAction && !entry.metaData.hasBuiltInGameMode)
-                    maps[id] = entry;
-            }
-            return maps;
-        }
-
-        private const string CITY_MAP = "city/";
-
-        /// <summary>
         /// A city with its own map uses it. The host can still take another one.
         /// </summary>
         private void ChooseFirstMap()
@@ -252,14 +168,6 @@ namespace RavenM.Conquest
                 State.SetMap(CITY_MAP + point.City, point.Name);
             else
                 ChooseMap();
-        }
-
-        /// <returns>null if the map is not there any more</returns>
-        private static MapEntryData FindMap(string id)
-        {
-            if (id.StartsWith(CITY_MAP))
-                return ConquestCityMaps.Find(id.Substring(CITY_MAP.Length));
-            return GetMaps(true).TryGetValue(id, out var entry) ? entry : null;
         }
 
         /// <summary>
@@ -309,7 +217,7 @@ namespace RavenM.Conquest
             configuration.SetFloat(ConfigurationData.ID_RESPAWN_TIME, 5f);
             configuration.SetDropdown(ConfigurationData.ID_GAME_LENGTH, Mathf.Clamp(State.Settings.BattleLength, 0, ConfigurationData.MAX_GAME_LENGTH));
 
-            battleParameters = new GameModeParameters
+            BattleParameters = new GameModeParameters
             {
                 gameMode = mode,
                 configuration = configuration,
@@ -318,8 +226,7 @@ namespace RavenM.Conquest
                 playerHasAllWeapons = gameInfo.activeMutators.Contains(ModManager.instance.builtInMutators[0]),
             };
 
-            CampaignBattle.RememberMenuSettings();
-            GameManager.StartLevel(entry, battleParameters);
+            StartBattle(entry);
         }
 
         /// <summary>
@@ -330,44 +237,7 @@ namespace RavenM.Conquest
             return Mathf.CeilToInt(units * State.Settings.SoldiersPerUnit / ACTIVE_SOLDIERS[units - 1]);
         }
 
-        /// <summary>
-        /// Is this the level of our current battle?
-        /// </summary>
-        public static bool IsBattle(GameModeParameters parameters)
-        {
-            return parameters != null && Current != null && Current.battleParameters == parameters && Current.State.Battle != null;
-        }
-
-        /// <summary>
-        /// Was this our battle, but is already decided? The game's own restart button would play it again.
-        /// </summary>
-        public static bool IsFinishedBattle(GameModeParameters parameters)
-        {
-            return parameters != null && Current != null && Current.battleParameters == parameters && Current.State.Battle == null;
-        }
-
-        /// <summary>
-        /// The host is leaving a match.
-        /// </summary>
-        /// <returns>false if there is no Conquest to go back to</returns>
-        public static bool OnReturnToMenu()
-        {
-            if (Current == null)
-                return false;
-
-            try
-            {
-                Current.TakeResult();
-            }
-            catch (Exception e)
-            {
-                // The battle is still open, so it can be played again or decided by chance.
-                Plugin.logger.LogError($"Cannot read the result of the battle: {e}");
-            }
-            return true;
-        }
-
-        private void TakeResult()
+        protected override void TakeResult()
         {
             var result = GameManager.gameResult;
             // Without a result, the host has left before the end.
