@@ -15,7 +15,7 @@ using UnityEngine.UI;
 namespace RavenM.Voice
 {
     /// <summary>
-    /// Voice chat with everyone in the lobby, and with the players around us during a match.
+    /// Voice chat with everyone in the lobby, also during a match.
     /// Goes directly from player to player, so it does not need a match or a host.
     /// </summary>
     public class VoiceChat : MonoBehaviour, IVoiceControls
@@ -32,8 +32,6 @@ namespace RavenM.Voice
         private const int MAX_MESSAGES = 64;
         private const float UPDATE_INTERVAL = 0.25f;
         private const float SAVE_DELAY = 0.5f;
-        /// Meters. Everyone sees the others at a slightly different position.
-        private const float SEND_MARGIN = 10f;
 
         private class Member
         {
@@ -41,7 +39,6 @@ namespace RavenM.Voice
             public string Name;
             public bool IsInMatch;
             public int ActorId;
-            public bool ShouldSend;
         }
 
         private VoiceEngine engine;
@@ -62,7 +59,6 @@ namespace RavenM.Voice
         private KeyCode muteKey = KeyCode.J;
 
         private Texture2D micTexture;
-        private int ownActorId = -1;
         private string publishedState;
         private float nextUpdate;
         private float saveTime;
@@ -220,7 +216,7 @@ namespace RavenM.Voice
                 : Mode == VoiceMode.PushToTalk && Input.GetKey(TalkKey) && !IsTyping ? VoiceTransmit.Always
                 : VoiceTransmit.Never;
 
-            UpdateProximity();
+            UpdateSpeakers();
             UpdateTargets();
         }
 
@@ -274,14 +270,13 @@ namespace RavenM.Voice
             if (!IsInLobby)
             {
                 publishedState = null;
-                ownActorId = -1;
                 foreach (ulong id in members.Keys.ToList())
                     RemoveMember(id);
                 return;
             }
 
             var lobby = LobbySystem.instance;
-            ownActorId = GetOwnActorId();
+            int ownActorId = GetOwnActorId();
             string state = ownActorId == -1 ? IN_LOBBY : ownActorId.ToString(CultureInfo.InvariantCulture);
             // A different lobby has to be told again.
             string publish = $"{lobby.ActualLobbyID}/{state}";
@@ -331,54 +326,22 @@ namespace RavenM.Voice
 
         #endregion
 
-        #region Proximity
-
         /// <summary>
-        /// In the lobby, everyone hears everyone. In a match, players hear those around them. While they are dead, they hear
-        /// the others who are waiting to spawn, but not the ones who are still fighting.
+        /// Everyone in the lobby hears everyone, like in a call: also in a match, and no matter where they are, on which
+        /// team, and whether they are dead.
         /// </summary>
-        private void UpdateProximity()
+        private void UpdateSpeakers()
         {
-            var player = ownActorId != -1 && ActorManager.instance != null ? ActorManager.instance.player : null;
-            var camera = player != null && !player.dead && FpsActorController.instance != null ? FpsActorController.instance.GetActiveCamera() : null;
-
             speakingActors.Clear();
             foreach (var member in members.Values)
             {
-                var gains = Vector2.zero;
-                member.ShouldSend = false;
-
-                if (ownActorId == -1)
-                {
-                    member.ShouldSend = !member.IsInMatch;
-                    gains = member.IsInMatch ? Vector2.zero : Vector2.one;
-                }
-                else if (player != null && member.IsInMatch
-                    && IngameNetManager.instance.ClientActors.TryGetValue(member.ActorId, out var actor) && actor != null
-                    && actor.dead == player.dead)
-                {
-                    if (player.dead)
-                    {
-                        member.ShouldSend = true;
-                        gains = Vector2.one;
-                    }
-                    else
-                    {
-                        var offset = actor.Position() - player.Position();
-                        member.ShouldSend = offset.magnitude < VoiceProximity.MAX_DISTANCE + SEND_MARGIN;
-                        gains = VoiceProximity.GetGains(offset, camera != null ? camera.transform.right : player.transform.right);
-                    }
-                }
-
-                gains *= volumes[member.Id.m_SteamID];
-                engine.SetGain(member.Id.m_SteamID, gains.x, gains.y);
+                float volume = volumes[member.Id.m_SteamID];
+                engine.SetGain(member.Id.m_SteamID, volume, volume);
                 if (member.IsInMatch && engine.IsSpeaking(member.Id.m_SteamID)
                     && IngameNetManager.instance.ClientActors.TryGetValue(member.ActorId, out var speaker) && speaker != null)
                     speakingActors.Add(speaker);
             }
         }
-
-        #endregion
 
         #region Steam
 
@@ -412,7 +375,7 @@ namespace RavenM.Voice
             if (!senders.SetEquals(members.Keys))
                 senders = new HashSet<ulong>(members.Keys);
             targets = !IsInLobby || Mode == VoiceMode.Off || IsTesting ? new CSteamID[0]
-                : members.Values.Where(x => x.ShouldSend).Select(x => x.Id).ToArray();
+                : members.Values.Select(x => x.Id).ToArray();
         }
 
         /// <summary>
