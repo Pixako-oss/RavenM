@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using RavenM.Conquest;
 using SimpleJSON;
 using Steamworks;
@@ -82,12 +83,23 @@ namespace RavenM.UI
                 ConquestGame.StartNew(setup);
                 CloseSetup();
             };
+            model.Saves.List = () => ConquestGame.Saves.List().Where(x => ConquestGame.Current == null || !SavedGames.IsOf(x, ConquestGame.Current.Id)).ToList();
+            model.Saves.CanSave = () => ConquestGame.Current != null && ConquestGame.Current.State.Winner == -1;
+            model.Saves.Save = (name, replaced) => ConquestGame.Current != null && ConquestGame.Current.State.Winner == -1 ? ConquestGame.Saves.Save(name, ConquestGame.Current.State.ToJson(), replaced) : "There is no game to save.";
+            model.Saves.Load = Load;
+            model.Saves.Delete = save =>
+            {
+                string problem = ConquestGame.Saves.Delete(save);
+                model.HasSave = ConquestGame.Saves.List().Any(x => !x.IsBroken);
+                return problem;
+            };
             model.ContinueGame = () =>
             {
-                if (ConquestGame.Continue())
-                    CloseSetup();
-                else
-                    LobbySystem.instance.NotificationText = "The saved Conquest game can't be loaded.";
+                // The newest one.
+                var save = ConquestGame.Saves.List().Find(x => !x.IsBroken);
+                string problem = save == null ? "There is no saved game." : Load(save);
+                if (problem != null)
+                    LobbySystem.instance.NotificationText = problem;
             };
             model.Move = (from, to, count) => Send(ConquestGame.MoveUnits(from, to, count));
             model.Recruit = to => Send(ConquestGame.Recruit(to));
@@ -115,7 +127,18 @@ namespace RavenM.UI
             hostError = string.Empty;
             view.Reset();
             setup = CreateBoard(setup?.Settings ?? new ConquestSettings { IsEarth = true });
-            model.HasSave = ConquestGame.HasSave;
+            model.HasSave = ConquestGame.Saves.List().Any(x => !x.IsBroken);
+        }
+
+        private string Load(SavedGame save)
+        {
+            // Everyone else is already loading the battle.
+            if (CampaignBattle.HasPendingStart)
+                return "A battle is about to start.";
+            if (!ConquestGame.Load(save))
+                return "This game can't be loaded. Look at the log for the reason.";
+            CloseSetup();
+            return null;
         }
 
         private void CloseSetup()
@@ -130,6 +153,11 @@ namespace RavenM.UI
         /// </summary>
         public void GoBack()
         {
+            if (view.Saves.IsOpen)
+            {
+                view.Saves.Close();
+                return;
+            }
             if (setup != null)
                 CloseSetup();
             else

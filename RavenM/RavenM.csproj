@@ -15,6 +15,7 @@
     <None Remove="assets\marker_left.png" />
     <None Remove="assets\marker_right.png" />
     <None Remove="assets\mic.png" />
+    <None Remove="assets\division_icons.png" />
     <None Remove="assets\earth.jpg" />
     <None Remove="assets\earth_large.jpg" />
     <None Remove="assets\cities\*.jpg" />
@@ -25,6 +26,7 @@
     <EmbeddedResource Include="assets\marker_left.png" />
     <EmbeddedResource Include="assets\marker_right.png" />
 	  <EmbeddedResource Include="assets\mic.png" />
+    <EmbeddedResource Include="assets\division_icons.png" />
     <EmbeddedResource Include="assets\kickanimcontroller" />
     <EmbeddedResource Include="assets\CampaignBoard.lua" />
     <EmbeddedResource Include="assets\earth.jpg" />

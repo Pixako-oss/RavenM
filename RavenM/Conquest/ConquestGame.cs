@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Ravenfield.Configuration;
 using SimpleJSON;
@@ -18,25 +17,30 @@ namespace RavenM.Conquest
         // The game's Battle mode only lets this part of each team into the match, by its number of units.
         private static readonly float[] ACTIVE_SOLDIERS = { 0.6f, 0.8f, 1f };
 
-        private static string SavePath => Path.Combine(Plugin.storageDirectoryPath, "Conquest.json");
+        private static SavedGames saves;
+        public static SavedGames Saves => saves ??= new SavedGames("Conquest", "Conquest.json", Describe);
 
         /// <summary>
         /// The running game, or null. Only the host has it.
         /// </summary>
         public static new ConquestGame Current => BoardGame.Current as ConquestGame;
 
-        public static bool HasSave => File.Exists(SavePath);
-
         public readonly ConquestState State;
+
+        /// <summary>
+        /// For the automatic save.
+        /// </summary>
+        public readonly string Id;
         private readonly System.Random random = new System.Random();
         private readonly ConquestAI ai;
         private float nextAIMove;
 
         protected override bool HasBattle => State.Battle != null;
 
-        private ConquestGame(ConquestState state)
+        private ConquestGame(ConquestState state, string id)
         {
             State = state;
+            Id = id;
             ai = new ConquestAI(ENEMY_TEAM, random);
         }
 
@@ -45,16 +49,27 @@ namespace RavenM.Conquest
         public static void StartNew(ConquestState board)
         {
             board.Start(HOST_TEAM);
-            Open(new ConquestGame(board));
+            Open(new ConquestGame(board, SavedGames.CreateGame()));
             Current.Save();
         }
 
-        /// <returns>false if there is no usable save</returns>
-        public static bool Continue()
+        private static string Describe(JSONNode board)
+        {
+            var state = ConquestState.FromJson(board);
+            return $"Round {state.Round}, blue has {state.Points.Count(x => x.Owner == 0)} points, red has {state.Points.Count(x => x.Owner == 1)}";
+        }
+
+        /// <summary>
+        /// A game that is running is stopped, and stays as an automatic save.
+        /// </summary>
+        /// <returns>false if it can't be loaded</returns>
+        public static bool Load(SavedGame save)
         {
             try
             {
-                Open(new ConquestGame(ConquestState.FromJson(JSON.Parse(File.ReadAllText(SavePath)))));
+                var state = ConquestState.FromJson(Saves.Load(save));
+                Leave();
+                Open(new ConquestGame(state, SavedGames.GetGame(save)));
                 return true;
             }
             catch (Exception e)
@@ -66,18 +81,10 @@ namespace RavenM.Conquest
 
         private void Save()
         {
-            try
-            {
-                Directory.CreateDirectory(Plugin.storageDirectoryPath);
-                if (State.Winner != -1)
-                    File.Delete(SavePath);
-                else
-                    File.WriteAllText(SavePath, State.ToJson().ToString());
-            }
-            catch (Exception e)
-            {
-                Plugin.logger.LogError($"Cannot save the Conquest game: {e}");
-            }
+            if (State.Winner != -1)
+                Saves.DeleteAutomatic(Id);
+            else
+                Saves.SaveAutomatic(Id, State.ToJson());
         }
 
         #endregion

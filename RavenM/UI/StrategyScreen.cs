@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RavenM.Conquest;
 using RavenM.Strategy;
 using SimpleJSON;
@@ -90,12 +91,23 @@ namespace RavenM.UI
                 StrategyGame.Current.State.HasFog = model.UseFog;
                 CloseSetup();
             };
+            model.Saves.List = () => StrategyGame.Saves.List().Where(x => StrategyGame.Current == null || !SavedGames.IsOf(x, StrategyGame.Current.Id)).ToList();
+            model.Saves.CanSave = () => StrategyGame.Current != null && StrategyGame.Current.State.IsStarted && StrategyGame.Current.State.Winner == -1;
+            model.Saves.Save = (name, replaced) => StrategyGame.Current != null && StrategyGame.Current.State.IsStarted && StrategyGame.Current.State.Winner == -1 ? StrategyGame.Saves.Save(name, StrategyGame.Current.State.ToJson(false), replaced) : "There is no game to save.";
+            model.Saves.Load = Load;
+            model.Saves.Delete = save =>
+            {
+                string problem = StrategyGame.Saves.Delete(save);
+                model.HasSave = StrategyGame.Saves.List().Any(x => !x.IsBroken);
+                return problem;
+            };
             model.ContinueGame = () =>
             {
-                if (StrategyGame.Continue())
-                    CloseSetup();
-                else
-                    LobbySystem.instance.NotificationText = "The saved strategy game can't be loaded.";
+                // The newest one.
+                var save = StrategyGame.Saves.List().Find(x => !x.IsBroken);
+                string problem = save == null ? "There is no saved game." : Load(save);
+                if (problem != null)
+                    LobbySystem.instance.NotificationText = problem;
             };
             model.Pick = city =>
             {
@@ -141,8 +153,20 @@ namespace RavenM.UI
             error = string.Empty;
             view.Reset();
             UpdateArsenal();
-            model.HasSave = StrategyGame.HasSave;
+            model.HasSave = StrategyGame.Saves.List().Any(x => !x.IsBroken);
             isSetup = true;
+        }
+
+        private string Load(SavedGame save)
+        {
+            // Everyone else is already loading the battle.
+            if (CampaignBattle.HasPendingStart)
+                return "A battle is about to start.";
+            if (!StrategyGame.Load(save))
+                return "This game can't be loaded. Look at the log for the reason.";
+            wasStarted = false;
+            CloseSetup();
+            return null;
         }
 
         private void CloseSetup()
@@ -160,6 +184,11 @@ namespace RavenM.UI
             if (view.Designer.IsOpen)
             {
                 view.Designer.Close();
+                return;
+            }
+            if (view.Saves.IsOpen)
+            {
+                view.Saves.Close();
                 return;
             }
             if (isSetup)
@@ -271,6 +300,7 @@ namespace RavenM.UI
             {
                 isVisible = true;
                 view.Designer.Close();
+                view.Saves.Close();
             }
             hadBattle = hasBattle;
         }

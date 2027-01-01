@@ -33,6 +33,7 @@ namespace RavenM.UI
         public string[] Players = { string.Empty, string.Empty };
 
         public Action Hide, Leave, EndTurn, Fight, AutoResolve, ChangeMap;
+        public readonly SavesModel Saves = new SavesModel();
         public Action NewBoard, StartGame, ContinueGame, OpenSetup;
         public Action<int> Recruit;
         public Action<int, int, int> Move;
@@ -62,6 +63,7 @@ namespace RavenM.UI
         private int target = -1;
         private int count;
         private bool confirmLeave;
+        public readonly SavesView Saves = new SavesView();
 
         private Texture2D texture;
         private ConquestLandscape landscape;
@@ -83,6 +85,7 @@ namespace RavenM.UI
         {
             ClearSelection();
             confirmLeave = false;
+            Saves.Close();
         }
 
         public void Draw(ConquestModel model)
@@ -91,6 +94,11 @@ namespace RavenM.UI
             Validate(model);
 
             MenuGui.Fill(new Rect(0f, 0f, MenuGui.Width, MenuGui.Height), BACKGROUND);
+            if (Saves.IsOpen)
+            {
+                Saves.Draw();
+                return;
+            }
             MenuGui.Label(new Rect(40f, 16f, 1000f, 70f), model.IsSetup ? "CLASSIC CONQUEST" : $"CLASSIC CONQUEST - ROUND {state.Round}", 46, MenuGui.TEXT);
 
             // Leaves some space below for the chat.
@@ -462,6 +470,9 @@ namespace RavenM.UI
                         model.Leave();
                 }
                 bottom -= 62f;
+                if (MenuGui.Button(new Rect(x, bottom - 54f, width, 54f), "SAVE OR LOAD", 24))
+                    Saves.Open(model.Saves);
+                bottom -= 62f;
             }
 
             const string legend = "Take the enemy HQ to win. Recruits go to your HQ and to camps, and each camp adds one more recruit every turn.";
@@ -580,7 +591,7 @@ namespace RavenM.UI
         private static readonly string[] BOARD_NAMES = { "EARTH", "SMALL", "MEDIUM", "LARGE" };
         private static readonly string[] LENGTH_NAMES = { "SHORT", "NORMAL", "LONG", "EPIC" };
 
-        private static void DrawSetup(ConquestModel model, Rect area)
+        private void DrawSetup(ConquestModel model, Rect area)
         {
             var settings = model.State.Settings;
             float x = area.x + 30f;
@@ -625,7 +636,10 @@ namespace RavenM.UI
             if (MenuGui.Button(new Rect(x, bottom - 54f, width, 54f), "OTHER BOARD", 24))
                 model.NewBoard();
             bottom -= 62f;
-            if (model.HasSave && MenuGui.Button(new Rect(x, bottom - 54f, width, 54f), "CONTINUE THE SAVED GAME", 24))
+            if (model.HasSave && MenuGui.Button(new Rect(x, bottom - 54f, width, 54f), "LOAD A GAME", 24))
+                Saves.Open(model.Saves);
+            bottom -= 62f;
+            if (model.HasSave && MenuGui.Button(new Rect(x, bottom - 54f, width, 54f), "CONTINUE THE LAST GAME", 24))
                 model.ContinueGame();
         }
 

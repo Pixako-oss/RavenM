@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Ravenfield.Configuration;
 using RavenM.Conquest;
@@ -22,16 +21,20 @@ namespace RavenM.Strategy
         private const float REPEAT_INTERVAL = 10f;
         private const string RETREAT_MESSAGE = "strategyRetreat:";
 
-        private static string SavePath => Path.Combine(Plugin.storageDirectoryPath, "Strategy.json");
+        private static SavedGames saves;
+        public static SavedGames Saves => saves ??= new SavedGames("Strategy", "Strategy.json", Describe);
 
         /// <summary>
         /// The running game, or null. Only the host has it.
         /// </summary>
         public static new StrategyGame Current => BoardGame.Current as StrategyGame;
 
-        public static bool HasSave => File.Exists(SavePath);
-
         public readonly StrategyState State;
+
+        /// <summary>
+        /// For the automatic save.
+        /// </summary>
+        public readonly string Id;
         private readonly System.Random random = new System.Random();
         private readonly StrategyAI ai;
         private bool isAIPlaying;
@@ -45,9 +48,10 @@ namespace RavenM.Strategy
 
         protected override bool HasBattle => State.Battle != null;
 
-        private StrategyGame(StrategyState state)
+        private StrategyGame(StrategyState state, string id)
         {
             State = state;
+            Id = id;
             ai = new StrategyAI(ENEMY_TEAM, random);
         }
 
@@ -55,18 +59,29 @@ namespace RavenM.Strategy
 
         public static void StartNew()
         {
-            Open(new StrategyGame(StrategyState.Create()));
+            Open(new StrategyGame(StrategyState.Create(), SavedGames.CreateGame()));
         }
 
-        /// <returns>false if there is no usable save</returns>
-        public static bool Continue()
+        private static string Describe(JSONNode board)
+        {
+            var owners = board["cities"].Children.Select(x => x["owner"].AsInt).ToList();
+            int time = (int)StrategyState.ToRealTime(board["time"].AsInt / 100f);
+            return $"Blue has {owners.Count(x => x == 0)} cities, red has {owners.Count(x => x == 1)}, after {time / 60}:{time % 60:00} minutes";
+        }
+
+        /// <summary>
+        /// A game that is running is stopped, and stays as an automatic save.
+        /// </summary>
+        /// <returns>false if it can't be loaded</returns>
+        public static bool Load(SavedGame save)
         {
             try
             {
-                var state = StrategyState.FromJson(JSON.Parse(File.ReadAllText(SavePath)));
+                var state = StrategyState.FromJson(Saves.Load(save));
                 // Give everyone time to look at it first.
                 state.Speed = 0f;
-                Open(new StrategyGame(state));
+                Leave();
+                Open(new StrategyGame(state, SavedGames.GetGame(save)));
                 return true;
             }
             catch (Exception e)
@@ -84,24 +99,10 @@ namespace RavenM.Strategy
             // An earlier game is worth more than one that has not started.
             if (!State.IsStarted)
                 return;
-            try
-            {
-                Directory.CreateDirectory(Plugin.storageDirectoryPath);
-                if (State.Winner != -1)
-                {
-                    File.Delete(SavePath);
-                    return;
-                }
-                // Never leave half a file behind.
-                string temporary = SavePath + ".new";
-                File.WriteAllText(temporary, State.ToJson(false).ToString());
-                File.Copy(temporary, SavePath, true);
-                File.Delete(temporary);
-            }
-            catch (Exception e)
-            {
-                Plugin.logger.LogError($"Cannot save the strategy game: {e}");
-            }
+            if (State.Winner != -1)
+                Saves.DeleteAutomatic(Id);
+            else
+                Saves.SaveAutomatic(Id, State.ToJson(false));
         }
 
         #endregion

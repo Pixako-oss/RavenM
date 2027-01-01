@@ -40,8 +40,14 @@ namespace RavenM.Strategy
         public const int MAX_PLANES = 4;
         public const int MAX_GROUPS = 6;
         public const int MAX_NAME = 24;
+        private const int MAX_ICON = 32;
 
         public string Name = string.Empty;
+
+        /// <summary>
+        /// The sign that the player has chosen from `DivisionIcons`, or empty for the usual one.
+        /// </summary>
+        public string Icon = string.Empty;
         public bool IsNaval;
 
         /// <summary>
@@ -130,6 +136,8 @@ namespace RavenM.Strategy
         {
             var json = new JSONObject();
             json["name"] = Name;
+            if (Icon != string.Empty)
+                json["icon"] = new JSONString(Icon);
             json["naval"] = IsNaval;
             json["air"] = IsAir;
             var soldiers = new JSONArray();
@@ -164,6 +172,7 @@ namespace RavenM.Strategy
             return new DivisionDesign
             {
                 Name = json["name"].Value,
+                Icon = json["icon"].Value.Length <= MAX_ICON ? json["icon"].Value : string.Empty,
                 IsNaval = json["naval"].AsBool,
                 IsAir = json["air"].AsBool,
                 Soldiers = json["soldiers"].Children.Select(x => new SoldierGroup

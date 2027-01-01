@@ -41,6 +41,7 @@ namespace RavenM.UI
 
         public Action Hide, Leave, StartGame, ContinueGame, OpenSetup;
         public Action Fight, Spectate, ChangeMap, Surrender;
+        public readonly SavesModel Saves = new SavesModel();
         public Action<int> Pick, CancelBuild;
         public Action<float> SetSpeed;
         public Action<int, DivisionDesign> Build;
@@ -80,7 +81,7 @@ namespace RavenM.UI
         private const float TOP = 84f;
         private const float MAX_ZOOM = 14f;
         private const float COUNTER_WIDTH = 46f;
-        private const float COUNTER_HEIGHT = 28f;
+        private const float COUNTER_HEIGHT = 34f;
         private const float DRAG_DISTANCE = 6f;
 
         private static readonly Color BACKGROUND = new Color(0.07f, 0.1f, 0.13f, 1f);
@@ -101,7 +102,7 @@ namespace RavenM.UI
         }
 
         public readonly DesignerView Designer = new DesignerView();
-        private readonly UnitSymbols symbols = new UnitSymbols();
+        public readonly SavesView Saves = new SavesView();
         private ControlMap earth;
         private BoardShade shade;
 
@@ -154,6 +155,7 @@ namespace RavenM.UI
             isDrawingLine = false;
             line.Clear();
             Designer.Close();
+            Saves.Close();
         }
 
         /// <summary>
@@ -185,6 +187,11 @@ namespace RavenM.UI
             if (Designer.IsOpen)
             {
                 Designer.Draw(model);
+                return;
+            }
+            if (Saves.IsOpen)
+            {
+                Saves.Draw();
                 return;
             }
 
@@ -521,7 +528,7 @@ namespace RavenM.UI
 
             // The strongest one on top.
             var unit = stack.Units.OrderByDescending(x => state.GetStrength(x)).ThenBy(x => x.Id).First();
-            MenuGui.Texture(new Rect(area.x + 6f, area.y + 2f, 34f, 20f), symbols.Get(state.DesignOf(unit)), Color.white);
+            DivisionIcons.Draw(new Rect(area.x + 3f, area.y + 3f, area.width - 6f, 24f), state.DesignOf(unit), Color.white);
             float health = stack.Units.Sum(x => (float)state.GetStrength(x)) / Mathf.Max(1f, stack.Units.Sum(x => (float)state.DesignOf(x).Price));
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, area.width - 4f, 3f), Color.black);
             MenuGui.Fill(new Rect(area.x + 2f, area.yMax - 5f, (area.width - 4f) * health, 3f), health > 0.6f ? MenuGui.GREEN : health > 0.3f ? MenuGui.YELLOW : MenuGui.RED);
@@ -908,6 +915,8 @@ namespace RavenM.UI
             }
             if (BottomButton(x, ref y, half, "MY DIVISIONS"))
                 Designer.Open(model);
+            if (model.IsHost && BottomButton(x, ref y, width, "SAVE OR LOAD"))
+                Saves.Open(model.Saves);
             y -= 10f;
         }
 
@@ -1241,8 +1250,8 @@ namespace RavenM.UI
                 }
                 var row = new Rect(x, y, width, 58f);
                 MenuGui.Fill(row, new Color(1f, 1f, 1f, 0.06f));
-                MenuGui.Fill(new Rect(x + 8f, y + 14f, 44f, 28f), COUNTERS[unit.Team]);
-                MenuGui.Texture(new Rect(x + 12f, y + 17f, 36f, 22f), symbols.Get(state.DesignOf(unit)), Color.white);
+                MenuGui.Fill(new Rect(x + 6f, y + 11f, 48f, 36f), COUNTERS[unit.Team]);
+                DivisionIcons.Draw(new Rect(x + 9f, y + 14f, 42f, 30f), state.DesignOf(unit), Color.white);
                 MenuGui.Label(new Rect(x + 62f, hasStatus ? y + 4f : y, width - 70f, hasStatus ? 26f : 58f), Describe(state, unit), 17, MenuGui.TEXT);
                 if (hasStatus)
                     MenuGui.Label(new Rect(x + 62f, y + 30f, width - 70f, 24f), GetStatus(state, unit), 16, MenuGui.DIM);
@@ -1321,7 +1330,7 @@ namespace RavenM.UI
             foreach (var design in designs)
             {
                 string error = state.CheckBuild(model.Team, selectedCity, design) ?? design.Check(model.Arsenal);
-                if (DrawDesign(new Rect(0f, rowY, width - 24f, 56f), design, symbols, error == null && model.CanCommand, price: state.GetBuildPrice(model.Team, design)))
+                if (DrawDesign(new Rect(0f, rowY, width - 24f, 56f), design, error == null && model.CanCommand, price: state.GetBuildPrice(model.Team, design)))
                     model.Build(selectedCity, design);
                 rowY += 60f;
             }
@@ -1329,13 +1338,13 @@ namespace RavenM.UI
         }
 
         /// <returns>was it clicked?</returns>
-        public static bool DrawDesign(Rect row, DivisionDesign design, UnitSymbols symbols, bool enabled, bool isSelected = false, int price = -1)
+        public static bool DrawDesign(Rect row, DivisionDesign design, bool enabled, bool isSelected = false, int price = -1)
         {
             bool previous = GUI.enabled;
             GUI.enabled = previous && enabled;
             var color = enabled ? MenuGui.TEXT : new Color(1f, 1f, 1f, 0.35f);
             MenuGui.Fill(row, isSelected ? new Color(0.2f, 0.45f, 1f, 0.5f) : new Color(1f, 1f, 1f, 0.06f));
-            MenuGui.Texture(new Rect(row.x + 10f, row.y + 16f, 40f, 24f), symbols.Get(design), color);
+            DivisionIcons.Draw(new Rect(row.x + 6f, row.y + 10f, 48f, 36f), design, color);
             MenuGui.Label(new Rect(row.x + 60f, row.y + 4f, row.width - 150f, 28f), design.Name, 20, color);
             // What it is made of.
             float x = row.x + 60f;
@@ -1374,7 +1383,9 @@ namespace RavenM.UI
                 model.Hide();
             if (BottomButton(x, ref bottom, width, "MY DIVISIONS"))
                 Designer.Open(model);
-            if (model.HasSave && BottomButton(x, ref bottom, width, "CONTINUE THE SAVED GAME"))
+            if (model.HasSave && BottomButton(x, ref bottom, width, "LOAD A GAME"))
+                Saves.Open(model.Saves);
+            if (model.HasSave && BottomButton(x, ref bottom, width, "CONTINUE THE LAST GAME"))
             {
                 model.ContinueGame();
                 return;

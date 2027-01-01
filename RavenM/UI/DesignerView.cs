@@ -23,7 +23,6 @@ namespace RavenM.UI
         };
         private static readonly Color MISSING = new Color(1f, 1f, 1f, 0.12f);
 
-        private readonly UnitSymbols symbols = new UnitSymbols();
         private DivisionDesign design;
 
         // The name under which it was saved, or null if it is new or ready-made.
@@ -34,6 +33,8 @@ namespace RavenM.UI
         private bool isError;
         private int group;
         private int slot;
+        // Is the list for the icons open, and not the one for the weapons?
+        private bool isChoosingIcon;
         private Vector2 listScroll, pickerScroll;
 
         public bool IsOpen { get; private set; }
@@ -59,6 +60,7 @@ namespace RavenM.UI
             confirmDelete = false;
             message = string.Empty;
             group = slot = 0;
+            isChoosingIcon = false;
             pickerScroll = Vector2.zero;
         }
 
@@ -94,7 +96,11 @@ namespace RavenM.UI
             float x = 24f + LIST_WIDTH + 30f;
             float pickerX = MenuGui.Width - PICKER_WIDTH - 24f;
             DrawDesign(model, x, 84f, pickerX - x - 30f);
-            DrawPicker(model, new Rect(pickerX, 84f, PICKER_WIDTH, bottom - 84f));
+            var picker = new Rect(pickerX, 84f, PICKER_WIDTH, bottom - 84f);
+            if (isChoosingIcon)
+                DrawIconPicker(picker);
+            else
+                DrawPicker(model, picker);
 
             if (MenuGui.Button(new Rect(MenuGui.Width - 284f, MenuGui.Height - 72f, 260f, 54f), "BACK TO THE MAP", 22))
                 Close();
@@ -119,7 +125,7 @@ namespace RavenM.UI
             }
             foreach (var other in model.OwnDesigns)
             {
-                if (StrategyView.DrawDesign(new Rect(0f, y, width, 56f), other, symbols, true, other.Name == savedName))
+                if (StrategyView.DrawDesign(new Rect(0f, y, width, 56f), other, true, other.Name == savedName))
                 {
                     clicked = other;
                     isOwn = true;
@@ -130,7 +136,7 @@ namespace RavenM.UI
             y += 40f;
             foreach (var other in model.Designs)
             {
-                if (StrategyView.DrawDesign(new Rect(0f, y, width, 56f), other, symbols, true))
+                if (StrategyView.DrawDesign(new Rect(0f, y, width, 56f), other, true))
                     clicked = other;
                 y += 60f;
             }
@@ -149,7 +155,15 @@ namespace RavenM.UI
 
         private void DrawDesign(StrategyModel model, float x, float y, float width)
         {
-            string name = MenuGui.TextField(new Rect(x, y, width - 350f, 50f), design.Name, DivisionDesign.MAX_NAME, "Name", "RavenM.DivisionName");
+            var sign = new Rect(x, y, 66f, 50f);
+            MenuGui.Fill(sign, isChoosingIcon ? SELECTED : MenuGui.BAR);
+            DivisionIcons.Draw(new Rect(x + 6f, y + 6f, 54f, 38f), design, Color.white);
+            if (MenuGui.Clickable(sign))
+            {
+                isChoosingIcon = true;
+                pickerScroll = Vector2.zero;
+            }
+            string name = MenuGui.TextField(new Rect(x + 72f, y, width - 422f, 50f), design.Name, DivisionDesign.MAX_NAME, "Name", "RavenM.DivisionName");
             if (name != design.Name)
             {
                 design.Name = name;
@@ -212,7 +226,7 @@ namespace RavenM.UI
                     var weapon = model.Arsenal.FindWeapon(item.Weapons[j]);
                     bool isMissing = weapon == null && item.Weapons[j] != string.Empty;
                     var cell = new Rect(slotsX + j * slotWidth, y, slotWidth - 5f, 60f);
-                    bool isSelected = group == i && slot == j;
+                    bool isSelected = !isChoosingIcon && group == i && slot == j;
                     MenuGui.Fill(cell, isSelected ? SELECTED : MenuGui.BAR);
                     if (weapon != null)
                         DrawWeapon(model, weapon, new Rect(cell.x + 6f, cell.y + 3f, cell.width - 12f, 36f));
@@ -222,6 +236,7 @@ namespace RavenM.UI
                     {
                         group = i;
                         slot = j;
+                        isChoosingIcon = false;
                         pickerScroll = Vector2.zero;
                     }
                 }
@@ -339,6 +354,49 @@ namespace RavenM.UI
                     hasChanged = false;
                 }
             }
+        }
+
+        private void DrawIconPicker(Rect area)
+        {
+            const int COLUMNS = 6;
+            const float TITLE = 36f;
+            MenuGui.Label(new Rect(area.x, area.y, area.width, 40f), "CHOOSE: ICON", 22, MenuGui.TEXT);
+            float width = area.width - 24f;
+            float cell = (width + 6f) / COLUMNS;
+            float height = 60f + DivisionIcons.GROUPS.Sum(x => TITLE + (x.Icons.Length + COLUMNS - 1) / COLUMNS * cell + 8f);
+            pickerScroll = MenuGui.BeginScroll(new Rect(area.x, area.y + 48f, area.width, area.height - 48f), pickerScroll, height);
+
+            var automatic = new Rect(0f, 0f, width, 54f);
+            MenuGui.Fill(automatic, design.Icon == string.Empty ? SELECTED : new Color(1f, 1f, 1f, 0.06f));
+            DivisionIcons.Draw(new Rect(8f, 8f, 52f, 38f), DivisionIcons.GetUsual(design), Color.white);
+            MenuGui.Label(new Rect(76f, 0f, width - 80f, 54f), "Automatic, by what it is made of", 18, MenuGui.GREEN);
+            if (MenuGui.Clickable(automatic))
+                SetIcon(string.Empty);
+
+            float y = 60f;
+            foreach (var part in DivisionIcons.GROUPS)
+            {
+                MenuGui.Label(new Rect(0f, y, width, TITLE), part.Name, 18, MenuGui.DIM);
+                y += TITLE;
+                for (int i = 0; i < part.Icons.Length; i++)
+                {
+                    var place = new Rect(i % COLUMNS * cell, y + i / COLUMNS * cell, cell - 6f, cell - 6f);
+                    MenuGui.Fill(place, design.Icon == part.Icons[i] ? SELECTED : new Color(1f, 1f, 1f, 0.06f));
+                    DivisionIcons.Draw(new Rect(place.x + 9f, place.y + 9f, place.width - 18f, place.height - 18f), part.Icons[i], Color.white);
+                    if (MenuGui.Clickable(place))
+                        SetIcon(part.Icons[i]);
+                }
+                y += (part.Icons.Length + COLUMNS - 1) / COLUMNS * cell + 8f;
+            }
+            MenuGui.EndScroll();
+        }
+
+        private void SetIcon(string icon)
+        {
+            if (design.Icon == icon)
+                return;
+            design.Icon = icon;
+            Change();
         }
 
         private void DrawPicker(StrategyModel model, Rect area)
