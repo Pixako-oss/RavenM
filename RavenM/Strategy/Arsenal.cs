@@ -36,7 +36,7 @@ namespace RavenM.Strategy
     public class VehicleKind
     {
         /// <summary>
-        /// The game's name for this type of vehicle.
+        /// The game's name for this type of vehicle, or the id of one of our own in `VehicleModels`.
         /// </summary>
         public string Id = string.Empty;
         public string Name = string.Empty;
@@ -90,10 +90,14 @@ namespace RavenM.Strategy
             new VehicleKind { Id = "JeepMachineGun", Name = "Jeep with machine gun", Price = 70 },
             new VehicleKind { Id = "Apc", Name = "Armored carrier", Price = 150 },
             new VehicleKind { Id = "Tank", Name = "Tank", Price = 260 },
+            new VehicleKind { Id = "mobile_artillery", Name = "Mobile artillery", Price = 300 },
             new VehicleKind { Id = "TransportHelicopter", Name = "Transport helicopter", Price = 180 },
             new VehicleKind { Id = "AttackHelicopter", Name = "Attack helicopter", Price = 320 },
             new VehicleKind { Id = "Rhib", Name = "Speedboat", IsNaval = true, Price = 60 },
             new VehicleKind { Id = "AttackBoat", Name = "Attack boat", IsNaval = true, Price = 170 },
+            new VehicleKind { Id = "landing_craft", Name = "Landing craft", IsNaval = true, Price = 110 },
+            new VehicleKind { Id = "destroyer", Name = "Destroyer", IsNaval = true, Price = 550 },
+            new VehicleKind { Id = "aircraft_carrier", Name = "Aircraft carrier", IsNaval = true, PlaneRoom = 4, Price = 900 },
             new VehicleKind { Id = "AttackPlane", Name = "Fighter", IsAir = true, Price = 300 },
             new VehicleKind { Id = "BomberPlane", Name = "Bomber", IsAir = true, Price = 380 },
         };

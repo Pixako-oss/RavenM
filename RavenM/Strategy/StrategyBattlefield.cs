@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
+using RavenM.Vehicles;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
@@ -19,7 +20,7 @@ namespace RavenM.Strategy
         private const float ROUT_GRACE = 60f;
         private const float DEPLOY_INTERVAL = 5f;
         // So that everyone knows the plane before someone gets in.
-        private const float PILOT_DELAY = 1f;
+        private const float CREW_DELAY = 1f;
 
         private class Soldier
         {
@@ -39,12 +40,17 @@ namespace RavenM.Strategy
             public Vehicle Vehicle;
 
             // Unity destroys the object some time after the vehicle.
-            public bool IsLost => IsDeployed && (Vehicle == null || Vehicle.dead || Vehicle.burning || Kind.IsAir && PilotTime == 0f && !Vehicle.HasDriver());
+            public bool IsLost => IsDeployed && (Vehicle == null || Vehicle.dead || Vehicle.burning || Kind.IsAir && CrewTime == 0f && !Vehicle.HasDriver());
 
             /// <summary>
-            /// When the pilot of a plane gets in, or 0 if that has happened.
+            /// Too large for the places of the map, so it gets its crew on open water.
             /// </summary>
-            public float PilotTime;
+            public bool IsLargeShip => Kind.Id == VehicleModels.DESTROYER || Kind.Id == VehicleModels.AIRCRAFT_CARRIER;
+
+            /// <summary>
+            /// When the pilot of a plane or the crew of a large ship gets in, or 0 if that has happened. -1 if it can't take part.
+            /// </summary>
+            public float CrewTime;
             public Order Order;
             public float NextGoal;
         }
@@ -111,7 +117,7 @@ namespace RavenM.Strategy
             {
                 car.IsDeployed = false;
                 car.Vehicle = null;
-                car.PilotTime = 0f;
+                car.CrewTime = 0f;
                 car.Order = null;
             }
             Winner = -1;
@@ -140,7 +146,7 @@ namespace RavenM.Strategy
 
             if (Time.time >= nextDeploy)
                 DeployVehicles();
-            UpdatePlanes();
+            UpdatePlanesAndShips();
 
             if (Time.time < startTime + ROUT_GRACE)
                 return;
@@ -241,7 +247,7 @@ namespace RavenM.Strategy
 
             var spawners = ActorManager.instance.spawnPoints.SelectMany(x => x.vehicleSpawners)
                 .Where(x => x != null && x.enabled && x.spawnPoint != null && x.spawnPoint.owner >= 0).Distinct().OrderBy(x => Random.value).ToList();
-            foreach (var car in cars.Where(x => !x.IsDeployed && !x.Kind.IsAir))
+            foreach (var car in cars.Where(x => !x.IsDeployed && !x.Kind.IsAir && !x.IsLargeShip))
             {
                 try
                 {
@@ -262,7 +268,7 @@ namespace RavenM.Strategy
                 return;
 
             var spawner = spawners.Where(x => x.spawnPoint.owner == car.Team && Fits(vehicle, x))
-                .OrderBy(x => x.typeToSpawn.ToString() == car.Kind.Id ? 0 : x.VehiclePrefabIsAircraft() ? 1 : 2)
+                .OrderBy(x => x.typeToSpawn.ToString() == car.Kind.Id || car.Kind.Id == VehicleModels.LANDING_CRAFT && x.typeToSpawn == VehicleSpawner.VehicleSpawnType.AttackBoat ? 0 : x.VehiclePrefabIsAircraft() ? 1 : 2)
                 .FirstOrDefault(x => IsFree(x) && !x.SpawnIsBlocked(vehicle));
             if (spawner == null)
                 return;
@@ -270,30 +276,33 @@ namespace RavenM.Strategy
             car.IsDeployed = true;
         }
 
-        private void UpdatePlanes()
+        private void UpdatePlanesAndShips()
         {
-            foreach (var plane in cars.Where(x => x.Kind.IsAir))
+            foreach (var plane in cars.Where(x => x.Kind.IsAir || x.IsLargeShip))
             {
                 try
                 {
-                    UpdatePlane(plane);
+                    if (plane.Kind.IsAir)
+                        UpdatePlane(plane);
+                    else
+                        UpdateLargeShip(plane);
                 }
                 catch (Exception e)
                 {
                     // Once is enough. It goes back to its base.
                     Plugin.logger.LogError($"Cannot bring {plane.Kind.Name} into the battle: {e}");
-                    if (plane.Vehicle != null && plane.PilotTime > 0f)
+                    if (plane.Vehicle != null && plane.CrewTime > 0f)
                         UnityEngine.Object.Destroy(plane.Vehicle.gameObject);
                     plane.Vehicle = null;
                     plane.IsDeployed = false;
-                    plane.PilotTime = -1f;
+                    plane.CrewTime = -1f;
                 }
             }
         }
 
         private void UpdatePlane(Car car)
         {
-            if (car.PilotTime < 0f)
+            if (car.CrewTime < 0f)
                 return;
             if (!car.IsDeployed)
             {
@@ -306,16 +315,16 @@ namespace RavenM.Strategy
                 StrategyPlanes.FindStart(car.Team, cars.Count(x => x.Kind.IsAir && x.Team == car.Team && x.IsDeployed), out var position, out var rotation);
                 car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
                 car.Vehicle.rigidbody.isKinematic = true;
-                car.PilotTime = Time.time + PILOT_DELAY;
+                car.CrewTime = Time.time + CREW_DELAY;
                 car.IsDeployed = true;
                 return;
             }
             if (car.Vehicle == null || car.Vehicle.dead)
                 return;
 
-            if (car.PilotTime > 0f)
+            if (car.CrewTime > 0f)
             {
-                if (Time.time < car.PilotTime)
+                if (Time.time < car.CrewTime)
                     return;
                 var pilot = FindPilot(car);
                 // All of them were killed on the ground. Another soldier can do it too.
@@ -328,7 +337,7 @@ namespace RavenM.Strategy
                 if (!pilot.EnterSeat(plane.seats[0], false, true))
                     throw new InvalidOperationException("The pilot can't get in.");
                 StrategyPlanes.FinishTakeoff(plane);
-                car.PilotTime = 0f;
+                car.CrewTime = 0f;
 
                 // On its own, so that nobody waits for passengers.
                 var controller = (AiActorController)pilot.controller;
@@ -345,6 +354,56 @@ namespace RavenM.Strategy
                 SetGoal(car);
         }
 
+        private void UpdateLargeShip(Car car)
+        {
+            if (car.CrewTime < 0f || car.IsDeployed && (car.CrewTime == 0f || car.Vehicle == null || car.Vehicle.dead))
+                return;
+            var model = VehicleModels.Find(car.Kind.Id);
+            if (!car.IsDeployed)
+            {
+                if (FindPilot(car) == null)
+                    return;
+                var prefab = GameArsenal.FindVehicle(car.Kind.Id, car.Team);
+                if (prefab == null)
+                    throw new InvalidOperationException("The ship is missing.");
+                if (!OpenWater.TryFind(model, car.Team, out var position, out var rotation))
+                {
+                    Plugin.logger.LogInfo($"There is no room for {car.Kind.Name} on this map");
+                    car.CrewTime = -1f;
+                    return;
+                }
+                car.Vehicle = UnityEngine.Object.Instantiate(prefab, position, rotation).GetComponent<Vehicle>();
+                car.CrewTime = Time.time + CREW_DELAY;
+                car.IsDeployed = true;
+                return;
+            }
+            if (Time.time < car.CrewTime)
+                return;
+
+            // The other large ships of the division need someone too.
+            var free = places.Where(x => IsFree(x.Key, x.Value, car)).Select(x => x.Key).ToList();
+            int ships = cars.Count(x => x.Unit == car.Unit && x.IsLargeShip && x.CrewTime >= 0f && !(x.IsDeployed && x.CrewTime == 0f));
+            int count = Mathf.Min(model.Seats.Count(x => x.Kind != ModelSeatKind.Passenger), Mathf.Max(1, free.Count / Mathf.Max(1, ships)));
+            var crew = new List<ActorController>();
+            foreach (var actor in free.Take(count))
+            {
+                if (!actor.EnterSeat(car.Vehicle.seats[crew.Count], false, true))
+                    break;
+                crew.Add(actor.controller);
+            }
+            if (crew.Count == 0)
+                return;
+            car.CrewTime = 0f;
+            foreach (AiActorController member in crew)
+                member.squad.DropMember(member);
+            var place = car.Vehicle.transform.position;
+            var home = ActorManager.instance.spawnPoints.OrderBy(x => x.owner == car.Team ? 0 : 1)
+                .ThenBy(x => x.vehicleSpawners.Any(s => s != null && s.VehiclePrefabIsWatercraft()) ? 0 : 1)
+                .ThenBy(x => Vector3.Distance(x.transform.position, place)).First();
+            var squad = new Squad(crew, home, new Order(Order.OrderType.Roam, home, home, true), car.Vehicle, 0f);
+            squad.allowRequestNewOrders = false;
+        }
+
         /// <summary>
         /// Fly to someone on the other side, as most maps don't tell planes where to go.
         /// </summary>
@@ -358,8 +417,13 @@ namespace RavenM.Strategy
 
         private Actor FindPilot(Car car)
         {
-            return places.FirstOrDefault(x => x.Value.Unit == car.Unit && !x.Value.IsDead && x.Key != null && !x.Key.dead && !x.Key.IsSeated()
-                && x.Key.controller is AiActorController controller && controller.squad != null).Key;
+            return places.FirstOrDefault(x => IsFree(x.Key, x.Value, car)).Key;
+        }
+
+        private static bool IsFree(Actor actor, Soldier soldier, Car car)
+        {
+            return soldier.Unit == car.Unit && !soldier.IsDead && actor != null && !actor.dead && !actor.IsSeated()
+                && actor.controller is AiActorController controller && controller.squad != null;
         }
 
         private static bool Fits(Vehicle vehicle, VehicleSpawner spawner)
