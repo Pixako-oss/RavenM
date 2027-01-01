@@ -110,6 +110,8 @@ namespace RavenM.Strategy
                     item["target"] = unit.Target;
                 if (unit.Carrier != -1)
                     item["carrier"] = unit.Carrier;
+                if (unit.Group != -1)
+                    item["group"] = unit.Group;
                 if (unit.Boarding != -1)
                     item["boarding"] = unit.Boarding;
                 if (unit.Goal != null)
@@ -200,6 +202,7 @@ namespace RavenM.Strategy
                     Path = item.HasKey("path") ? ToPoints(item["path"]) : new List<BoardPoint>(),
                     Target = Id("target"),
                     Carrier = Id("carrier"),
+                    Group = Id("group"),
                     Boarding = Id("boarding"),
                     Goal = Point("goal"),
                     Landing = Point("landing"),
