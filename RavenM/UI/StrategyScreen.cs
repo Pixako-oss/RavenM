@@ -25,6 +25,8 @@ namespace RavenM.UI
 
         private readonly StrategyModel model = new StrategyModel();
         private readonly StrategyView view = new StrategyView();
+        private readonly PlaneBoarding planes = new PlaneBoarding();
+        private float nextPlaneError;
 
         // Host only, while a new game is being set up.
         private bool isSetup;
@@ -105,6 +107,7 @@ namespace RavenM.UI
             model.Move = (units, point, target) => Send(StrategyGame.Move(units, point, target));
             model.Stop = units => Send(StrategyGame.Stop(units));
             model.Repair = units => Send(StrategyGame.Repair(units));
+            model.SetAirSupport = (units, isAllowed) => Send(StrategyGame.SetAirSupport(units, isAllowed));
             model.Surrender = () => Send(StrategyGame.Surrender());
             model.ChangeMap = () => StrategyGame.Current.ChooseMap();
             model.AutoResolve = () => StrategyGame.Current.AutoResolve();
@@ -183,6 +186,17 @@ namespace RavenM.UI
 
         private void Update()
         {
+            try
+            {
+                planes.Update();
+            }
+            catch (Exception e)
+            {
+                if (Time.unscaledTime > nextPlaneError)
+                    Plugin.logger.LogError($"Cannot get into a plane: {e}");
+                nextPlaneError = Time.unscaledTime + 10f;
+            }
+
             try
             {
                 UpdateBoard();
@@ -292,6 +306,7 @@ namespace RavenM.UI
                 DrawRetreat();
             else
                 confirmRetreat = false;
+            planes.Draw();
             if (!IsShown)
                 return;
 
