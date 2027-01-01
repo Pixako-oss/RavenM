@@ -25,6 +25,12 @@ namespace RavenM.Vehicles
         public float HalfLength, HalfWidth, Draft;
         /// <summary>In meters per second</summary>
         public float TopSpeed;
+        /// <summary>In radians per second</summary>
+        public float TurnRate = 0.3f;
+        /// <summary>How fast it takes on a new speed, and how fast it stops to slide to the side. Per second.</summary>
+        public float Drag = 0.35f, SideDrag = 1.5f;
+        /// <summary>It only brings soldiers to the coast, so the captains don't fight with it</summary>
+        public bool IsTransport;
 
         public float X, Z, SpeedX, SpeedZ;
         /// <summary>In radians, 0 is to +Z and it grows to +X</summary>
@@ -34,6 +40,10 @@ namespace RavenM.Vehicles
 
         /// <summary>Does a captain of this game steer it?</summary>
         public bool IsLed;
+        /// <summary>Where the game itself would steer a ship that is idle: to the right and ahead, from -1 to 1</summary>
+        public float GameTurn, GameThrottle;
+        /// <summary>A bot steers it for the game, so it can be told to avoid something</summary>
+        public bool HasGameInput;
 
         // Decisions
         public Ship Target;
@@ -42,6 +52,15 @@ namespace RavenM.Vehicles
         /// <summary>To the right and ahead, from -1 to 1</summary>
         public float Turn, Throttle;
 
+        /// <summary>It stays behind the large ships of its team until it is safer</summary>
+        public bool IsWaiting;
+        /// <summary>It is idle, but has to take Turn and Throttle now to not run into something</summary>
+        public bool IsWarned;
+
+        internal bool IsShelling;
+        /// <summary>Where it will be in the next seconds</summary>
+        internal readonly float[] PlanX = new float[FleetTactics.STEPS], PlanZ = new float[FleetTactics.STEPS], PlanHeading = new float[FleetTactics.STEPS];
+        internal float PlanTime = -100f;
         internal float GoalX, GoalZ, WantedX, WantedZ, WantedSpeed;
         internal bool HasGoal, StaysAtGoal;
         internal int Side = 1;
@@ -59,13 +78,12 @@ namespace RavenM.Vehicles
     /// How bots fight with ships. Warships keep a distance that suits their guns and show their side to the enemy, so that all guns can
     /// shoot. Carriers and convoy ships stay far away from enemy warships, and some of several warships stay with them. Nobody sails into land or others.
     /// </summary>
-    public class FleetTactics
+    public partial class FleetTactics
     {
         /// <summary>Where the guns of a warship hit well</summary>
         public const float WARSHIP_RANGE = 450f;
         private const float WEAK_RANGE = 700f, HUNT_RANGE = 280f, BOAT_RANGE = 130f, BOAT_BIG_RANGE = 220f, BOAT_SIGHT = 900f, SUPPLY_DANGER = 500f;
         private const float MAX_SAFETY = 800f;
-        private const int COURSES = 32;
         private const float DEGREES = (float)Math.PI / 180f;
 
         /// <summary>A place on land that a team fights for</summary>
@@ -76,13 +94,15 @@ namespace RavenM.Vehicles
         }
 
         public readonly List<Ship> Ships = new List<Ship>();
+        /// <summary>Empty ships and wrecks. Nobody fights them, but nobody should run into them either.</summary>
+        public readonly List<Ship> Obstacles = new List<Ship>();
         public readonly List<Coast> Coasts = new List<Coast>();
 
         private readonly SeaChart chart;
         private readonly Random random;
         /// <summary>How far carriers and convoy ships stay away from enemy warships. Less on a small map.</summary>
         private readonly float safety;
-        private float time;
+        private float time, lastWave;
 
         public FleetTactics(SeaChart chart, int seed = 0)
         {
@@ -103,23 +123,40 @@ namespace RavenM.Vehicles
         }
 
         /// <summary>
-        /// Call this a few times per second.
+        /// Call this a few times per second for each part of the ships, one part after the other, so that no frame has to wait for all of them.
         /// </summary>
-        public void Update(float now)
+        public void Update(float now, int part = 0, int parts = 1)
         {
             time = now;
-            ChooseEscorts();
-            foreach (var ship in Ships)
+            if (part == 0)
             {
+                float step = Math.Max(0f, Math.Min(1f, now - lastWave));
+                lastWave = now;
+                ChooseEscorts();
+                UpdateWaves(step);
+            }
+            for (int i = part; i < Ships.Count; i += parts)
+            {
+                var ship = Ships[i];
+                ship.IsWarned = ship.IsShelling = false;
                 if (!ship.IsLed)
                 {
                     ship.IsIdle = true;
+                    ship.IsWaiting = false;
+                    Warn(ship);
                     continue;
                 }
                 ship.HasGoal = ship.StaysAtGoal = false;
                 ship.WantedX = ship.WantedZ = ship.WantedSpeed = 0f;
                 ChooseTarget(ship);
-                if (ship.Kind == ShipKind.Carrier)
+                ship.IsWaiting = MustWait(ship);
+                if (ship.Kind == ShipKind.Boat && !ship.IsWaiting)
+                    ship.HasPlace = false;
+                if (ship.IsWaiting)
+                    Wait(ship);
+                else if (ship.IsTransport)
+                    ship.IsIdle = true;
+                else if (ship.Kind == ShipKind.Carrier)
                     KeepAway(ship);
                 else if (ship.Kind == ShipKind.Convoy)
                     LeadConvoy(ship);
@@ -127,7 +164,9 @@ namespace RavenM.Vehicles
                     LeadWarship(ship);
                 if (ship.HasGoal)
                     Travel(ship);
-                if (!ship.IsIdle)
+                if (ship.IsIdle)
+                    Warn(ship);
+                else
                     Steer(ship);
             }
         }
@@ -352,6 +391,7 @@ namespace RavenM.Vehicles
             if (Distance(ship.X, ship.Z, ship.PlaceX, ship.PlaceZ) > 50f)
                 return;
             // All guns to the coast
+            ship.IsShelling = true;
             ship.HasGoal = false;
             float bearing = (float)Math.Atan2(ship.CourseX - ship.X, ship.CourseZ - ship.Z), side = Difference(bearing, ship.Heading) > 0f ? 80f : -80f;
             ship.WantedX = (float)Math.Sin(bearing + side * DEGREES);
@@ -411,148 +451,6 @@ namespace RavenM.Vehicles
             ship.WantedX = dx / length;
             ship.WantedZ = dz / length;
             ship.WantedSpeed = ship.StaysAtGoal ? Math.Max(0.25f, Math.Min(1f, distance / (ship.HalfLength + 60f))) : 1f;
-        }
-
-        /// <summary>
-        /// Takes the course closest to the wanted one that doesn't lead into land or another ship.
-        /// </summary>
-        private void Steer(Ship ship)
-        {
-            float forwardX = (float)Math.Sin(ship.Heading), forwardZ = (float)Math.Cos(ship.Heading);
-            float speed = ship.SpeedX * forwardX + ship.SpeedZ * forwardZ;
-            bool wantsTurn = ship.WantedX != 0f || ship.WantedZ != 0f;
-            if (!wantsTurn)
-            {
-                ship.WantedX = forwardX;
-                ship.WantedZ = forwardZ;
-            }
-
-            var layer = LayerOf(ship);
-            float space = SpaceOf(ship);
-            // It stands too close to land already, for example at a pier.
-            float here = chart.SpaceAt(layer, ship.X, ship.Z);
-            bool isClose = here < ship.HalfLength * 0.8f;
-            space = Math.Min(space, Math.Max(ship.HalfWidth * 0.5f, here * 0.9f));
-            float ahead = ship.HalfLength + Math.Max(8f, ship.TopSpeed) * 8f;
-            float pace = Math.Max(ship.TopSpeed * ship.WantedSpeed, 1f);
-            float best = float.MinValue, courseX = forwardX, courseZ = forwardZ, room = ahead, risk = 0f;
-            for (int i = -1; i < COURSES; i++)
-            {
-                float angle = i * 2f * (float)Math.PI / COURSES, x = i < 0 ? ship.WantedX : (float)Math.Sin(angle), z = i < 0 ? ship.WantedZ : (float)Math.Cos(angle);
-                float way = chart.FreeWay(layer, ship.X, ship.Z, x, z, space, ahead);
-                float crash = ship.WantedSpeed > 0f ? RiskOf(ship, x, z, pace) : 0f;
-                // Both ends of a long ship swing out when it turns.
-                float wide = chart.FreeWay(layer, ship.X, ship.Z, x, z, Math.Max(space, Math.Min(ship.HalfLength * 0.8f + 5f, here * 0.9f)), ahead);
-                float score = x * ship.WantedX + z * ship.WantedZ + 0.15f * (x * forwardX + z * forwardZ);
-                score -= 2f * (1f - way / ahead) + (1f - wide / ahead) + (way < ship.HalfLength + 10f ? 2f : 0f) + 5f * crash;
-                if (isClose)
-                    score += Math.Max(-1f, Math.Min(1f, (chart.SpaceAt(layer, ship.X + x * 30f, ship.Z + z * 30f) - here) / 30f));
-                if (score <= best)
-                    continue;
-                best = score;
-                courseX = x;
-                courseZ = z;
-                room = way;
-                risk = crash;
-            }
-
-            float error = Difference(ship.Heading, (float)Math.Atan2(courseX, courseZ));
-            ship.Turn = Math.Max(-1f, Math.Min(1f, error / (18f * DEGREES)));
-            float throttle = ship.WantedSpeed;
-            // Slower in narrow places, and when it still looks somewhere else
-            float free = chart.FreeWay(layer, ship.X, ship.Z, forwardX, forwardZ, space, ahead);
-            throttle *= Math.Min(1f, Math.Max(0.15f, (free - ship.HalfLength) / (ahead - ship.HalfLength) * 1.5f));
-            if (Math.Abs(error) > 60f * DEGREES)
-                throttle *= 0.5f;
-            if (risk > 0.5f)
-                throttle *= 0.4f;
-            float limit = throttle * ship.TopSpeed;
-            ship.Throttle = ship.WantedSpeed <= 0f ? Math.Max(-1f, Math.Min(1f, -speed * 0.5f)) : speed > limit + 1f ? -0.6f : throttle;
-            float behind = chart.FreeWay(layer, ship.X, ship.Z, -forwardX, -forwardZ, space, ship.HalfLength + 30f);
-            if (free < ship.HalfLength + 10f && Math.Abs(error) > 20f * DEGREES && speed < 2f)
-                ship.Throttle = behind > ship.HalfLength + 10f ? -0.6f : 0f;
-            if (ship.WantedSpeed <= 0f && !wantsTurn)
-                ship.Turn = 0f;
-
-            // Nothing moves, whatever the chart says.
-            bool isStill = ship.WantedSpeed > 0f && Math.Abs(speed) < 0.6f;
-            if (!isStill)
-                ship.StuckSince = -1f;
-            else if (ship.StuckSince < 0f)
-                ship.StuckSince = time;
-            else if (time - ship.StuckSince > 8f)
-            {
-                ship.BackUntil = time + 7f;
-                ship.StuckSince = -1f;
-                ship.Side = -ship.Side;
-            }
-            if (time < ship.BackUntil)
-            {
-                ship.Throttle = behind > ship.HalfLength + 10f ? -1f : 0.5f;
-                ship.Turn = ship.Side * 0.5f;
-            }
-        }
-
-        /// <summary>
-        /// How likely this course leads into another ship, from 0 to 1. Everyone is expected to go on like now.
-        /// </summary>
-        private float RiskOf(Ship ship, float x, float z, float speed)
-        {
-            float most = 0f;
-            foreach (var other in Ships)
-            {
-                if (other == ship)
-                    continue;
-                // Distances are to the line from the bow to the stern of the other one, as big ships are very long.
-                float sin = (float)Math.Sin(other.Heading) * other.HalfLength, cos = (float)Math.Cos(other.Heading) * other.HalfLength;
-                float reach = ship.HalfWidth + other.HalfWidth + ship.HalfLength * 0.7f + 10f;
-                // Small ones get out of the way of big ones.
-                if (ship.Kind != ShipKind.Boat && other.Kind == ShipKind.Boat)
-                    reach *= 0.5f;
-                float now = ToSegment(ship.X, ship.Z, other.X - sin, other.Z - cos, other.X + sin, other.Z + cos);
-                if (now > reach + 25f * (speed + 15f))
-                    continue;
-                for (float t = 2f; t <= 24f; t += t < 10f ? 2f : 3f)
-                {
-                    float otherX = other.X + other.SpeedX * t, otherZ = other.Z + other.SpeedZ * t;
-                    float distance = ToSegment(ship.X + x * speed * t, ship.Z + z * speed * t, otherX - sin, otherZ - cos, otherX + sin, otherZ + cos);
-                    // It is fine to get away from someone who is too close.
-                    if (distance >= reach || now < reach && distance > now)
-                        continue;
-                    most = Math.Max(most, (1f - t / 30f) * Math.Min(1f, 0.4f + (reach - distance) / reach));
-                    break;
-                }
-            }
-            return most;
-        }
-
-        /// <summary>
-        /// For boats that the game steers: should it stop now because a bigger one is in the way?
-        /// </summary>
-        public bool MustGiveWay(Ship ship, out float turn)
-        {
-            turn = 0f;
-            float speed = (float)Math.Sqrt(ship.SpeedX * ship.SpeedX + ship.SpeedZ * ship.SpeedZ);
-            if (speed < 1f)
-                return false;
-            foreach (var other in Ships)
-            {
-                if (other == ship || other.Kind == ShipKind.Boat)
-                    continue;
-                for (float t = 1f; t <= 5f; t += 1f)
-                {
-                    float x = ship.X + ship.SpeedX * t - other.X - other.SpeedX * t, z = ship.Z + ship.SpeedZ * t - other.Z - other.SpeedZ * t;
-                    // In the space of the other ship, as these are long
-                    float sin = (float)Math.Sin(other.Heading), cos = (float)Math.Cos(other.Heading), along = x * sin + z * cos, across = x * cos - z * sin;
-                    if (Math.Abs(along) > other.HalfLength + ship.HalfLength + 4f || Math.Abs(across) > other.HalfWidth + ship.HalfLength + 4f)
-                        continue;
-                    // Away from its middle
-                    float side = Difference(ship.Heading, (float)Math.Atan2(other.X - ship.X, other.Z - ship.Z));
-                    turn = side > 0f ? -1f : 1f;
-                    return true;
-                }
-            }
-            return false;
         }
 
         #endregion

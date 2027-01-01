@@ -11,7 +11,8 @@ namespace RavenM.Strategy
     {
         // The ground, buildings, and vehicles.
         private const int SOLID = 1 | 1 << 12;
-        private const float SPACE = 4f;
+        /// <summary>To each side: enough to turn without touching the next ship, or what has to do if there is no such place</summary>
+        private const float SPACE = 15f, LEAST_SPACE = 4f;
         private const float CLEAR = 0.7f;
         private const float MAX_DISTANCE = 340f;
 
@@ -19,6 +20,11 @@ namespace RavenM.Strategy
         /// The closest free place to where the team has its boats, looking to the enemy if possible.
         /// </summary>
         public static bool TryFind(VehicleModel model, int team, out Vector3 position, out Quaternion rotation)
+        {
+            return TryFind(model, team, SPACE, out position, out rotation) || TryFind(model, team, LEAST_SPACE, out position, out rotation);
+        }
+
+        private static bool TryFind(VehicleModel model, int team, float space, out Vector3 position, out Quaternion rotation)
         {
             position = Vector3.zero;
             rotation = Quaternion.identity;
@@ -47,7 +53,7 @@ namespace RavenM.Strategy
                     for (int turn = 0; turn < 12; turn++)
                     {
                         var facing = Quaternion.Euler(0f, yaw + (turn + 1) / 2 * (turn % 2 == 0 ? 30f : -30f), 0f);
-                        if (!HasRoom(model, place, facing))
+                        if (!HasRoom(model, place, facing, space))
                             continue;
                         position = place;
                         rotation = facing;
@@ -69,9 +75,9 @@ namespace RavenM.Strategy
                 && hit.point.y < place.y - draft - CLEAR;
         }
 
-        private static bool HasRoom(VehicleModel model, Vector3 place, Quaternion facing)
+        private static bool HasRoom(VehicleModel model, Vector3 place, Quaternion facing, float space)
         {
-            float width = model.Size.X / 2f + SPACE, length = model.Size.Z / 2f + SPACE;
+            float width = model.Size.X / 2f + space, length = model.Size.Z / 2f + space;
             for (int i = -4; i <= 4; i++)
             {
                 for (int side = -1; side <= 1; side++)
