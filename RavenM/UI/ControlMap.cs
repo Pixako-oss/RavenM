@@ -6,23 +6,32 @@ using UnityEngine;
 namespace RavenM.UI
 {
     /// <summary>
-    /// The picture of the Earth with the land that each team controls, and the front line between them.
+    /// The picture of the Earth, and what lies over it: the land that each team controls, and the front line between them.
     /// </summary>
     public class ControlMap
     {
         private const float INTERVAL = 1f;
-        // The lines between the regions of Conquest, which are part of the picture.
-        private const int BORDER_WIDTH = 2;
+        // Of 255
+        private const float TINT = 165f;
+        // How many cells away a color can still be seen
+        private const float REACH = 1.5f;
+        private const float TEAM_LIGHT = 0.75f;
+        private const float EDGE_LIGHT = 0.23f;
 
         private static readonly Color32 FRONT = new Color32(255, 236, 190, 255);
 
+        /// <summary>
+        /// The Earth itself. It is large, so it stays as it is, and only what lies over it is painted.
+        /// </summary>
+        public readonly Texture2D Earth;
+
         private readonly Texture2D texture;
-        private readonly Color32[] original;
-        private readonly Color32[] pixels;
-        private readonly bool[] isLand;
+        private readonly Color32[] pixels = new Color32[EarthBoard.COLUMNS * EarthBoard.ROWS];
+        private readonly bool[] isLand = new bool[EarthBoard.COLUMNS * EarthBoard.ROWS];
 
         private readonly int columns = EarthGrid.Instance.Columns;
         private readonly int rows = EarthGrid.Instance.Rows;
+        // Pixels for each cell of the grid
         private readonly int size = EarthBoard.COLUMNS / EarthGrid.Instance.Columns;
 
         // What is painted.
@@ -34,29 +43,26 @@ namespace RavenM.UI
 
         public ControlMap()
         {
-            texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+            // The smaller versions of it are used when the whole Earth is shown.
+            Earth = new Texture2D(2, 2, TextureFormat.RGB24, true)
             {
                 hideFlags = HideFlags.HideAndDontSave,
-                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear,
             };
-            texture.LoadImage(EarthMap.ReadResource("earth.jpg"));
-            original = texture.GetPixels32();
-            texture.Resize(EarthBoard.COLUMNS, EarthBoard.ROWS, TextureFormat.RGBA32, false);
+            Earth.LoadImage(EarthMap.ReadResource("earth_large.jpg"), true);
+            Loop(Earth);
 
-            var regions = new byte[original.Length];
-            for (int i = 0; i < regions.Length; i++)
-                regions[i] = ConquestLandscape.SEA;
+            texture = new Texture2D(EarthBoard.COLUMNS, EarthBoard.ROWS, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            Loop(texture);
             EarthMap.ReadRegions(EarthMap.ReadResource("earth.regions"), (city, start, length) =>
             {
                 for (int i = start; i < start + length; i++)
-                    regions[i] = (byte)city;
+                    isLand[i] = city != ConquestLandscape.SEA;
             });
-            isLand = new bool[regions.Length];
-            for (int i = 0; i < regions.Length; i++)
-                isLand[i] = regions[i] != ConquestLandscape.SEA;
-            RemoveBorders(regions);
 
-            pixels = (Color32[])original.Clone();
             shown = new sbyte[columns * rows];
             isOld = new bool[shown.Length];
             for (int i = 0; i < shown.Length; i++)
@@ -65,58 +71,12 @@ namespace RavenM.UI
         }
 
         /// <summary>
-        /// Fill the lines with the colors next to them.
+        /// The left and the right edge of the Earth meet, but not the top and the bottom.
         /// </summary>
-        private void RemoveBorders(byte[] regions)
+        public static void Loop(Texture2D texture)
         {
-            const int WIDTH = EarthBoard.COLUMNS, HEIGHT = EarthBoard.ROWS;
-            var isBorder = new bool[regions.Length];
-            for (int y = 0; y < HEIGHT; y++)
-            {
-                for (int x = 0; x < WIDTH; x++)
-                {
-                    int i = y * WIDTH + x;
-                    bool isRight = x + 1 < WIDTH && isLand[i] && isLand[i + 1] && regions[i] != regions[i + 1];
-                    bool isAbove = y + 1 < HEIGHT && isLand[i] && isLand[i + WIDTH] && regions[i] != regions[i + WIDTH];
-                    if (!isRight && !isAbove)
-                        continue;
-                    for (int v = Math.Max(0, y - BORDER_WIDTH); v <= Math.Min(HEIGHT - 1, y + BORDER_WIDTH); v++)
-                    {
-                        for (int u = Math.Max(0, x - BORDER_WIDTH); u <= Math.Min(WIDTH - 1, x + BORDER_WIDTH); u++)
-                            isBorder[v * WIDTH + u] |= isLand[v * WIDTH + u];
-                    }
-                }
-            }
-
-            // From the edges of each line to its middle.
-            for (int round = 0; round <= BORDER_WIDTH * 2; round++)
-            {
-                var wasBorder = (bool[])isBorder.Clone();
-                for (int i = 0; i < isBorder.Length; i++)
-                {
-                    if (!wasBorder[i])
-                        continue;
-                    int r = 0, g = 0, b = 0, count = 0;
-                    int x = i % WIDTH, y = i / WIDTH;
-                    for (int v = Math.Max(0, y - 1); v <= Math.Min(HEIGHT - 1, y + 1); v++)
-                    {
-                        for (int u = Math.Max(0, x - 1); u <= Math.Min(WIDTH - 1, x + 1); u++)
-                        {
-                            int next = v * WIDTH + u;
-                            if (wasBorder[next] || !isLand[next])
-                                continue;
-                            r += original[next].r;
-                            g += original[next].g;
-                            b += original[next].b;
-                            count++;
-                        }
-                    }
-                    if (count == 0)
-                        continue;
-                    original[i] = new Color32((byte)(r / count), (byte)(g / count), (byte)(b / count), 255);
-                    isBorder[i] = false;
-                }
-            }
+            texture.wrapModeU = TextureWrapMode.Repeat;
+            texture.wrapModeV = TextureWrapMode.Clamp;
         }
 
         /// <param name="team">Only show the changes that this team can see, or -1 for all</param>
@@ -191,28 +151,30 @@ namespace RavenM.UI
                     int x = column * size + u, y = row * size + v;
                     // Unity starts at the bottom.
                     int i = (EarthBoard.ROWS - 1 - y) * EarthBoard.COLUMNS + x;
-                    if (isLand[i])
-                        pixels[i] = GetColor(original[i], x, y);
+                    var color = GetColor(x, y);
+                    // The sea keeps the color, so that the coast doesn't get a dark edge.
+                    pixels[i] = isLand[i] ? color : new Color32(color.r, color.g, color.b, 0);
                 }
             }
         }
 
-        private Color32 GetColor(Color32 color, int x, int y)
+        /// <summary>
+        /// Soft edges, as the picture is smaller than the screen when it is zoomed in.
+        /// </summary>
+        private Color32 GetColor(int x, int y)
         {
             // How much of the land around this pixel belongs to each team, which gives smooth lines.
             float placeX = (x + 0.5f) / size - 0.5f, placeY = (y + 0.5f) / size - 0.5f;
-            int left = Mathf.FloorToInt(placeX), top = Mathf.FloorToInt(placeY);
+            int column = x / size, row = y / size;
             float blue = 0f, red = 0f, all = 0f;
-            for (int v = 0; v < 2; v++)
+            for (int v = Math.Max(0, row - 1); v <= Math.Min(rows - 1, row + 1); v++)
             {
-                for (int u = 0; u < 2; u++)
+                for (int u = column - 1; u <= column + 1; u++)
                 {
-                    if (top + v < 0 || top + v >= rows)
-                        continue;
-                    int cell = (top + v) * columns + (left + u + columns) % columns;
+                    int cell = v * columns + (u + columns) % columns;
                     if (EarthGrid.Instance.LandPartOf(cell) == 0)
                         continue;
-                    float weight = (1f - Mathf.Abs(placeX - left - u)) * (1f - Mathf.Abs(placeY - top - v));
+                    float weight = (REACH - Math.Abs(placeX - u)) * (REACH - Math.Abs(placeY - v));
                     all += weight;
                     if (shown[cell] == 0)
                         blue += weight;
@@ -220,21 +182,21 @@ namespace RavenM.UI
                         red += weight;
                 }
             }
-            if (all <= 0f)
-                return color;
+            if (blue + red <= 0f)
+                return default;
             blue /= all;
             red /= all;
 
-            if (blue + red > 0.6f && Mathf.Abs(blue - red) < 0.45f)
-                return FRONT;
-            float most = Mathf.Max(blue, red);
-            if (most < 0.5f)
-                return color;
             var team = EarthMap.TEAMS[blue > red ? 0 : 1];
+            float held = blue + red;
             // A darker edge to the land of nobody
-            int strength = blue + red < 0.8f ? 60 : 90 + ((color.r * 2 + color.g * 5 + color.b) >> 3);
-            return new Color32(EarthMap.Mix(color.r, team.r * strength >> 8), EarthMap.Mix(color.g, team.g * strength >> 8), EarthMap.Mix(color.b, team.b * strength >> 8), 255);
+            float light = EDGE_LIGHT + (TEAM_LIGHT - EDGE_LIGHT) * Mathf.Clamp01((held - 0.5f) / 0.4f);
+            float alpha = TINT * Mathf.Clamp01((held - 0.35f) / 0.2f);
+            float front = held > 0.6f ? Mathf.Clamp01((Mathf.Min(blue, red) * 2f - 0.3f) / 0.25f) : 0f;
+            return new Color32(Blend(team.r * light, FRONT.r, front), Blend(team.g * light, FRONT.g, front), Blend(team.b * light, FRONT.b, front), Blend(alpha, 255f, front));
         }
+
+        private static byte Blend(float from, float to, float part) => (byte)(from + (to - from) * part);
 
         private void Upload()
         {

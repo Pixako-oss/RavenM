@@ -79,7 +79,7 @@ namespace RavenM.UI
     {
         private const float SIDEBAR_WIDTH = 460f;
         private const float TOP = 84f;
-        private const float MAX_ZOOM = 7f;
+        private const float MAX_ZOOM = 14f;
         private const float COUNTER_WIDTH = 46f;
         private const float COUNTER_HEIGHT = 28f;
         private const float DRAG_DISTANCE = 6f;
@@ -117,6 +117,9 @@ namespace RavenM.UI
         private Vector2 center = new Vector2(EarthBoard.WIDTH / 2f, 0.5f);
         private Rect map;
         private float scale = 1f;
+
+        // The cities whose names are shown, and where.
+        private readonly Dictionary<int, Rect> named = new Dictionary<int, Rect>();
 
         // Which mouse button is held on the map, or -1.
         private int heldButton = -1;
@@ -203,11 +206,13 @@ namespace RavenM.UI
 
         private Vector2 ToScreen(BoardPoint point)
         {
-            // The side of the Earth that is closer to the middle of the map.
-            float x = center.x + (zoom > 1f ? BoardPoint.DeltaX(center.x, point.X) : point.X - center.x);
-            return new Vector2(map.center.x + (x - center.x) * scale, map.center.y + (point.Y - center.y) * scale);
+            // The Earth is round, so there is always a shorter way from the middle of the map.
+            return new Vector2(map.center.x + BoardPoint.DeltaX(center.x, point.X) * scale, map.center.y + (point.Y - center.y) * scale);
         }
 
+        /// <summary>
+        /// May be over the edge of the board, where it goes on from the other side.
+        /// </summary>
         private BoardPoint ToBoard(Vector2 position)
         {
             return new BoardPoint((position.x - map.center.x) / scale + center.x, (position.y - map.center.y) / scale + center.y);
@@ -224,9 +229,9 @@ namespace RavenM.UI
         {
             zoom = Mathf.Clamp(zoom, 1f, MAX_ZOOM);
             scale = Mathf.Min(map.width / EarthBoard.WIDTH, map.height) * zoom;
-            // Stay on the Earth. A side with room to spare is centered.
-            float width = map.width / scale / 2f, height = map.height / scale / 2f;
-            center.x = width * 2f >= EarthBoard.WIDTH ? EarthBoard.WIDTH / 2f : Mathf.Clamp(center.x, width, EarthBoard.WIDTH - width);
+            // It goes around the Earth, but not over the poles. If there is room to spare there, it is centered.
+            float height = map.height / scale / 2f;
+            center.x = Mathf.Repeat(center.x, EarthBoard.WIDTH);
             center.y = height * 2f >= 1f ? 0.5f : Mathf.Clamp(center.y, height, 1f - height);
         }
 
@@ -256,8 +261,11 @@ namespace RavenM.UI
                         DrawRoutes(model);
                         DrawAirRange(state);
                     }
+                    ChooseNames(model);
                     for (int i = 0; i < state.Cities.Count; i++)
                         DrawCity(model, i);
+                    foreach (var name in named)
+                        Shadowed(new Rect(name.Value.center.x - 100f, name.Value.y, 200f, 22f), state.Cities[name.Key].Name, 17);
                     foreach (var stack in stacks)
                         DrawStack(model, stack);
                     if (state.Battle != null)
@@ -283,14 +291,16 @@ namespace RavenM.UI
             var state = model.State;
             // It also knows what this side can see.
             var shadow = state != null && state.IsStarted ? (shade ??= new BoardShade()).GetTexture(state, model.FogTeam) : null;
-            var texture = (earth ??= new ControlMap()).GetTexture(state, model.FogTeam, x => shade.IsSeen(x));
-            float left = Mathf.Max(0f, ToBoardX(map.x)), right = Mathf.Min(EarthBoard.WIDTH, ToBoardX(map.xMax));
+            var control = (earth ??= new ControlMap()).GetTexture(state, model.FogTeam, x => shade.IsSeen(x));
+            // Never more than once around.
+            float left = Mathf.Max(center.x - EarthBoard.WIDTH / 2f, ToBoardX(map.x)), right = Mathf.Min(center.x + EarthBoard.WIDTH / 2f, ToBoardX(map.xMax));
             float top = Mathf.Max(0f, ToBoardY(map.y)), bottom = Mathf.Min(1f, ToBoardY(map.yMax));
             var area = Rect.MinMaxRect(map.center.x + (left - center.x) * scale, map.center.y + (top - center.y) * scale,
                 map.center.x + (right - center.x) * scale, map.center.y + (bottom - center.y) * scale);
-            // Textures start at the bottom.
+            // Textures start at the bottom. To the left and the right they repeat.
             var part = new Rect(left / EarthBoard.WIDTH, 1f - bottom, (right - left) / EarthBoard.WIDTH, bottom - top);
-            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), texture, part);
+            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), earth.Earth, part);
+            GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), control, part);
             if (shadow != null)
                 GUI.DrawTextureWithTexCoords(MenuGui.ToPixels(area), shadow, part);
         }
@@ -366,8 +376,8 @@ namespace RavenM.UI
         private void ExtendLine(Vector2 mouse)
         {
             mouse = new Vector2(Mathf.Clamp(mouse.x, map.x, map.xMax), Mathf.Clamp(mouse.y, map.y, map.yMax));
-            var point = ToBoard(mouse);
-            point = new BoardPoint(Mathf.Clamp(point.X, 0f, EarthBoard.WIDTH - 0.001f), Mathf.Clamp(point.Y, 0f, 0.999f));
+            var point = ToBoard(mouse).Wrapped();
+            point.Y = Mathf.Clamp(point.Y, 0f, 0.999f);
             if (line.Count > 0 && Vector2.Distance(ToScreen(line[line.Count - 1]), mouse) < 12f)
                 return;
             line.Add(point);
@@ -390,6 +400,32 @@ namespace RavenM.UI
             }
         }
 
+        private static Rect NameArea(Vector2 place, string name)
+        {
+            float width = name.Length * 8.5f;
+            return new Rect(place.x - width / 2f, place.y + 8f, width, 20f);
+        }
+
+        /// <summary>
+        /// Only the names that have enough room. The others show up closer to the ground, or under the mouse.
+        /// </summary>
+        private void ChooseNames(StrategyModel model)
+        {
+            var cities = model.State.Cities;
+            int hovered = MenuGui.IsHovered(map) && !isDragging ? CityAt(model.State, MousePosition) : -1;
+            named.Clear();
+            bool IsImportant(int x) => x == hovered || x == selectedCity || !model.State.IsStarted && x == model.OwnPick;
+            foreach (int i in Enumerable.Range(0, cities.Count).OrderByDescending(IsImportant).ThenByDescending(x => cities[x].Income))
+            {
+                var place = ToScreen(cities[i].Position);
+                if (!Expand(map, 30f).Contains(place))
+                    continue;
+                var area = NameArea(place, cities[i].Name);
+                if (IsImportant(i) || named.All(x => !x.Value.Overlaps(area)))
+                    named[i] = area;
+            }
+        }
+
         private void DrawCity(StrategyModel model, int index)
         {
             var state = model.State;
@@ -409,7 +445,6 @@ namespace RavenM.UI
                 MenuGui.Fill(bar, Color.black);
                 MenuGui.Fill(new Rect(bar.x + 1f, bar.y + 1f, (bar.width - 2f) * Mathf.Clamp01(city.Capture), 4f), TeamColor(city.Capturer));
             }
-            Shadowed(new Rect(place.x - 100f, place.y + 8f, 200f, 22f), city.Name, 17);
         }
 
         private static void Shadowed(Rect area, string text, int size, TextAnchor anchor = TextAnchor.UpperCenter)
@@ -607,12 +642,25 @@ namespace RavenM.UI
 
         private int CityAt(StrategyState state, Vector2 mouse)
         {
-            return state.Cities.FindIndex(x =>
+            int best = -1;
+            float distance = 14f;
+            for (int i = 0; i < state.Cities.Count; i++)
             {
-                var place = ToScreen(x.Position);
-                return Mathf.Abs(place.x - mouse.x) < 14f && Mathf.Abs(place.y - mouse.y) < 14f
-                    || Mathf.Abs(place.x - mouse.x) < 45f && mouse.y > place.y && mouse.y < place.y + 28f;
-            });
+                var away = ToScreen(state.Cities[i].Position) - mouse;
+                if (Mathf.Max(Mathf.Abs(away.x), Mathf.Abs(away.y)) >= distance)
+                    continue;
+                distance = Mathf.Max(Mathf.Abs(away.x), Mathf.Abs(away.y));
+                best = i;
+            }
+            // The names of some cities are right next to another one.
+            if (best != -1 && distance <= 8f)
+                return best;
+            foreach (var name in named)
+            {
+                if (name.Value.Contains(mouse))
+                    return name.Key;
+            }
+            return best;
         }
 
         private void SelectAt(StrategyModel model, List<Stack> stacks, Vector2 mouse)
@@ -642,7 +690,7 @@ namespace RavenM.UI
             if (!model.CanCommand || selected.Count == 0)
                 return;
             var state = model.State;
-            var point = ToBoard(mouse);
+            var point = ToBoard(mouse).Wrapped();
             int target = -1;
             var enemy = stacks.LastOrDefault(x => x.Units[0].Team != model.Team && x.Area.Contains(mouse));
             if (enemy != null)
@@ -677,7 +725,7 @@ namespace RavenM.UI
             int time = (int)state.Time;
             MenuGui.Label(new Rect(420f, 14f, 160f, 56f), $"{time / 60}:{time % 60:00}", 30, MenuGui.DIM);
             float x = 560f;
-            string[] names = { "PAUSE", "1x", "2x", "4x" };
+            string[] names = { "PAUSE", "1x", "2x", "4x", "8x" };
             for (int i = 0; i < StrategyState.SPEEDS.Length; i++)
             {
                 float width = i == 0 ? 110f : 62f;
@@ -811,7 +859,7 @@ namespace RavenM.UI
         private void DrawHelp(StrategyModel model, float x, ref float y, float width, float bottom)
         {
             string help = model.Team == -1 ? "You are watching. Choose a side in the lobby to command it."
-                : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map\nMouse wheel: zoom\nSpace: pause\n\n"
+                : "Left click: select a city or divisions\nShift or a frame: select more\nRight click: move, attack or go on board\nDrag with the right button: move the map, all the way around the Earth\nMouse wheel: zoom\nSpace: pause\n\n"
                 + (model.FogTeam != -1 ? "You only see enemies close to your cities and divisions. " : string.Empty) + "Battles in the dark part of the map are at night.\n\n"
                 + "Divisions take the land that they move through. Cities give you money. Hold one for a few seconds to take it.\n\nTo cross the sea, send troops to a place on the other side. A free naval division will carry them.\n\nPlanes join battles in their range on their own. They can only land in your cities and on aircraft carriers.\n\nYou lose when your last city falls.";
             Text(x, ref y, width, help, 18, MenuGui.DIM);

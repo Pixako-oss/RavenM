@@ -10,7 +10,7 @@ namespace RavenM.Strategy
     public class StrategyAI
     {
         private const float INTERVAL = 2f; // seconds on the board
-        private const float HOME_RADIUS = 0.02f;
+        private const float HOME_RADIUS = 0.01f;
 
         private readonly int team;
         private readonly Random random;
@@ -49,7 +49,7 @@ namespace RavenM.Strategy
         {
             int enemy = state.Picks[1 - team];
             var cities = Enumerable.Range(0, state.Cities.Count)
-                .Where(x => enemy == -1 || state.Cities[x].Position.DistanceTo(state.Cities[enemy].Position) > 0.15f).ToList();
+                .Where(x => enemy == -1 || state.Cities[x].Position.DistanceTo(state.Cities[enemy].Position) > 0.1f).ToList();
             var order = new SimpleJSON.JSONObject();
             order["type"] = "pick";
             order["city"] = cities[random.Next(cities.Count)];
@@ -131,8 +131,8 @@ namespace RavenM.Strategy
 
             // Someone is taking one of ours.
             var threatened = NearestCity(state, unit, x => x.Owner == team && state.Units.Any(u => u.Team != team && state.IsLand(u) && !u.IsAboard
-                && u.Retreat <= 0f && u.Position.DistanceTo(x.Position) < 0.05f && state.CanSee(team, u)));
-            if (threatened != null && threatened.Position.DistanceTo(unit.Position) < 0.12f && Around(state, threatened.Position, team) < Around(state, threatened.Position, 1 - team) * 1.5f)
+                && u.Retreat <= 0f && u.Position.DistanceTo(x.Position) < 0.025f && state.CanSee(team, u)));
+            if (threatened != null && threatened.Position.DistanceTo(unit.Position) < 0.06f && Around(state, threatened.Position, team) < Around(state, threatened.Position, 1 - team) * 1.5f)
             {
                 GoTo(state, unit, threatened.Position);
                 return;
@@ -170,14 +170,14 @@ namespace RavenM.Strategy
                 return;
             float ToEnemy(BoardPoint position) => enemies.Min(x => x.DistanceTo(position));
             var best = state.Cities.Where(x => x.Owner == team).OrderBy(x => ToEnemy(x.Position)).FirstOrDefault();
-            if (best != null && ToEnemy(best.Position) < ToEnemy(unit.Position) - 0.02f)
+            if (best != null && ToEnemy(best.Position) < ToEnemy(unit.Position) - 0.01f)
                 GoTo(state, unit, best.Position);
         }
 
         private static bool IsTaken(StrategyState state, StrategyUnit unit, StrategyCity city)
         {
             return city.Owner == -1 && state.Units.Any(x => x != unit && x.Team == unit.Team
-                && (x.Goal ?? (x.IsMoving ? x.Path[x.Path.Count - 1] : x.Position)).DistanceTo(city.Position) < 0.01f);
+                && (x.Goal ?? (x.IsMoving ? x.Path[x.Path.Count - 1] : x.Position)).DistanceTo(city.Position) < 0.005f);
         }
 
         /// <param name="side">Of the enemy, only those that we can see count.</param>

@@ -14,12 +14,12 @@ namespace RavenM.Strategy
         /// <summary>
         /// The land that a division controls around itself.
         /// </summary>
-        private const float CLAIM_RADIUS = 0.016f;
-        private const float START_RADIUS = 0.03f;
+        private const float CLAIM_RADIUS = 0.008f;
+        private const float START_RADIUS = 0.015f;
         /// <summary>
         /// The land this close to a city belongs to whoever holds it.
         /// </summary>
-        private const float CITY_LAND = 0.012f;
+        private const float CITY_LAND = 0.006f;
         // In seconds. Land that nobody defends slowly joins the side next to it.
         private const int SPREAD_INTERVAL = 3;
         private const int ISLAND_INTERVAL = 12;
