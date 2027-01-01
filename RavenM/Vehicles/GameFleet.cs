@@ -21,21 +21,30 @@ namespace RavenM.Vehicles
             /// <summary>What the squad was allowed to do before we took over</summary>
             public Squad Squad;
             public bool AskedForOrders;
+            /// <summary>When a bot last steered it for the game</summary>
+            public float LastInput = -10f;
+            /// <summary>Since when it has to avoid something. Negative if it doesn't.</summary>
+            public float WarnedSince = -1f;
         }
 
         private const int GROUND = 1;
-        private const float INTERVAL = 0.25f, CREW_TIME = 12f;
-        private const int CELLS_PER_FRAME = 500;
+        private const float INTERVAL = 0.25f, CREW_TIME = 12f, PATIENCE = 25f;
+        private const int CELLS_PER_FRAME = 300, PARTS = 4;
 
         private static readonly Dictionary<Vehicle, Vessel> vessels = new Dictionary<Vehicle, Vessel>();
         private static readonly Dictionary<AiActorController, Vessel> captains = new Dictionary<AiActorController, Vessel>();
+        /// <summary>Empty boats and wrecks</summary>
+        private static readonly Dictionary<Boat, Vessel> obstacles = new Dictionary<Boat, Vessel>();
         private static readonly List<Vehicle> gone = new List<Vehicle>();
         private static readonly RaycastHit[] hits = new RaycastHit[16];
+
+        private static readonly System.Reflection.MethodInfo issueMovement = AccessTools.Method(typeof(Squad), "IssueMovement");
+        private static readonly AccessTools.FieldRef<AiActorController, TimedAction> notStuck = AccessTools.FieldRefAccess<AiActorController, TimedAction>("vehicleIsNotStuckAction");
 
         private static FleetTactics tactics;
         private SeaChart chart;
         private SpawnPoint[] points;
-        private int nextCell;
+        private int nextCell, part;
         private float nextUpdate, lastUpdate;
 
         #region For the guns
@@ -81,12 +90,15 @@ namespace RavenM.Vehicles
                 Survey();
             if (Time.time >= nextUpdate)
             {
-                nextUpdate = Time.time + INTERVAL;
-                FindShips();
-                if (chart == null && vessels.Values.Any(x => x.Captain != null))
+                nextUpdate = Time.time + INTERVAL / PARTS;
+                if (part == 0)
+                    FindShips();
+                // Early, so that they don't run into each other on their first meters.
+                if (chart == null && (vessels.Count > 0 || obstacles.Count > 0))
                     chart = CreateChart();
                 if (tactics != null)
                     Command();
+                part = (part + 1) % PARTS;
             }
             foreach (var vessel in vessels.Values)
             {
@@ -105,7 +117,9 @@ namespace RavenM.Vehicles
             tactics = null;
             nextCell = 0;
             nextUpdate = 0f;
+            part = 0;
             vessels.Clear();
+            obstacles.Clear();
             captains.Clear();
         }
 
@@ -114,7 +128,7 @@ namespace RavenM.Vehicles
         private SeaChart CreateChart()
         {
             float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
-            foreach (var place in points.Where(x => x != null).Select(x => x.transform.position).Concat(vessels.Keys.Select(x => x.transform.position)))
+            foreach (var place in points.Where(x => x != null).Select(x => x.transform.position).Concat(vessels.Keys.Concat(obstacles.Keys).Where(x => x != null).Select(x => x.transform.position)))
             {
                 minX = Mathf.Min(minX, place.x);
                 maxX = Mathf.Max(maxX, place.x);
@@ -133,16 +147,25 @@ namespace RavenM.Vehicles
             float water = WaterLevel.GetHeight();
             for (int i = 0; i < CELLS_PER_FRAME && nextCell < chart.Count; i++, nextCell++)
             {
-                float x = chart.CenterX(nextCell), z = chart.CenterZ(nextCell);
-                // Small boats fit below bridges.
-                chart.LowDepth[nextCell] = water - GroundAt(x, water + 4f, z);
-                chart.HighDepth[nextCell] = water - GroundAt(x, water + 45f, z);
+                float x = chart.CenterX(nextCell), z = chart.CenterZ(nextCell), low = float.MinValue, high = float.MinValue;
+                // The middle and the corners, as a pier or a rock can be smaller than a cell.
+                for (int corner = 0; corner < 5; corner++)
+                {
+                    float reach = corner == 4 ? 0f : chart.Cell * 0.36f, toX = x + (corner % 2 * 2 - 1) * reach, toZ = z + (corner / 2 * 2 - 1) * reach;
+                    // Small boats fit below bridges.
+                    low = Mathf.Max(low, GroundAt(toX, water + 4f, toZ));
+                    high = Mathf.Max(high, GroundAt(toX, water + 45f, toZ));
+                }
+                chart.LowDepth[nextCell] = water - low;
+                chart.HighDepth[nextCell] = water - high;
             }
             if (nextCell < chart.Count)
                 return;
             tactics = new FleetTactics(chart, UnityEngine.Random.Range(0, 100000));
             foreach (var vessel in vessels.Values)
                 tactics.Add(vessel.Ship);
+            tactics.Obstacles.AddRange(obstacles.Values.Select(x => x.Ship));
+            part = 0;
             Plugin.logger.LogInfo($"The captains know the sea, {chart.Width} x {chart.Length} places of {chart.Cell:0} m");
         }
 
@@ -179,6 +202,8 @@ namespace RavenM.Vehicles
                 tactics?.Ships.Remove(vessels[vehicle].Ship);
                 Release(vessels[vehicle]);
                 vessels.Remove(vehicle);
+                if (vehicle is Boat wreck && wreck != null)
+                    AddObstacle(wreck);
             }
 
             foreach (var vehicle in ActorManager.instance.vehicles)
@@ -190,6 +215,7 @@ namespace RavenM.Vehicles
                     // An empty boat is no target.
                     if (!boat.AnySeatsTaken())
                         continue;
+                    RemoveObstacle(boat);
                     vessels[boat] = vessel = new Vessel { Boat = boat, LastPosition = boat.transform.position, Ship = Describe(boat) };
                     Measure(vessel, step);
                     tactics?.Add(vessel.Ship);
@@ -200,13 +226,53 @@ namespace RavenM.Vehicles
                 }
                 FindCaptain(vessel);
             }
+            FindObstacles(step);
+        }
+
+        /// <summary>
+        /// What lies around in the water is in the way too: boats without a crew, and wrecks until they are gone.
+        /// </summary>
+        private static void FindObstacles(float step)
+        {
+            foreach (var vehicle in ActorManager.instance.vehicles)
+            {
+                if (vehicle is Boat boat && !vessels.ContainsKey(boat) && !obstacles.ContainsKey(boat))
+                    AddObstacle(boat);
+            }
+            gone.Clear();
+            float water = WaterLevel.GetHeight();
+            foreach (var entry in obstacles)
+            {
+                if (entry.Key == null || !entry.Key.gameObject.activeInHierarchy || entry.Key.transform.position.y < water - entry.Value.Ship.Draft - 6f)
+                    gone.Add(entry.Key);
+                else
+                    Measure(entry.Value, step);
+            }
+            foreach (var vehicle in gone)
+                RemoveObstacle((Boat)vehicle);
+        }
+
+        private static void AddObstacle(Boat boat)
+        {
+            var found = new Vessel { Boat = boat, LastPosition = boat.transform.position, Ship = Describe(boat) };
+            obstacles[boat] = found;
+            Measure(found, 1f);
+            tactics?.Obstacles.Add(found.Ship);
+        }
+
+        private static void RemoveObstacle(Boat boat)
+        {
+            if (!obstacles.TryGetValue(boat, out var vessel))
+                return;
+            tactics?.Obstacles.Remove(vessel.Ship);
+            obstacles.Remove(boat);
         }
 
         private static Ship Describe(Boat boat)
         {
             boat.TryGetComponent(out VehicleExtras extras);
             bool isBig = extras != null && extras.isBig;
-            float drag = boat.rigidbody == null ? 0f : boat.rigidbody.drag;
+            float drag = boat.rigidbody == null ? 0f : boat.rigidbody.drag, turnDrag = boat.rigidbody == null ? 0f : boat.rigidbody.angularDrag;
             return new Ship
             {
                 Kind = !isBig ? ShipKind.Boat : extras.deckHeight > 0f ? ShipKind.Carrier : extras.isSupply ? ShipKind.Convoy : ShipKind.Warship,
@@ -216,6 +282,11 @@ namespace RavenM.Vehicles
                 HalfWidth = extras != null ? extras.halfSize.x : Mathf.Clamp(boat.avoidanceSize.x, 1.5f, 6f),
                 Draft = extras != null ? extras.draft : 0.8f,
                 TopSpeed = Mathf.Clamp(drag > 0.01f ? boat.speed / drag : 15f, 5f, 30f),
+                TurnRate = Mathf.Clamp(turnDrag > 0.01f ? boat.turnSpeed / turnDrag : 1f, 0.1f, 1.5f),
+                Drag = Mathf.Clamp(drag, 0.05f, 3f),
+                // Our own ships don't slide, see VehicleExtras.
+                SideDrag = Mathf.Clamp(drag, 0.05f, 3f) + (extras != null ? 1.2f : 0f),
+                IsTransport = boat.aiType != Vehicle.AiType.Roam,
             };
         }
 
@@ -234,14 +305,14 @@ namespace RavenM.Vehicles
         }
 
         /// <summary>
-        /// Only bots that decide on their own, in ships that are made to fight. Landing craft follow the orders of the game.
+        /// Only bots that decide on their own. Landing craft follow the orders of the game, but the captains can let them wait before they go.
         /// </summary>
         private static void FindCaptain(Vessel vessel)
         {
             var boat = vessel.Boat;
             var bot = boat.HasDriver() ? boat.Driver().controller as AiActorController : null;
             var squad = bot == null ? null : bot.squad;
-            if (squad == null || bot.actor.dead || squad.HasPlayerLeader() || !bot.isSquadLeader || boat.aiType != Vehicle.AiType.Roam || !boat.inWater)
+            if (squad == null || bot.actor.dead || squad.HasPlayerLeader() || !bot.isSquadLeader || !boat.inWater || vessel.Ship.IsTransport && !IsLoaded(boat, squad))
             {
                 Release(vessel);
                 vessel.SinceCrew = -1f;
@@ -259,6 +330,15 @@ namespace RavenM.Vehicles
             captains[bot] = vessel;
         }
 
+        /// <summary>
+        /// Is everyone on board, and is nobody of them on the way to or from the coast?
+        /// </summary>
+        private static bool IsLoaded(Boat boat, Squad squad)
+        {
+            return squad.squadVehicle == boat && !squad.passengersDroppedoutsideTransportVehicle && !squad.pickingUpPassengers
+                && squad.members.All(x => x.actor.IsSeated() && x.actor.seat.vehicle == boat);
+        }
+
         private static void Release(Vessel vessel)
         {
             vessel.Ship.IsLed = false;
@@ -272,8 +352,13 @@ namespace RavenM.Vehicles
         {
             if (vessel.Squad == null)
                 return;
-            vessel.Squad.allowRequestNewOrders = vessel.AskedForOrders;
+            var squad = vessel.Squad;
+            squad.allowRequestNewOrders = vessel.AskedForOrders;
             vessel.Squad = null;
+            // It was on its way to the coast before it had to wait.
+            if (vessel.Ship.IsTransport && vessel.Boat != null && !vessel.Boat.dead && !squad.disbanded && squad.order != null && squad.squadVehicle == vessel.Boat
+                && squad.Leader() is AiActorController bot && !bot.actor.dead)
+                issueMovement.Invoke(squad, null);
         }
 
         private void Command()
@@ -285,10 +370,20 @@ namespace RavenM.Vehicles
                     tactics.Coasts.Add(new FleetTactics.Coast { X = point.transform.position.x, Z = point.transform.position.z, Owner = point.owner });
             }
             foreach (var vessel in vessels.Values)
+            {
                 vessel.Ship.IsLed = vessel.Captain != null;
+                vessel.Ship.HasGameInput = Time.time - vessel.LastInput < 0.5f;
+                if (vessel.Boat == null)
+                    continue;
+                // The speed doesn't change that fast, but the place does.
+                var place = vessel.Boat.transform;
+                vessel.Ship.X = place.position.x;
+                vessel.Ship.Z = place.position.z;
+                vessel.Ship.Heading = place.eulerAngles.y * Mathf.Deg2Rad;
+            }
             try
             {
-                tactics.Update(Time.time);
+                tactics.Update(Time.time, part, PARTS);
             }
             catch (Exception e)
             {
@@ -321,13 +416,25 @@ namespace RavenM.Vehicles
         /// </summary>
         public static void Steer(AiActorController bot, ref Vector2 input)
         {
-            if (tactics == null || vessels.Count == 0)
+            if (tactics == null || vessels.Count == 0 || !bot.actor.IsSeated() || !vessels.TryGetValue(bot.actor.seat.vehicle, out var vessel))
                 return;
-            if (captains.TryGetValue(bot, out var vessel) && !vessel.Ship.IsIdle)
-                input = new Vector2(vessel.Ship.Turn, vessel.Ship.Throttle);
-            else if (bot.actor.IsSeated() && vessels.TryGetValue(bot.actor.seat.vehicle, out var boat) && boat.Ship.Kind == ShipKind.Boat
-                && tactics.MustGiveWay(boat.Ship, out float turn))
-                input = new Vector2(turn, -0.6f);
+            var ship = vessel.Ship;
+            ship.GameTurn = input.x;
+            ship.GameThrottle = input.y;
+            vessel.LastInput = Time.time;
+            if (ship.IsWarned || !ship.IsIdle && vessel.Captain == bot)
+                input = new Vector2(ship.Turn, ship.Throttle);
+
+            if (!ship.IsWarned)
+            {
+                vessel.WarnedSince = -1f;
+                return;
+            }
+            if (vessel.WarnedSince < 0f)
+                vessel.WarnedSince = Time.time;
+            // The game would think that it is stuck when it stops for someone, and send the crew into the water.
+            if (Time.time - vessel.WarnedSince < PATIENCE)
+                notStuck(bot).StartLifetime(2.5f);
         }
     }
 
