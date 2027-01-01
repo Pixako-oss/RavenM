@@ -15,6 +15,14 @@ namespace RavenM.UI
         private static readonly string[] SLOT_NAMES = { "PRIMARY", "SECONDARY", "GEAR", "LARGE GEAR" };
         private static readonly Color SELECTED = new Color(0.2f, 0.45f, 1f, 0.6f);
 
+        // To tell the groups of soldiers apart.
+        private static readonly Color[] GROUP_COLORS =
+        {
+            new Color(0.45f, 0.7f, 1f), new Color(1f, 0.75f, 0.3f), new Color(0.5f, 0.9f, 0.5f),
+            new Color(1f, 0.5f, 0.45f), new Color(0.8f, 0.6f, 1f), new Color(0.4f, 0.9f, 0.9f),
+        };
+        private static readonly Color MISSING = new Color(1f, 1f, 1f, 0.12f);
+
         private readonly UnitSymbols symbols = new UnitSymbols();
         private DivisionDesign design;
 
@@ -33,6 +41,7 @@ namespace RavenM.UI
         public void Open(StrategyModel model)
         {
             IsOpen = true;
+            model.RefreshPictures();
             var first = model.OwnDesigns.FirstOrDefault();
             if (first != null)
                 Load(first, first.Name);
@@ -161,33 +170,43 @@ namespace RavenM.UI
 
             int soldiers = design.SoldierCount;
             MenuGui.Label(new Rect(x, y, width, 34f), $"SOLDIERS: {soldiers} OF {DivisionDesign.MAX_SOLDIERS}", 21, MenuGui.TEXT);
+            // All soldiers next to each other.
+            for (int i = 0, first = 0; i <= design.Soldiers.Count; i++)
+            {
+                int end = i < design.Soldiers.Count ? first + design.Soldiers[i].Count : DivisionDesign.MAX_SOLDIERS;
+                for (; first < end && first < DivisionDesign.MAX_SOLDIERS; first++)
+                    Icons.Draw(new Rect(x + 262f + first * 17f, y + 5f, 24f, 24f), "soldier", i < design.Soldiers.Count ? GROUP_COLORS[i % GROUP_COLORS.Length] : MISSING);
+            }
             MenuGui.Label(new Rect(x + width - 110f, y, 60f, 34f), "EACH", 15, MenuGui.DIM, TextAnchor.MiddleRight);
             y += 38f;
-            float slotsX = x + 136f;
-            float slotWidth = (width - 136f - 110f) / 4f;
+            float slotsX = x + 182f;
+            float slotWidth = (width - 182f - 104f) / 4f;
             for (int i = 0; i < design.Soldiers.Count; i++)
             {
                 var item = design.Soldiers[i];
-                if (Small(x, y, "-", item.Count > 1))
+                if (Small(x, y + 8f, "-", item.Count > 1))
                 {
                     item.Count--;
                     Change();
                 }
-                MenuGui.Label(new Rect(x + 42f, y, 44f, 44f), item.Count.ToString(), 22, MenuGui.TEXT, TextAnchor.MiddleCenter);
-                if (Small(x + 88f, y, "+", soldiers < DivisionDesign.MAX_SOLDIERS))
+                MenuGui.Label(new Rect(x + 42f, y + 8f, 44f, 44f), item.Count.ToString(), 22, MenuGui.TEXT, TextAnchor.MiddleCenter);
+                if (Small(x + 88f, y + 8f, "+", soldiers < DivisionDesign.MAX_SOLDIERS))
                 {
                     item.Count++;
                     Change();
                 }
+                Icons.Draw(new Rect(x + 138f, y + 13f, 34f, 34f), Icons.GetRole(item, model.Arsenal, out _), GROUP_COLORS[i % GROUP_COLORS.Length]);
                 for (int j = 0; j < 4; j++)
                 {
                     var weapon = model.Arsenal.FindWeapon(item.Weapons[j]);
-                    string text = item.Weapons[j] == string.Empty ? "-" : weapon?.Name ?? item.Weapons[j] + "?";
-                    var cell = new Rect(slotsX + j * slotWidth, y, slotWidth - 5f, 44f);
+                    bool isMissing = weapon == null && item.Weapons[j] != string.Empty;
+                    var cell = new Rect(slotsX + j * slotWidth, y, slotWidth - 5f, 60f);
                     bool isSelected = group == i && slot == j;
                     MenuGui.Fill(cell, isSelected ? SELECTED : MenuGui.BAR);
-                    MenuGui.Label(new Rect(cell.x + 6f, cell.y, cell.width - 10f, cell.height), text, 15, weapon == null && item.Weapons[j] != string.Empty ? MenuGui.RED : MenuGui.TEXT,
-                        TextAnchor.MiddleLeft, wrap: true);
+                    if (weapon != null)
+                        DrawWeapon(model, weapon, new Rect(cell.x + 6f, cell.y + 3f, cell.width - 12f, 36f));
+                    MenuGui.Label(new Rect(cell.x + 2f, cell.y + 39f, cell.width - 4f, 20f), isMissing ? item.Weapons[j] + "?" : weapon?.Name ?? "-", 12, isMissing ? MenuGui.RED : MenuGui.DIM,
+                        TextAnchor.MiddleCenter);
                     if (MenuGui.Clickable(cell))
                     {
                         group = i;
@@ -195,15 +214,15 @@ namespace RavenM.UI
                         pickerScroll = Vector2.zero;
                     }
                 }
-                MenuGui.Label(new Rect(x + width - 110f, y, 60f, 44f), $"${item.Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
-                if (Small(x + width - 42f, y, "x", design.Soldiers.Count > 1))
+                MenuGui.Label(new Rect(x + width - 110f, y, 60f, 60f), $"${item.Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
+                if (Small(x + width - 42f, y + 8f, "x", design.Soldiers.Count > 1))
                 {
                     design.Soldiers.RemoveAt(i);
                     group = Mathf.Clamp(group, 0, design.Soldiers.Count - 1);
                     Change();
                     return;
                 }
-                y += 50f;
+                y += 64f;
             }
             if (design.Soldiers.Count < DivisionDesign.MAX_GROUPS)
             {
@@ -219,28 +238,41 @@ namespace RavenM.UI
                 }
                 y += 50f;
             }
-            y += 12f;
+            y += 2f;
 
             int vehicles = design.VehicleCount;
             MenuGui.Label(new Rect(x, y, width, 34f), $"{(design.IsNaval ? "SHIPS" : "VEHICLES")}: {vehicles} OF {DivisionDesign.MAX_VEHICLES}", 21, MenuGui.TEXT);
             y += 38f;
-            float column = (width - 20f) / 2f;
+            const int COLUMNS = 4;
+            float column = (width + 6f) / COLUMNS;
             var kinds = Arsenal.Vehicles.Where(v => v.IsNaval == design.IsNaval).ToList();
             for (int i = 0; i < kinds.Count; i++)
             {
                 var kind = kinds[i];
-                float left = x + i % 2 * (column + 20f), top = y + i / 2 * 50f;
+                var card = new Rect(x + i % COLUMNS * column, y + i / COLUMNS * 98f, column - 6f, 92f);
                 var item = design.Vehicles.Find(v => v.Kind == kind.Id);
                 int count = item?.Count ?? 0;
-                if (Small(left, top, "-", count > 0))
+                MenuGui.Fill(card, count > 0 ? new Color(0.2f, 0.45f, 1f, 0.28f) : new Color(1f, 1f, 1f, 0.06f));
+                MenuGui.Label(new Rect(card.x + 8f, card.y + 2f, card.width - 60f, 24f), kind.Name, 15, count > 0 ? MenuGui.TEXT : MenuGui.DIM);
+                MenuGui.Label(new Rect(card.xMax - 58f, card.y + 2f, 50f, 24f), $"${kind.Price}", 16, MenuGui.YELLOW, TextAnchor.MiddleRight);
+                var place = new Rect(card.x + 4f, card.y + 26f, card.width - 100f, 62f);
+                var tint = count > 0 ? Color.white : new Color(1f, 1f, 1f, 0.6f);
+                var photo = model.GetVehiclePicture(kind);
+                if (photo != null)
+                    photo.Draw(place, tint);
+                else
+                    Icons.Draw(new Rect(place.x + 4f, place.y + 4f, place.width - 8f, place.height - 8f), kind.Id, tint);
+
+                float buttons = card.xMax - 94f;
+                if (MenuGui.Button(new Rect(buttons, card.y + 40f, 30f, 40f), "-", 22, count > 0))
                 {
                     if (--item.Count == 0)
                         design.Vehicles.Remove(item);
                     Change();
                     return;
                 }
-                MenuGui.Label(new Rect(left + 42f, top, 34f, 44f), count.ToString(), 22, count > 0 ? MenuGui.TEXT : MenuGui.DIM, TextAnchor.MiddleCenter);
-                if (Small(left + 78f, top, "+", vehicles < DivisionDesign.MAX_VEHICLES))
+                MenuGui.Label(new Rect(buttons + 30f, card.y + 40f, 28f, 40f), count.ToString(), 22, count > 0 ? MenuGui.TEXT : MenuGui.DIM, TextAnchor.MiddleCenter);
+                if (MenuGui.Button(new Rect(buttons + 58f, card.y + 40f, 30f, 40f), "+", 22, vehicles < DivisionDesign.MAX_VEHICLES))
                 {
                     if (item == null)
                         design.Vehicles.Add(new VehicleGroup { Kind = kind.Id });
@@ -249,11 +281,18 @@ namespace RavenM.UI
                     Change();
                     return;
                 }
-                MenuGui.Label(new Rect(left + 130f, top, column - 200f, 44f), kind.Name, 18, count > 0 ? MenuGui.TEXT : MenuGui.DIM);
-                MenuGui.Label(new Rect(left + column - 80f, top, 70f, 44f), $"${kind.Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
             }
 
             DrawResult(model, x, MenuGui.Height - 190f - 64f, width);
+        }
+
+        private static void DrawWeapon(StrategyModel model, WeaponKind weapon, Rect area)
+        {
+            var picture = model.GetWeaponPicture(weapon);
+            if (picture != null)
+                picture.Draw(area, Color.white);
+            else
+                Icons.Draw(area, weapon.Kind, new Color(0.85f, 0.87f, 0.9f));
         }
 
         private void DrawResult(StrategyModel model, float x, float y, float width)
@@ -294,18 +333,35 @@ namespace RavenM.UI
         private void DrawPicker(StrategyModel model, Rect area)
         {
             var item = design.Soldiers[Mathf.Clamp(group, 0, design.Soldiers.Count - 1)];
-            MenuGui.Label(new Rect(area.x, area.y, area.width, 50f), $"{SLOT_NAMES[slot]} FOR {item.Count} {(item.Count == 1 ? "SOLDIER" : "SOLDIERS")}", 21, MenuGui.TEXT);
+            // Who gets it.
+            string role = Icons.GetRole(item, model.Arsenal, out string roleName);
+            var color = GROUP_COLORS[Mathf.Clamp(group, 0, GROUP_COLORS.Length - 1)];
+            var face = new Rect(area.x, area.y, 84f, 84f);
+            MenuGui.Fill(face, MenuGui.BAR);
+            var portrait = model.GetSoldierPicture();
+            if (portrait != null)
+                portrait.Draw(face, Color.white);
+            else
+                Icons.Draw(new Rect(face.x + 10f, face.y + 10f, 64f, 64f), "soldier", color);
+            Icons.Draw(new Rect(area.x + 100f, area.y + 6f, 32f, 32f), role, color);
+            MenuGui.Label(new Rect(area.x + 142f, area.y + 2f, area.width - 142f, 40f), $"{item.Count} x {roleName}", 22, MenuGui.TEXT);
+            MenuGui.Label(new Rect(area.x + 100f, area.y + 44f, area.width - 100f, 36f), $"CHOOSE: {SLOT_NAMES[slot]}", 20, MenuGui.DIM);
 
+            const float ROW = 62f;
             var weapons = new List<WeaponKind> { new WeaponKind { Name = "Nothing" } };
             weapons.AddRange(model.Arsenal.Weapons.Where(x => (int)x.Slot == slot).OrderBy(x => x.IsAny ? 0 : 1).ThenBy(x => x.Name));
-            pickerScroll = MenuGui.BeginScroll(new Rect(area.x, area.y + 54f, area.width, area.height - 54f), pickerScroll, weapons.Count * 46f);
+            pickerScroll = MenuGui.BeginScroll(new Rect(area.x, area.y + 94f, area.width, area.height - 94f), pickerScroll, weapons.Count * ROW);
             for (int i = 0; i < weapons.Count; i++)
             {
-                var row = new Rect(0f, i * 46f, area.width - 24f, 42f);
+                var row = new Rect(0f, i * ROW, area.width - 24f, ROW - 4f);
                 MenuGui.Fill(row, item.Weapons[slot] == weapons[i].Id ? SELECTED : new Color(1f, 1f, 1f, 0.06f));
-                MenuGui.Label(new Rect(12f, row.y, row.width - 90f, row.height), weapons[i].Name, 18, weapons[i].IsAny ? MenuGui.GREEN : MenuGui.TEXT);
+                // Mods can add hundreds of them.
+                bool isVisible = row.yMax * MenuGui.Scale > pickerScroll.y && row.y * MenuGui.Scale < pickerScroll.y + area.height * MenuGui.Scale;
+                if (isVisible && weapons[i].Id != string.Empty)
+                    DrawWeapon(model, weapons[i], new Rect(8f, row.y + 5f, 116f, row.height - 10f));
+                MenuGui.Label(new Rect(136f, row.y, row.width - 200f, row.height), weapons[i].Name, 18, weapons[i].IsAny ? MenuGui.GREEN : MenuGui.TEXT, TextAnchor.MiddleLeft, wrap: true);
                 if (weapons[i].Price > 0)
-                    MenuGui.Label(new Rect(row.xMax - 80f, row.y, 70f, row.height), $"${weapons[i].Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
+                    MenuGui.Label(new Rect(row.xMax - 60f, row.y, 50f, row.height), $"${weapons[i].Price}", 18, MenuGui.YELLOW, TextAnchor.MiddleRight);
                 if (MenuGui.Clickable(row) && item.Weapons[slot] != weapons[i].Id)
                 {
                     item.Weapons[slot] = weapons[i].Id;

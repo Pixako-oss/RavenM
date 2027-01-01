@@ -30,7 +30,7 @@ namespace RavenM.Strategy
             {
                 // The bots have to be able to use them.
                 if (entry != null && entry.usableByAi && !entry.hidden && entry.prefab != null && !string.IsNullOrEmpty(entry.name))
-                    arsenal.Add(entry.name, (WeaponSlot)(int)entry.slot, entry.tags);
+                    arsenal.Add(entry.name, (WeaponSlot)(int)entry.slot, entry.tags, entry.type.ToString());
             }
             return arsenal;
         }
@@ -38,15 +38,29 @@ namespace RavenM.Strategy
         /// <returns>null if nothing fits</returns>
         private static WeaponManager.WeaponEntry FindWeapon(string id, WeaponSlot slot)
         {
+            var fitting = FindWeapons(id, slot);
+            return fitting.Count == 0 ? null : fitting[Random.Range(0, fitting.Count)];
+        }
+
+        /// <summary>
+        /// All weapons of the game that an id of the arsenal stands for.
+        /// </summary>
+        public static List<WeaponManager.WeaponEntry> FindWeapons(string id)
+        {
+            var kind = Get().FindWeapon(id);
+            return kind == null || WeaponManager.instance == null ? new List<WeaponManager.WeaponEntry>() : FindWeapons(id, kind.Slot);
+        }
+
+        private static List<WeaponManager.WeaponEntry> FindWeapons(string id, WeaponSlot slot)
+        {
             var usable = WeaponManager.instance.allWeapons.Where(x => x != null && x.usableByAi && !x.hidden && x.prefab != null && (int)x.slot == (int)slot);
             if (!id.StartsWith(Arsenal.ANY_TAG) && !id.StartsWith(Arsenal.ANY_TYPE))
-                return usable.FirstOrDefault(x => x.name == id);
+                return usable.Where(x => x.name == id).Take(1).ToList();
 
             string kind = id.Substring(1);
-            var fitting = usable.Where(x => x.isAvailableByDefault && (id.StartsWith(Arsenal.ANY_TAG)
+            return usable.Where(x => x.isAvailableByDefault && (id.StartsWith(Arsenal.ANY_TAG)
                 ? x.tags != null && x.tags.Any(tag => string.Equals(tag?.Trim(), kind, StringComparison.OrdinalIgnoreCase))
                 : x.type.ToString() == kind)).ToList();
-            return fitting.Count == 0 ? null : fitting[Random.Range(0, fitting.Count)];
         }
 
         /// <param name="usual">What the game would have given to this soldier. Replaces what is missing.</param>
@@ -75,8 +89,21 @@ namespace RavenM.Strategy
         {
             var type = (VehicleSpawner.VehicleSpawnType)Enum.Parse(typeof(VehicleSpawner.VehicleSpawnType), kind);
             var prefab = VehicleSpawner.RollPrefab(team, type, RarityTier.Common, RarityTierFallback.LowerThenHigher, false);
-            if (prefab != null)
-                return prefab;
+            return prefab != null ? prefab : FindDefaultVehicle(type);
+        }
+
+        /// <summary>
+        /// Like `FindVehicle`, but always the same one if there are several.
+        /// </summary>
+        public static GameObject FindUsualVehicle(string kind, int team)
+        {
+            var type = (VehicleSpawner.VehicleSpawnType)Enum.Parse(typeof(VehicleSpawner.VehicleSpawnType), kind);
+            var usual = GameManager.instance.gameInfo.team[team].vehicleSlot[type].All().FirstOrDefault(x => x?.prefab != null);
+            return usual != null ? usual.prefab : FindDefaultVehicle(type);
+        }
+
+        private static GameObject FindDefaultVehicle(VehicleSpawner.VehicleSpawnType type)
+        {
             int index = Array.IndexOf(VehicleSpawner.ALL_VEHICLE_TYPES, type);
             var defaults = ActorManager.instance.defaultVehiclePrefabs;
             return index >= 0 && index < defaults.Length ? defaults[index] : null;

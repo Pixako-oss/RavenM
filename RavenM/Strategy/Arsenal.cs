@@ -25,6 +25,11 @@ namespace RavenM.Strategy
         public WeaponSlot Slot;
         public int Price;
 
+        /// <summary>
+        /// What it is good for: a tag such as "ASSAULT", or a type such as "Repair".
+        /// </summary>
+        public string Kind = string.Empty;
+
         public bool IsAny => Id.StartsWith(Arsenal.ANY_TAG) || Id.StartsWith(Arsenal.ANY_TYPE);
     }
 
@@ -67,6 +72,7 @@ namespace RavenM.Strategy
             { "GRENADES", 1 }, { "EQUIPMENT", 2 }, { "ANTI ARMOR", 9 },
         };
         private static readonly int[] SLOT_PRICES = { 4, 1, 1, 6 };
+        private static readonly string[] SLOT_KINDS = { "ASSAULT", "HANDGUNS", "EQUIPMENT", "ANTI ARMOR" };
 
         public readonly List<WeaponKind> Weapons = new List<WeaponKind>();
         private readonly Dictionary<string, WeaponKind> weaponsById = new Dictionary<string, WeaponKind>();
@@ -102,7 +108,7 @@ namespace RavenM.Strategy
 
         private void AddAny(string id, string name, WeaponSlot slot)
         {
-            Add(new WeaponKind { Id = id, Name = name, Slot = slot, Price = GetPrice(slot, id.StartsWith(ANY_TAG) ? id.Substring(1) : "EQUIPMENT") });
+            Add(new WeaponKind { Id = id, Name = name, Slot = slot, Price = GetPrice(slot, id.StartsWith(ANY_TAG) ? id.Substring(1) : "EQUIPMENT"), Kind = id.Substring(1) });
         }
 
         private static int GetPrice(WeaponSlot slot, params string[] tags)
@@ -114,9 +120,13 @@ namespace RavenM.Strategy
         /// <summary>
         /// Add a weapon of the game. Those with the same name count as one.
         /// </summary>
-        public void Add(string name, WeaponSlot slot, string[] tags)
+        /// <param name="type">The type of the game for gear that is not a weapon, such as "Repair"</param>
+        public void Add(string name, WeaponSlot slot, string[] tags, string type = null)
         {
-            Add(new WeaponKind { Id = name, Name = name, Slot = slot, Price = GetPrice(slot, tags) });
+            string kind = type != null && weaponsById.ContainsKey(ANY_TYPE + type) ? type
+                // The one that sets the price.
+                : (tags ?? new string[0]).Where(x => x != null && TAG_PRICES.ContainsKey(x.Trim())).OrderByDescending(x => TAG_PRICES[x.Trim()]).FirstOrDefault()?.Trim().ToUpperInvariant();
+            Add(new WeaponKind { Id = name, Name = name, Slot = slot, Price = GetPrice(slot, tags), Kind = kind ?? SLOT_KINDS[(int)slot] });
         }
 
         private void Add(WeaponKind weapon)
