@@ -40,7 +40,7 @@ namespace RavenM.UI
         public List<DivisionDesign> OwnDesigns = new List<DivisionDesign>();
 
         public Action Hide, Leave, StartGame, ContinueGame, OpenSetup;
-        public Action Fight, Spectate, ChangeMap, Surrender;
+        public Action Fight, Spectate, AutoResolve, ChangeMap, Surrender;
         public readonly SavesModel Saves = new SavesModel();
         public Action<int> Pick, CancelBuild;
         public Action<float> SetSpeed;
@@ -953,7 +953,7 @@ namespace RavenM.UI
             Text(x, ref y, width, "Help", 28, MenuGui.TEXT);
             string help = model.Team == -1 && model.State != null ? "You are watching. Choose a side in the lobby to command it.\n\n" : string.Empty;
             help += model.State == null ? "Command divisions on the whole Earth. Take cities, earn money with them, and build divisions of your own design.\n\n"
-                    + "Where enemies meet, everything nearby joins a battle with up to 180 soldiers. You fight it yourselves, and losses are gone until you pay for repairs. The map stands still during a battle.\n\n"
+                    + "Where enemies meet, everything nearby joins a battle with up to 180 soldiers. You fight it yourselves or let the computer decide it, and losses are gone until you pay for repairs. The map stands still during a battle.\n\n"
                     + "If no friend is on the red side, the computer plays it.\n\nWorkshop maps are only used for places without a map of their own.\n\nWith fog of war, both sides only see enemies close to them."
                 : !model.State.IsStarted ? "Click a city on the map and press the button to start there. The other side only sees it once both have chosen, and you can change it until then.\n\n"
                     + "You start with two infantry divisions, and with boats and a convoy if the city is at the sea."
@@ -1410,8 +1410,8 @@ namespace RavenM.UI
             string Side(int team) => $"{TEAMS[team]} ({model.Players[team]}): {state.CountBattleSoldiers(team)} soldiers{Missing(team)}\n"
                 + string.Join(", ", battle.Units[team].Select(state.GetUnit).GroupBy(state.NameOf).Select(x => x.Count() > 1 ? $"{x.Count()} x {x.Key}" : x.Key).ToArray());
             string text = $"{model.Players[battle.Attacker]} attacks.\n\n{Side(0)}\n\n{Side(1)}\n\nMap: {battle.MapName}{(battle.IsNight ? ", at night" : "")}\n\n"
-                + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends always fight. Nobody gets reinforcements. If you leave it early, you come back here and can start it again."
-                    : "You fight in this battle. It starts as soon as the host is ready.");
+                + (model.IsHost ? "Fight in it yourself, or only watch it. Your friends always fight. Nobody gets reinforcements. If you leave it early, you come back here and can start it again.\n\nAuto resolve decides it right away, for everyone. The stronger side usually wins."
+                    : "You fight in this battle. It starts as soon as the host is ready. The host can also let the computer decide it.");
             string title = $"BATTLE: {battle.Place.ToUpperInvariant()}";
 
             if (!model.IsHost)
@@ -1420,11 +1420,12 @@ namespace RavenM.UI
                 MenuGui.Dialog(title, text);
                 return;
             }
-            switch (MenuGui.Dialog(title, text, "OTHER MAP", "SPECTATE", "FIGHT"))
+            switch (MenuGui.Dialog(title, text, "OTHER MAP", "AUTO RESOLVE", "SPECTATE", "FIGHT"))
             {
                 case 0: model.ChangeMap(); break;
-                case 1: model.Spectate(); break;
-                case 2: model.Fight(); break;
+                case 1: model.AutoResolve(); break;
+                case 2: model.Spectate(); break;
+                case 3: model.Fight(); break;
             }
         }
 

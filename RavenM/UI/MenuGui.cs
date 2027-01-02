@@ -264,7 +264,8 @@ namespace RavenM.UI
         /// <returns>the index of the clicked button, or -1</returns>
         public static int Dialog(string title, string text, params string[] buttons)
         {
-            const float width = 760f;
+            // Wide enough for all of the buttons.
+            float width = Mathf.Max(760f, 64f + buttons.Length * 236f);
             float textHeight = TextHeight(text, 24, width - 80f);
             float height = 190f + textHeight;
             var rect = new Rect((Width - width) / 2f, (Height - height) / 2f, width, height);

@@ -307,6 +307,22 @@ namespace RavenM.Strategy
             }), random);
         }
 
+        /// <summary>
+        /// Let the computer decide the battle.
+        /// </summary>
+        public void AutoResolve()
+        {
+            // Everyone else may already be loading it.
+            if (State.Battle == null || CampaignBattle.HasPendingStart)
+                return;
+            string place = State.Battle.Place;
+            State.AutoResolve(random);
+            Plugin.logger.LogInfo($"Strategy battle at {place} was resolved automatically");
+            // Everyone is waiting for the result.
+            sentTime = -SEND_INTERVAL;
+            Save();
+        }
+
         /// <param name="isSpectator">Does the host only watch? Everyone else always fights.</param>
         public void StartBattle(bool isSpectator)
         {

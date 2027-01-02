@@ -130,6 +130,7 @@ namespace RavenM.UI
             model.SetAirSupport = (units, isAllowed) => Send(StrategyGame.SetAirSupport(units, isAllowed));
             model.Surrender = () => Send(StrategyGame.Surrender());
             model.ChangeMap = () => StrategyGame.Current.ChooseMap();
+            model.AutoResolve = () => StrategyGame.Current.AutoResolve();
             model.Fight = () => StrategyGame.Current.StartBattle(false);
             model.Spectate = () => StrategyGame.Current.StartBattle(true);
             model.SaveDesign = DesignStore.Save;
