@@ -168,6 +168,11 @@ namespace RavenM.Strategy
                 battle["red"] = ToJson(Battle.Units[1]);
                 battle["map"] = Battle.MapId;
                 battle["mapName"] = Battle.MapName;
+                if (Battle.IsResolving)
+                {
+                    battle["seed"] = Battle.Seed;
+                    battle["ready"] = ToJson(Battle.Ready);
+                }
                 json["battle"] = battle;
             }
             return json;
@@ -273,6 +278,15 @@ namespace RavenM.Strategy
                 && (state.Battle == null || state.Battle.Units.All(x => x.Count > 0 && x.All(id => state.GetUnit(id) != null)));
             if (!isValid)
                 throw new FormatException("This strategy board is damaged.");
+            if (state.Battle != null && json["battle"].HasKey("seed"))
+            {
+                var ready = ToInts(json["battle"]["ready"]);
+                var groups = state.Battle.Units.SelectMany(x => x).Select(state.GetUnit).SelectMany(x => x.Soldiers.Concat(x.Vehicles)).ToList();
+                if (ready.Length != groups.Count || ready.Where((x, i) => x < 0 || x > groups[i]).Any())
+                    throw new FormatException("The battle of this strategy board is damaged.");
+                state.Battle.Seed = json["battle"]["seed"].AsInt;
+                state.Battle.Ready = ready;
+            }
             // Older games were saved with a coarser grid.
             if (json.HasKey("land") && json["cells"].AsInt == Grid.Count)
                 state.LandFromText(json["land"].Value);

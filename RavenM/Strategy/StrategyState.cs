@@ -190,6 +190,22 @@ namespace RavenM.Strategy
         /// </summary>
         public string MapId = string.Empty;
         public string MapName = string.Empty;
+
+        /// <summary>
+        /// Everything that is random in the battle that the computer fights, or 0 if nobody has asked for that.
+        /// </summary>
+        public int Seed;
+
+        /// <summary>
+        /// For each unit, how many of each group of soldiers and then of vehicles fight in it. Only for `Seed`.
+        /// </summary>
+        public int[] Ready = new int[0];
+        public bool IsResolving => Seed != 0;
+
+        /// <summary>
+        /// Each player runs their own one, so it is not a part of the board.
+        /// </summary>
+        public BattleSimulation Simulation;
     }
 
     /// <summary>
@@ -1460,13 +1476,16 @@ namespace RavenM.Strategy
 
         private static string GetBiomeKey(BoardPoint position)
         {
-            return Grid.GetBiome(Grid.TryFindNearest(position, false, 0, 0.03f, out var land) ? land : position).ToString().ToLowerInvariant();
+            return GetBiome(position).ToString().ToLowerInvariant();
         }
+
+        private static Biome GetBiome(BoardPoint position) => Grid.GetBiome(Grid.TryFindNearest(position, false, 0, 0.03f, out var land) ? land : position);
 
         /// <summary>
         /// The map with a beach that fits to the place of the battle.
         /// </summary>
         public string CoastMapKey => "coast_" + GetBiomeKey(Battle.Position);
+        public Biome GetBattleBiome() => GetBiome(Battle.Position);
         public string FieldMapKey => "field_" + GetBiomeKey(Battle.Position);
 
         /// <summary>
@@ -1539,111 +1558,52 @@ namespace RavenM.Strategy
         }
 
         /// <summary>
-        /// A soldier, or a vehicle with everyone in it, in a battle that nobody plays.
+        /// Let the computer fight the battle. Everyone watches it, and it goes on with `UpdateResolving`.
         /// </summary>
-        private class Fighter
+        public void StartResolving(Random random)
         {
-            public StrategyUnit Unit;
-            public int Group;
-            public bool IsVehicle;
-            public bool IsAir;
-
-            /// <summary>What it can take, and how likely it is to be hit.</summary>
-            public double Health;
-            public double Power;
-
-            /// <summary>Those who go down with it.</summary>
-            public int Crew;
+            Battle.Seed = random.Next(1, int.MaxValue);
+            // The supplies are less exact for clients, so they would not get the same numbers.
+            Battle.Ready = Battle.Units.SelectMany(x => x).Select(GetUnit).SelectMany(x => GetReadySoldiers(x).Concat(GetReadyVehicles(x))).ToArray();
+            Changed();
         }
 
         /// <summary>
-        /// Decide the battle without playing it. The stronger side usually wins, and loses less the stronger it is.
+        /// The battle waits for someone again, as if nothing had happened.
         /// </summary>
-        public void AutoResolve(Random random)
+        public void StopResolving()
         {
-            var battle = Battle;
-            var survivors = battle.Units.SelectMany(x => x).Select(GetUnit).ToDictionary(x => x.Id, x => new StrategySurvivors
-            {
-                Soldiers = (int[])x.Soldiers.Clone(),
-                Vehicles = (int[])x.Vehicles.Clone(),
-            });
-            // Those who have no supplies stay behind, and can't be lost.
-            var sides = battle.Units.Select(x => x.Select(GetUnit).SelectMany(GetFighters).ToList()).ToArray();
-            var luck = new double[2];
-            var limits = new double[2];
-            for (int team = 0; team < 2; team++)
-            {
-                luck[team] = (0.8 + random.NextDouble() * 0.45) * (team == battle.Attacker ? 1.0 : 1.1);
-                // The losers run away before all of them are dead.
-                limits[team] = sides[team].Sum(x => x.Power) * (0.05 + random.NextDouble() * 0.15);
-            }
-            // Enough to kill the weakest of them, but not so little that it takes forever.
-            var all = sides.SelectMany(x => x).ToList();
-            double hit = all.Count == 0 ? 1.0 : Math.Max(all.Min(x => x.Health), all.Sum(x => x.Health) / 2000.0);
-
-            // Planes can't win on their own.
-            bool IsBeaten(int team) => sides[team].All(x => x.IsAir) || sides[team].Sum(x => x.Power) <= limits[team];
-            while (!IsBeaten(0) && !IsBeaten(1))
-            {
-                double blue = sides[0].Sum(x => x.Power) * luck[0];
-                double red = sides[1].Sum(x => x.Power) * luck[1];
-                var side = sides[random.NextDouble() * (blue + red) < blue ? 1 : 0];
-                double place = random.NextDouble() * side.Sum(x => x.Health);
-                var target = side.FirstOrDefault(x => (place -= x.Health) < 0.0) ?? side[side.Count - 1];
-                if (random.NextDouble() * target.Health >= hit)
-                    continue;
-                side.Remove(target);
-                var left = survivors[target.Unit.Id];
-                (target.IsVehicle ? left.Vehicles : left.Soldiers)[target.Group]--;
-                for (int i = 0; i < target.Crew && left.Soldiers.Sum() > 0; i++)
-                    left.Soldiers[Array.FindIndex(left.Soldiers, x => x > 0)]--;
-            }
-
-            int winner = IsBeaten(battle.Attacker) ? 1 - battle.Attacker : battle.Attacker;
-            var losses = battle.Units.Select(x => x.Select(GetUnit).Aggregate(new int[2], (sum, unit) => new[]
-            {
-                sum[0] + unit.SoldierCount - survivors[unit.Id].Soldiers.Sum(),
-                sum[1] + unit.VehicleCount - survivors[unit.Id].Vehicles.Sum(),
-            })).ToArray();
-            EndBattle(winner, survivors);
-            // Nobody has seen what happened.
-            for (int team = 0; team < 2; team++)
-                AddLog($"{TeamName(team)} lost {losses[team][0]} soldiers and {losses[team][1]} vehicles");
+            Battle.Seed = 0;
+            Battle.Ready = new int[0];
+            Battle.Simulation = null;
+            Changed();
         }
 
-        private IEnumerable<Fighter> GetFighters(StrategyUnit unit)
+        /// <param name="time">in real seconds</param>
+        /// <param name="isHost">Clients only watch. They get the result with the board.</param>
+        public void UpdateResolving(float time, bool isHost)
         {
-            var design = DesignOf(unit);
-            var soldiers = GetReadySoldiers(unit);
-            var vehicles = GetReadyVehicles(unit);
-            // Everyone is on board, unless the ships had to stay behind.
-            bool isAboard = (design.IsNaval || design.IsAir) && vehicles.Sum() > 0;
-            int crew = soldiers.Sum(), places = vehicles.Sum();
-            for (int i = 0; i < vehicles.Length; i++)
-            {
-                var kind = Arsenal.FindVehicle(design.Vehicles[i].Kind);
-                for (int j = 0; j < vehicles[i]; j++)
-                {
-                    double price = Math.Max(1, design.Vehicles[i].Price);
-                    int share = isAboard ? (crew + places - 1) / places : 0;
-                    crew -= share;
-                    places--;
-                    yield return new Fighter
-                    {
-                        Unit = unit, Group = i, IsVehicle = true, IsAir = design.IsAir, Crew = share, Health = price,
-                        // These are worth a lot, but have few weapons.
-                        Power = kind != null && (kind.IsConvoy || kind.PlaneRoom > 0) ? price / 4.0 : price,
-                    };
-                }
-            }
-            if (isAboard)
-                yield break;
-            for (int i = 0; i < soldiers.Length; i++)
-            {
-                double price = Math.Max(1, design.Soldiers[i].Price);
-                for (int j = 0; j < soldiers[i]; j++)
-                    yield return new Fighter { Unit = unit, Group = i, IsAir = design.IsAir, Health = price, Power = price };
-            }
+            if (Battle == null || !Battle.IsResolving)
+                return;
+            var simulation = Battle.Simulation ??= new BattleSimulation(this, Battle, Battle.Ready, Battle.Seed);
+            simulation.Advance(time);
+            if (isHost && simulation.IsOver)
+                FinishResolving();
+        }
+
+        /// <summary>
+        /// Take the result without showing the rest of it.
+        /// </summary>
+        public void FinishResolving()
+        {
+            var simulation = Battle.Simulation ??= new BattleSimulation(this, Battle, Battle.Ready, Battle.Seed);
+            simulation.Finish();
+            var units = Battle.Units.Select(x => x.Select(GetUnit).ToList()).ToArray();
+            var survivors = units.SelectMany(x => x).ToDictionary(x => x.Id, simulation.GetSurvivors);
+            var losses = units.Select(x => $"{x.Sum(u => u.SoldierCount - survivors[u.Id].Soldiers.Sum())} soldiers and {x.Sum(u => u.VehicleCount - survivors[u.Id].Vehicles.Sum())} vehicles").ToArray();
+            EndBattle(simulation.Winner, survivors);
+            for (int team = 0; team < 2; team++)
+                AddLog($"{TeamName(team)} lost {losses[team]}");
         }
 
         private void Destroy(StrategyUnit unit)

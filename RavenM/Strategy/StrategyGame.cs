@@ -116,6 +116,11 @@ namespace RavenM.Strategy
         {
             bool hadBattle = State.Battle != null;
             int winner = State.Winner;
+            if (hadBattle && State.Battle.IsResolving)
+            {
+                UpdateResolving(false);
+                return;
+            }
             // Loading something must not make everything jump.
             State.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f) * StrategyState.PACE, true);
             if (isAIPlaying)
@@ -308,15 +313,47 @@ namespace RavenM.Strategy
         }
 
         /// <summary>
-        /// Let the computer decide the battle.
+        /// Let the computer fight the battle, while everyone watches it.
         /// </summary>
         public void AutoResolve()
         {
             // Everyone else may already be loading it.
-            if (State.Battle == null || CampaignBattle.HasPendingStart)
+            if (State.Battle == null || State.Battle.IsResolving || CampaignBattle.HasPendingStart)
                 return;
+            State.StartResolving(random);
+            // Everyone should see it at the same time.
+            sentTime = -SEND_INTERVAL;
+            Save();
+        }
+
+        /// <summary>
+        /// Take the result of the battle that everyone is watching right away.
+        /// </summary>
+        public void SkipResolving()
+        {
+            if (State.Battle != null && State.Battle.IsResolving)
+                UpdateResolving(true);
+        }
+
+        private void UpdateResolving(bool isSkipped)
+        {
             string place = State.Battle.Place;
-            State.AutoResolve(random);
+            try
+            {
+                if (isSkipped)
+                    State.FinishResolving();
+                else
+                    State.UpdateResolving(Mathf.Min(Time.unscaledDeltaTime, 0.25f), true);
+            }
+            catch (Exception e)
+            {
+                Plugin.logger.LogError($"The battle at {place} can't be resolved: {e}");
+                // It can still be played.
+                if (State.Battle != null)
+                    State.StopResolving();
+            }
+            if (State.Battle != null)
+                return;
             Plugin.logger.LogInfo($"Strategy battle at {place} was resolved automatically");
             // Everyone is waiting for the result.
             sentTime = -SEND_INTERVAL;
@@ -326,7 +363,7 @@ namespace RavenM.Strategy
         /// <param name="isSpectator">Does the host only watch? Everyone else always fights.</param>
         public void StartBattle(bool isSpectator)
         {
-            if (State.Battle == null)
+            if (State.Battle == null || State.Battle.IsResolving)
                 return;
 
             var entry = FindMap(State.Battle.MapId);

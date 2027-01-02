@@ -131,6 +131,7 @@ namespace RavenM.UI
             model.Surrender = () => Send(StrategyGame.Surrender());
             model.ChangeMap = () => StrategyGame.Current.ChooseMap();
             model.AutoResolve = () => StrategyGame.Current.AutoResolve();
+            model.SkipResolving = () => StrategyGame.Current.SkipResolving();
             model.Fight = () => StrategyGame.Current.StartBattle(false);
             model.Spectate = () => StrategyGame.Current.StartBattle(true);
             model.SaveDesign = DesignStore.Save;
@@ -313,7 +314,11 @@ namespace RavenM.UI
                 shownSnapshot = CampaignBoardSync.Received;
                 try
                 {
+                    var lastBattle = receivedState?.Battle;
                     receivedState = StrategyState.FromJson(shownSnapshot.Board);
+                    // The same battle goes on where it was.
+                    if (lastBattle != null && receivedState.Battle != null && receivedState.Battle.Seed == lastBattle.Seed)
+                        receivedState.Battle.Simulation = lastBattle.Simulation;
                 }
                 catch (Exception e)
                 {
@@ -323,6 +328,16 @@ namespace RavenM.UI
             }
             else
                 receivedState?.Advance(Mathf.Min(Time.unscaledDeltaTime, 0.25f) * StrategyState.PACE, false);
+            try
+            {
+                receivedState?.UpdateResolving(Mathf.Min(Time.unscaledDeltaTime, 0.25f), false);
+            }
+            catch (Exception e)
+            {
+                Plugin.logger.LogError($"Cannot show how the battle is resolved: {e}");
+                // The host still sends the result.
+                receivedState.Battle.Seed = 0;
+            }
 
             if (CampaignBoardSync.MoveError != lastMoveError)
             {
